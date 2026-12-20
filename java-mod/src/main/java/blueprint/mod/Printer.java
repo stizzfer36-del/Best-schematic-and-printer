@@ -41,6 +41,10 @@ public final class Printer {
 	public boolean byThing = true;
 	/** Which thing it is building, for the screen: "3 of 9: wall". */
 	public volatile String thing = "";
+	/** A platform above reach is built from on top: up once on a pillar beside it, down once at the end. Off: from below, a climb for every few blocks. */
+	public boolean decks = true;
+	/** Top of the pillar that leads down from a platform in work; kept for the next Start, in case it was stopped up there. */
+	BlockPos perch;
 	/** Build free-hanging decks by leaning out over the edge, crouched. Off: from pillars and temporary blocks. */
 	public boolean bridges = true;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
@@ -128,7 +132,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : fast ? buildFast() : build(); releaseAll(); finish(end); }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); downAgain(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : fast ? buildFast() : build(); releaseAll(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
 		}
@@ -539,7 +543,7 @@ public final class Printer {
 			BlockState step = Steps.next(level, t, s, w);
 			if (place(t, step, true)) return true;
 			if (helped && !last.equals("item") && viaHelper(t, step)) return true;
-			if (!fast || !helped || count(HELPER.asItem()) >= 8 || temporary.isEmpty() || !freed.add(t)) return false;
+			if (!fast || !helped || count(HELPER.asItem()) >= 8 || deck != null || temporary.isEmpty() || !freed.add(t)) return false;
 			say("dig", "temporary blocks are needed elsewhere"); stairs.clear(); cleanup(List.copyOf(temporary)); gather(); bad.remove(t); badHelp.remove(t); return attempt(t, true); // its own stairs hold the dirt
 		}
 		boolean fail(BlockPos t, String kind, String msg) { last = kind; if (want.containsKey(t)) why.put(t, msg); return false; }
@@ -673,6 +677,31 @@ public final class Printer {
 			}
 			hold(mc.options.keyShift); ticks(4); return true;
 		}
+		Things.Thing deck; BlockPos ground; final Set<Things.Thing> decked = new HashSet<>();
+		/** For a platform above reach: one pillar beside it, up to its top side. From then on the top of the pillar counts as the way home, so every rule about getting away again holds up there too. */
+		boolean climbOn(BlockPos t) {
+			if (!decks || things == null || deck != null) return false; Things.Thing g = things.of.get(t); int y = t.getY(); if (g.kind != Things.Kind.PLATFORM || decked.contains(g)) return false;
+			int left = 0; for (BlockPos p : g.cells) if (level.getBlockState(p).canBeReplaced()) left++; if (left < 6) return false;
+			Planner.Flood now = around(feet(), null, t), safe = around(home, null, t); BlockPos best = null; int cost = Integer.MAX_VALUE, dirt = Math.min(8, count(HELPER.asItem())); Set<BlockPos> in = new HashSet<>(g.cells);
+			for (BlockPos p : g.cells) if (safe.contains(p.above())) return false; // it can be walked onto
+			for (BlockPos c : now.prev.keySet()) {
+				int up = y + 1 - c.getY(); if (up < 4 || up > dirt || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue; boolean free = true, beside = false, held = false; for (int i = 0; i < up + 2 && free; i++) free = level.getBlockState(c.above(i)).isAir() && !want.containsKey(c.above(i)); if (!free) continue;
+				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos p = c.atY(y).relative(d); if (!in.contains(p) || !want.get(p).isCollisionShapeFullBlock(level, p) || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir()) continue; beside = true; held |= !level.getBlockState(p).canBeReplaced() || !level.getBlockState(p.below()).canBeReplaced(); }
+				int v = now.cost.get(c) + (held ? 0 : 12); if (beside && v < cost) { best = c; cost = v; }
+			}
+			if (best == null) return false; decked.add(g); int up = y + 1 - best.getY(); settleSent(); note("way up", best, "one pillar, " + up + " high, for " + left + " blocks of " + g);
+			if (!walk(best, now)) return false; boolean ok = raise(up); if (!ok || !feet().equals(best.above(up))) { raised = 99; lower(); return false; }
+			raised = 0; ground = home; home = perch = feet(); deck = g; return true;
+		}
+		/** Back to the pillar and down. */
+		void comeDown() {
+			settleSent(); Planner.Flood now = around(feet(), null, home); boolean there = feet().equals(home) || walk(home, now) || walk(home, around(feet(), null, home)); for (BlockPos p : deck.cells) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+			home = ground; deck = null; if (there) { raised = 99; lower(); perch = null; } else problems.add("could not get back to the pillar at " + perch.toShortString());
+		}
+		/** It was stopped on top of a platform: down the same pillar before anything else. */
+		private void downAgain() {
+			BlockPos p = perch; perch = null; if (p == null || !temporary.contains(p.below())) return; home = feet(); Planner.Flood now = around(feet(), null, p); if (now.contains(p) && walk(p, now)) { raised = 99; lower(); }
+		}
 		/** Back down by mining our own pillar from the top. */
 		void lower() {
 			if (raised == 0) return; raised = 0; releaseAll();
@@ -781,9 +810,10 @@ public final class Printer {
 				confirm(); eat(); say("choose", "the next block"); BlockPos t = finish(() -> next(false, false, false), () -> next(true, false, false)); boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
+				if (deck != null && (t == null || things.of.get(t) != deck)) { comeDown(); continue; }
 				if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
-				if (t == null) break;
+				if (t == null) break; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
 				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && wall(t) && last.equals("reach") && leapTo(t, w); }
@@ -794,6 +824,7 @@ public final class Printer {
 				if (!ok) BlueprintMod.LOG.info("not yet ({} dirt, {} out): {} {}{}, {}: {} from {}", count(HELPER.asItem()), temporary.size(), t.toShortString(), name(w), helped ? " with help" : "", last, why.get(t), feet().toShortString());
 				if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
+			if (deck != null) comeDown();
 			settleSent(); writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again";
