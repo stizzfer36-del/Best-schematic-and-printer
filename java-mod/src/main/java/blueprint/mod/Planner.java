@@ -30,6 +30,8 @@ final class Planner {
 
 	/** Clicks are planned crouched, except where the caller says otherwise: chests join differently. */
 	static boolean crouching = true;
+	/** Where the camera looks now, when a click should be picked that needs little turning; NaN = does not matter. */
+	static double viewYaw = Double.NaN, viewPitch;
 	/** Vanilla placement logic, evaluated for a view direction the player does not have yet. */
 	private static final class Ctx extends BlockPlaceContext {
 		final float yaw; final Direction[] order;
@@ -110,7 +112,7 @@ final class Planner {
 				float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), pitch = (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
 				if (!Steps.gives(predict(l, p, stack, hit, yaw, pitch, t), want)) continue;
 				boolean steady = steady(l, p, stack, t, want, hit, yaw, pitch); if (steadyOnly && !steady) continue;
-				double score = dist + (u == .5 && v == .5 ? 0 : .5) + (steady ? 0 : 10);
+				double score = dist + (u == .5 && v == .5 ? 0 : .5) + (steady ? 0 : 10) + (Double.isNaN(viewYaw) ? 0 : .012 * Math.hypot(net.minecraft.util.Mth.wrapDegrees(yaw - viewYaw), pitch - viewPitch));
 				if (score < bestScore) { bestScore = score; best = new Click(t, want, stance, yaw, pitch, hit, dist); }
 			}
 		}
