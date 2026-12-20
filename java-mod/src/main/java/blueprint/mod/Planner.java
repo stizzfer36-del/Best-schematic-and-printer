@@ -36,10 +36,12 @@ final class Planner {
 	/** Vanilla placement logic, evaluated for a view direction the player does not have yet. */
 	private static final class Ctx extends BlockPlaceContext {
 		final float yaw; final Direction[] order;
-		Ctx(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch) {
+		Ctx(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch) { this(l, p, s, h, yaw, pitch, yaw); }
+		/** The game asks the body for north, east, south and west, but the head for "the way he looks"; on the server the head follows one tick later. */
+		Ctx(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch, float head) {
 			super(l, p, InteractionHand.MAIN_HAND, s, h);
 			this.yaw = yaw;
-			Vec3 look = Vec3.directionFromRotation(pitch, yaw);
+			Vec3 look = Vec3.directionFromRotation(pitch, head);
 			order = Direction.values().clone();
 			Arrays.sort(order, Comparator.comparingDouble(d -> -(look.x * d.getStepX() + look.y * d.getStepY() + look.z * d.getStepZ())));
 		}
@@ -69,9 +71,10 @@ final class Planner {
 	private static BlockState state(ItemStack s, BlockPlaceContext c) { try { return (BlockState) PLACEMENT.invoke(s.getItem(), c); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
 	/** Outlines as they are with this item in hand: scaffolding is a full block for whoever holds scaffolding, and a lattice for everybody else. */
 	private static final class Holding extends net.minecraft.world.phys.shapes.EntityCollisionContext { Holding(Player p, ItemStack s) { super(p.isDescending(), false, p.getY(), s, false, p); } }
-	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch) {
+	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch) { return predict(l, p, s, h, yaw, pitch, yaw); }
+	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch, float head) {
 		if (!(s.getItem() instanceof BlockItem item)) return null;
-		Ctx c = new Ctx(l, p, s, h, yaw, pitch);
+		Ctx c = new Ctx(l, p, s, h, yaw, pitch, head);
 		if (!c.canPlace()) return null;
 		try { return (BlockState) PLACEMENT.invoke(item, c); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
 	}

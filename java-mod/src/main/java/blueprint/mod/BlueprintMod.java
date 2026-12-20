@@ -50,12 +50,12 @@ public final class BlueprintMod implements ClientModInitializer {
 			while (stopKey.consumeClick()) printer.stop("Stop key");
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
-			printer.tick(mc, true);
+			Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(mc -> { printer.tick(mc, false); Market.tick(mc); });
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); });
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("blueprintmod", "status"), g -> {
-			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); panel.draw(g, mc);
+			Minecraft mc = Minecraft.getInstance(); Heard.frame(); printer.frame(mc); panel.draw(g, mc);
 		});
 	}
 

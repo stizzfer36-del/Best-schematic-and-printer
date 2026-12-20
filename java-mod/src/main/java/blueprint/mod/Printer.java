@@ -50,6 +50,8 @@ public final class Printer {
 	public volatile String doing = "";
 	/** One thing after the other (platform, wall, machine), each finished before the next. Off: the whole blueprint layer by layer. */
 	public boolean byThing = true;
+	/** Test only: clicks as before 0.8.0, as soon as the look has been sent. */ public boolean trusting;
+	public int headWaits, headTicks; // how many blocks had to wait for the server to follow the look, and how long in all
 	/** Which thing it is building, for the screen: "3 of 9: wall". */
 	public volatile String thing = "";
 	/** A platform above reach is built from on top: up once on a pillar beside it, down once at the end. Off: from below, a climb for every few blocks. */
@@ -454,7 +456,7 @@ public final class Printer {
 		boolean track() { Planner.crouching = crouched(); seeing(); try { return track1(); } finally { Planner.crouching = true; Planner.viewYaw = Double.NaN; } }
 		private long besideOf = -1; private BlockPos besideAt; private float besideYaw, besidePitch;
 		boolean track1() {
-			Shot s = shot; if (age - Math.max(s.since, nextClick) > 24) { miss(s); return false; } if (slotOf(s.item()) < 0) return false;
+			Shot s = shot; if (age - Math.max(s.since, nextClick) > (waiting && !s.moving ? 200 : 24)) { miss(s); return false; } if (slotOf(s.item()) < 0) return false;
 			if (mc.player.getDeltaMovement().horizontalDistance() > .02 || !mc.player.onGround()) {
 				Vec3 eye = mc.player.getEyePosition(); Planner.Click a = s.job.pour ? Planner.line(level, mc.player, s.p, feet(), eye) : Planner.aimFrom(level, mc.player, new ItemStack(s.item()), s.p, s.w, feet(), eye, Planner.REACH, false);
 				if (a == null) return false; shot = s = new Shot(s.job, s.p, s.w, a, s.since, s.from, s.moving);
@@ -467,20 +469,25 @@ public final class Printer {
 		long clickedAt = -99, nextClick = -99, letGo = -1; // for the delay between clicks, and for how long the button stays down
 		void clicked() { clickedAt = age; nextClick = age + rhythm.afterClick(feel().click(), crouched() || raised > 0, age); }
 		boolean onTarget() { Planner.crouching = crouched(); try { return onTarget1(); } finally { Planner.crouching = true; } }
+		/** Pistons, observers, dispensers, droppers: would it also come out right with every direction the head may still have on the server? See Heard. */
+		boolean headThere(ItemStack stack, BlockHitResult h, BlockState w) { return trusting || Heard.all(head -> Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, (float) head), w)); }
+		boolean waiting; private BlockPos waitedFor; private void waited(BlockPos p) { headTicks++; if (!p.equals(waitedFor)) { waitedFor = p; headWaits++; } }
 		boolean onTarget1() {
+			waiting = false;
 			Shot s = shot; if (age < nextClick) return false; int slot = slotOf(s.item()); if (slot < 0) return false; ItemStack stack = mc.player.getInventory().getItem(slot);
 			if (!(mc.player.raycastHitResult(1, mc.player) instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return false; hit = h;
 			if (s.job.pour) return h.getBlockPos().equals(s.p) && !mc.options.keyShift.isDown() && !mc.player.isCrouching();
 			if (Steps.opens(level.getBlockState(h.getBlockPos())) && !crouched()) return false;
 			if (!Steps.gives(Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), s.p), s.w)) return false;
-			return !Steps.directional(s.w) || Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, s.p), s.w);
+			if (!Steps.directional(s.w)) return true; if (!Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, s.p), s.w)) return false;
+			if (headThere(stack, h, s.w)) return true; waiting = true; waited(s.p); return false;
 		}
 		/** Presses use in this tick, with the number key in the same tick when the item is not in hand yet. Ends right after the game handled it. */
 		boolean fire() {
 			Shot s = shot; int slot = slotOf(s.item()); KeyMapping num = null;
 			if (slot != mc.player.getInventory().getSelectedSlot()) press(num = mc.options.keyHotbarSlots[slot]);
 			double speed = Math.hypot(mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo) * 20, turning = Math.hypot(vx, vy); boolean swap = num != null, low = mc.player.isCrouching(), air = !mc.player.onGround(), rim = s.job.pour && Steps.sealed(level, s.p, want);
-			press(mc.options.keyUse); clicks++; clicked(); int longer = s.job.pour || s.w.getBlock() instanceof SignBlock ? 0 : rhythm.holds(); if (s.w.getBlock() instanceof SignBlock) signed = 40; half(); if (longer == 0) release(mc.options.keyUse); else letGo = age + longer; if (num != null) release(num); while (signed > 0) tick();
+			press(mc.options.keyUse); Heard.click(s.p); clicks++; clicked(); int longer = s.job.pour || s.w.getBlock() instanceof SignBlock ? 0 : rhythm.holds(); if (s.w.getBlock() instanceof SignBlock) signed = 40; half(); if (longer == 0) release(mc.options.keyUse); else letGo = age + longer; if (num != null) release(num); while (signed > 0) tick();
 			boolean ok = s.job.pour || Steps.kin(level.getBlockState(s.p).getBlock(), s.w.getBlock()); shot = null; if (ok && !s.job.pour) clicked.add(s.p);
 			extra = o -> { o.addProperty("walkingBlocksPerS", Math.round(speed * 100) / 100.0); o.addProperty("cameraDegPerS", Math.round(turning)); o.addProperty("turnedDeg", Math.round(s.from)); o.addProperty("ticksFromChoice", age - s.since); o.addProperty("slotSwapSameTick", swap); o.addProperty("crouched", low); o.addProperty("inAir", air); if (s.job.pour) o.addProperty("rimClosed", rim); };
 			record(s.p, s.w, s.aim, hit, 0, 1, ok ? null : "nothing appeared"); extra = null;
@@ -525,7 +532,7 @@ public final class Printer {
 				if (slotOf(shot.item()) < 0) { if (hotbar(shot.item()) < 0) { job.skip.add(shot.p); shot = null; continue; } if (tried) { hold(mc.options.keyShift); ticks(2); } }
 				if (!track()) { shot = null; tick(); continue; }
 				atStart(); if (shot.since >= age - 1) lookPast(shot);
-				for (int i = 0; shot != null && !onTarget(); i++) { if (i == 1) clickEarly(shot); tick(); if (!track()) shot = null; else if (i > 6 && age > nextClick + 2 && off() < .2) { miss(shot); shot = null; } }
+				for (int i = 0; shot != null && !onTarget(); i++) { if (i == 1) clickEarly(shot); tick(); if (!track()) shot = null; else if (i > 6 && !waiting && age > nextClick + 2 && off() < .2) { miss(shot); shot = null; } }
 				if (shot != null) fire();
 			}
 			ease(); shot = null;
@@ -866,10 +873,13 @@ public final class Printer {
 			if (standing) Planner.crouching = false; BlockState will; try { will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t); } finally { Planner.crouching = true; }
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
-			while (age < nextClick) tick(); // for what turns with the look, the server must have heard the new direction too
-			for (int i = 0; i < 5 && Steps.directional(w) && !Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, t), w); i++) tick();
+			while (age < nextClick) tick();
+			if (Steps.directional(w)) { // for what turns with the look, the server must have heard the new direction too, and for some blocks have ticked with it. Otherwise no click
+				boolean there = false; for (int i = 0; i < 200 && !(there = Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, t), w) && headThere(stack, h, w)); i++) { if (i == 0) say("wait", "until the server knows where I look"); waited(t); tick(); }
+				if (!there || !hits(aim, stack, w, t)) { retries++; record(t, w, aim, h, err, 0, there ? "moved while waiting for the server" : "the server does not know yet where I look"); return fail(t, "server", "the server was too slow to follow the look"); }
+			}
 			clicks++; clicked(); if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
-			click(mc.options.keyUse);
+			atStart(); Heard.click(t); click(mc.options.keyUse);
 			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
 			if (w.is(HELPER) && !ok) { ticks(3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
@@ -957,9 +967,7 @@ public final class Printer {
 
 		/** Ticks until the server answered for this block, or -1. A prediction on screen is not an answer. */
 		int settle(BlockPos t) { for (int n = 0; n < 60; n++) { if (n > 0 && !pending(t)) return n; tick(); } return -1; }
-		boolean pending(BlockPos p) {
-			try { return ((Map<?, ?>) VERIFY.get(PREDICT.get(level))).containsKey(p.asLong()); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
-		}
+		boolean pending(BlockPos p) { return Printer.pending(level, p); }
 
 		/** A new neighbour is a new chance for the blocks next to it. */
 		void did(BlockPos p) { built.add(p); clicked.add(p); for (var d : net.minecraft.core.Direction.values()) tries.remove(p.relative(d)); }
@@ -1070,7 +1078,7 @@ public final class Printer {
 				if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
 			if (deck != null) { clearKept("before coming down"); comeDown(); }
-			settleSent(); writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
+			settleSent(); writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
 		}
@@ -1522,6 +1530,8 @@ public final class Printer {
 	}
 
 	static String name(BlockState s) { return s == null ? "?" : s.getBlock().getName().getString(); }
+	/** Has the server not answered yet for a click of ours at this block? */
+	static boolean pending(ClientLevel level, BlockPos p) { try { return ((Map<?, ?>) VERIFY.get(PREDICT.get(level))).containsKey(p.asLong()); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
 	private static final Field PREDICT, VERIFY;
 	static {
 		try {
