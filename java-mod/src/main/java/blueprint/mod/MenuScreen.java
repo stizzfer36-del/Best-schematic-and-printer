@@ -106,7 +106,7 @@ public final class MenuScreen extends Screen {
 			LinearLayout all = LinearLayout.horizontal().spacing(12); int sum = groups.stream().mapToInt(g -> g.high() + SPLIT).sum(), so = 0, from = 0;
 			for (int i = 0, k = 1; i <= groups.size(); i++) { if (i == groups.size() || k < cols && so + groups.get(i).high() / 2 > sum / cols) { all.addChild(column(groups.subList(from, i), each)); from = i; so = 0; k++; } if (i < groups.size()) so += groups.get(i).high() + SPLIT; }
 			LinearLayout pad = LinearLayout.vertical(); pad.addChild(SpacerElement.height(3)); pad.addChild(all); pad.addChild(SpacerElement.height(3)); LinearLayout wide = LinearLayout.horizontal(); wide.addChild(SpacerElement.width(3)); wide.addChild(pad); wide.addChild(SpacerElement.width(3));
-			area = new ScrollableLayout(minecraft, wide, high, AbstractScrollArea.defaultSettings(ROW + GAP), 2, ScrollableLayout.ReserveStrategy.RIGHT, null); area.arrangeElements(); area.setMaxHeight(high); area.arrangeElements(); // the height is known only after the first time int x = show ? m - 3 : (width - area.getWidth()) / 2; area.setPosition(Math.max(0, x), top); area.visitWidgets(this::addRenderableWidget); area.setScrollAmount(at);
+			area = new ScrollableLayout(minecraft, wide, high, AbstractScrollArea.defaultSettings(ROW + GAP), 2, ScrollableLayout.ReserveStrategy.RIGHT, null); area.arrangeElements(); area.setMaxHeight(high); area.arrangeElements(); int x = show ? m - 3 : (width - area.getWidth()) / 2; area.setPosition(Math.max(0, x), top); area.visitWidgets(this::addRenderableWidget); area.setScrollAmount(at);
 		} else area = null;
 		if (show) list(width - m - list, top, list, high, !side);
 	}
