@@ -21,7 +21,7 @@ import net.minecraft.world.phys.*;
 
 /**
  * Keeps the character alive while the Printer is ON: sees who is a threat, lets Danger play forward how each choice would end, and then does the one with the least danger with the same keys and the same mouse as everything else.
- * Only mobs: a player is never a target, also not after he hits. Works only in the player's own place (OwnPlace), asked again every tick.
+ * Only mobs: a player is never a target, also not after he hits. Works wherever the Printer is allowed.
  */
 final class Fight {
 	private final Printer printer; private final Printer.Job j; private final Minecraft mc;
@@ -69,11 +69,11 @@ final class Fight {
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
-		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null || !OwnPlace.yes()) return;
+		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
 		if (foes().isEmpty() && !hurtByFriend()) return;
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
-			j.releaseAll(); j.letGo = -1; Planner.travel = true; fight(); j.releaseAll(); if (j.pl == null && !OwnPlace.yes()) throw j.end(OwnPlace.why()); if (j.raised > 0) j.lower();
+			j.releaseAll(); j.letGo = -1; Planner.travel = true; fight(); j.releaseAll(); if (j.raised > 0) j.lower();
 			if (!j.feet().equals(at) || Math.hypot(at.getX() + .5 - p.getX(), at.getZ() + .5 - p.getZ()) > .4) { j.say("back to work", at.toShortString()); Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); }
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1);
@@ -83,7 +83,7 @@ final class Fight {
 	private boolean hurtByFriend() { return untouchable != null && untouchable.isAlive() && j.age - untouchableAt < 60 && untouchable.distanceTo(mc.player) < 8; }
 	/** Without a blueprint: stay here and answer whoever comes. Ends like every run: Stop key, permission, focus. */
 	String guard() {
-		for (long n = 0; ; n++) { j.say("guard", "nobody near"); j.tick(); String no = OwnPlace.why(); if (no != null) return "stopped: " + no; if (!BlueprintMod.care.fight()) return "stopped: fighting is switched off"; if (n % 40 == 0) { j.eat(); j.releaseAll(); } }
+		for (long n = 0; ; n++) { j.say("guard", "nobody near"); j.tick(); if (!BlueprintMod.care.fight()) return "stopped: fighting is switched off"; if (n % 40 == 0) { j.eat(); j.releaseAll(); } }
 	}
 
 	// ---- what to do ----
@@ -211,7 +211,7 @@ final class Fight {
 	private void fight() {
 		long from = j.age, next = 0; int calm = 0, runs = 0; lost = 0; swings = crits = shots = 0; scene = null; Scene start = null; felt.clear(); flown.clear(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof Projectile) flown.add(x.getId()); noTower = noNarrow = false; Decision d = null, first = null; String who = ""; Set<Integer> ids = Set.of(); Set<LivingEntity> met = new LinkedHashSet<>(); List<String> did = new ArrayList<>(); stuckAt = swungAt = j.age;
 		for (;;) {
-			if (!OwnPlace.yes() || !BlueprintMod.care.fight()) break; List<Foe> foes = foes();
+			if (!BlueprintMod.care.fight()) break; List<Foe> foes = foes();
 			if (foes.isEmpty() && hurtByFriend()) { j.say("run", "hurt by " + untouchable.getName().getString() + ", which is never hit back"); BlockPos go = refuge(List.of(Combat.foe(mc.player, untouchable))); untouchable = null; if (go != null) follow(go, List.of(), 200); continue; }
 			if (foes.isEmpty()) { if (++calm > 12) break; drop(); j.halt(); j.tick(); continue; } calm = 0; lastFoe = j.age; foes.forEach(f -> met.add(f.e()));
 			Set<Integer> is = new HashSet<>(); foes.forEach(f -> is.add(f.e().getId()));
@@ -257,13 +257,13 @@ final class Fight {
 	/** Eats or drinks it, stepping back from whoever is near. */
 	private void use(int i) {
 		ItemStack s = j.bag().get(i); Item it = s.getItem(); double hp = strength(); if (!hand(i)) return; j.say("heal", mc.player.getMainHandItem().getHoverName().getString()); int at = mc.player.getInventory().getSelectedSlot(), had = mc.player.getMainHandItem().getCount(); j.look(mc.player.getYRot(), -20);
-		j.hold(mc.options.keyUse); for (int n = 0; n < 50; n++) { if (!OwnPlace.yes()) break; var l = foes(); if (!l.isEmpty() && l.getFirst().away() < 8 && j.raised == 0) { Foe f = l.getFirst(); go(mc.player.getX() - f.e().getX(), mc.player.getZ() - f.e().getZ(), false); } else j.halt(); j.tick(); ItemStack now = mc.player.getInventory().getItem(at); if (!now.is(it) || now.getCount() < had) break; }
+		j.hold(mc.options.keyUse); for (int n = 0; n < 50; n++) { var l = foes(); if (!l.isEmpty() && l.getFirst().away() < 8 && j.raised == 0) { Foe f = l.getFirst(); go(mc.player.getX() - f.e().getX(), mc.player.getZ() - f.e().getZ(), false); } else j.halt(); j.tick(); ItemStack now = mc.player.getInventory().getItem(at); if (!now.is(it) || now.getCount() < had) break; }
 		j.release(mc.options.keyUse); j.halt(); printer.eaten++; BlueprintMod.LOG.info("fight: {} at {} health, now {}", it, hp, strength());
 	}
 	/** Got away: eat and wait until the character is fit again, or until they come. */
 	private void rested(String who) {
 		var p = mc.player; long until = j.age + 900;
-		while (p.getHealth() < Math.min(p.getMaxHealth(), 18) && j.age < until && OwnPlace.yes()) {
+		while (p.getHealth() < Math.min(p.getMaxHealth(), 18) && j.age < until) {
 			j.say("rest", "got away from " + who); if (foes().stream().anyMatch(f -> f.e().distanceTo(p) < SAFE)) return; var f = p.getFoodData(); ItemStack s = f.getFoodLevel() < 18 ? Care.food(j.bag(), f.getFoodLevel(), f.getSaturationLevel(), j::needed) : null; int i = p.getHealth() < 10 ? healer() : -1;
 			if (i >= 0) use(i); else if (s != null) { j.bite(s.getItem()); j.release(mc.options.keyShift); } else if (f.getFoodLevel() < 18) return; j.tick();
 		}
@@ -285,7 +285,7 @@ final class Fight {
 		for (int n = 0; n < max && at < path.size(); n++) {
 			while (at + 1 < path.size() && j.straight(path.get(at + 1), f)) at++;
 			BlockPos c = path.get(at); double dx = c.getX() + .5 - p.getX(), dz = c.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz); if (d < (at == path.size() - 1 ? .25 : .45) && Math.abs(p.getY() - Planner.floorY(j.level, c)) < .6) { at++; continue; }
-			if (!OwnPlace.yes()) return false; j.look(Printer.Job.yaw(dx, dz), 10); j.steer(dx, dz, d > .8 && p.getFoodData().getFoodLevel() > 6); j.set(mc.options.keyJump, c.getY() > p.getY() + .5 && d < 1.6); j.tick();
+			j.look(Printer.Job.yaw(dx, dz), 10); j.steer(dx, dz, d > .8 && p.getFoodData().getFoodLevel() > 6); j.set(mc.options.keyJump, c.getY() > p.getY() + .5 && d < 1.6); j.tick();
 			if (!foes.isEmpty() && n % 10 == 9) for (Foe k : foes()) { double ex = k.e().getX() - p.getX(), ez = k.e().getZ() - p.getZ(), e = Math.hypot(ex, ez); if (e < 4 && (ex * dx + ez * dz) / Math.max(e * d, .01) > .7) { j.halt(); return false; } }
 		}
 		j.halt(); return at >= path.size();
@@ -330,7 +330,7 @@ final class Fight {
 		// the blow
 		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
 		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround() && scale > .9) now = p.isSprinting();
-		if (now && OwnPlace.yes()) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
+		if (now) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
 		else if (by && p.onGround() && scale > .9 && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
 		else j.tick();
 	}

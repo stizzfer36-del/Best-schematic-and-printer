@@ -32,10 +32,8 @@ public final class Printer {
 	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
 	public List<BlockPos> trips;
 	public void pick(Feel.Profile p) { feel.profile(p); }
-	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in the player's own place. */
-	public String mistakesOff() { return feel.mistakes() ? OwnPlace.why() : "switched off"; }
-	/** The same, whatever the switch says: why this place does not allow them, or null. */
-	public String mistakesBlocked() { return OwnPlace.why(); }
+	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one. */
+	public String mistakesOff() { return feel.mistakes() ? null : "switched off"; }
 	public int mistakesMade;
 	/** What came of every fight of this run: expected and measured. */
 	public final List<JsonObject> fights = new ArrayList<>();
@@ -99,7 +97,7 @@ public final class Printer {
 
 	// ---- game thread ----
 	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
-	public boolean guard() { String no = OwnPlace.why(); if (no != null && !on()) { status = "fighting works " + no; return false; } return start(null, true); }
+	public boolean guard() { return start(null, true); }
 	public boolean start(Placement pl) { return start(pl, false); }
 	private boolean start(Placement pl, boolean guard) {
 		Minecraft mc = Minecraft.getInstance();
@@ -165,7 +163,7 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> bad = new HashMap<>(), badHelp = new HashMap<>(), lookBad = new HashMap<>(); // spots that did not work out, per block
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
-		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Rhythm rhythm = new Rhythm(routes.seed, OwnPlace.yes(), steady); final Supply supply; final Fight fight; int shortBy;
+		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Rhythm rhythm = new Rhythm(routes.seed, steady); final Supply supply; final Fight fight; int shortBy;
 		int signed; // ticks in which the text screen of a sign it placed may still open
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
@@ -219,7 +217,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { rhythm.own(OwnPlace.yes()); if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */

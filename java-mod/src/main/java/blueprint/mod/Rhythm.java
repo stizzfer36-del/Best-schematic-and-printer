@@ -4,18 +4,13 @@ import java.util.Random;
 
 /**
  * The tempo of everything the Printer does: one value that drifts slowly, and a little scatter for each action on top. All from the seed of the run, so a run can be repeated.
- * For how it looks in the player's own world. It only varies in the player's own place, see OwnPlace; anywhere else every factor is 1 and the rhythm is steady.
- * It changes when something happens and how fast, never what: every click is still checked against the crosshair first.
+ * Works the same wherever the Printer is allowed. It changes when something happens and how fast, never what: every click is still checked against the crosshair first.
  */
 final class Rhythm {
 	private final long seed; private final Random one; private boolean varies; private int burst; private double turnTop, turnPull, bow;
 	/** Everything as it was before there was a rhythm. Only for comparing the two. */
 	final boolean before;
-	/** Set only by the check without a client, which has no world of its own. */
-	static boolean offline;
-	Rhythm(long seed, boolean varies, boolean before) { this.seed = seed; this.varies = (varies || offline) && !before; this.before = before; one = new Random(seed ^ 0x7E3B0L); burst = 3 + one.nextInt(5); }
-	/** Asked again every tick: is this still the player's own place? */
-	void own(boolean yes) { varies = (yes || offline) && !before; }
+	Rhythm(long seed, boolean before) { this.seed = seed; this.varies = !before; this.before = before; one = new Random(seed ^ 0x7E3B0L); burst = 3 + one.nextInt(5); }
 
 	private double knot(long k, long salt) { return new Random(seed * 31 + k * 0x9E3779B97F4A7C15L + salt).nextGaussian(); }
 	private double wave(double t, long salt) { long k = (long) Math.floor(t); double f = t - k, s = f * f * (3 - 2 * f); return knot(k, salt) * (1 - s) + knot(k + 1, salt) * s; }

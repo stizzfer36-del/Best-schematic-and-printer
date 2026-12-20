@@ -35,7 +35,7 @@ public final class Care {
 	public boolean armour() { return armour; } public void armour(boolean on) { armour = on; save(); }
 	/** Lay the hotbar out for the coming work, join half stacks, throw out marked junk. */
 	public boolean sort() { return sort; } public void sort(boolean on) { sort = on; save(); }
-	/** Fight, hold, heal or run when a mob attacks; never against players. Off until the player switches it on. Only in the player's own place, see OwnPlace. */
+	/** Fight, hold, heal or run when a mob attacks; never against players. Off until the player switches it on. */
 	public boolean fight() { return fight; } public void fight(boolean on) { fight = on; save(); }
 	/** Health points, 2 per heart. */
 	public int restAt() { return restAt; } public void restAt(int hp) { restAt = Math.clamp(hp, 2, 18); goOnAt = Math.max(goOnAt, restAt + 1); save(); }

@@ -79,7 +79,7 @@ public final class MenuScreen extends Screen {
 				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
 			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)))
 			.row(b(1, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"));
-		Feel q = printer.feel; String off = printer.mistakesBlocked(); Cell slips = b(1, "mistakes", off == null, () -> q.mistakes(!q.mistakes()), q.mistakes() && off == null ? "on" : "off"); if (off != null) slips.w.setTooltip(Tooltip.create(BlueprintMod.t("mistakes.not", off)));
+		Feel q = printer.feel; Cell slips = b(1, "mistakes", true, () -> q.mistakes(!q.mistakes()), q.mistakes() ? "on" : "off");
 		group("g.speed").row(profile(Feel.Profile.CALM), profile(Feel.Profile.NORMAL), profile(Feel.Profile.FAST), profile(Feel.Profile.OWN))
 			.row(b(1, "gait", true, () -> q.gait((q.gait() + 1) % 3), new String[]{"walk", "sprint", "sprint+jump"}[q.gait()]), slider(1, "turn", 60, 1440, 20, q::turn, q::turn))
 			.row(slider(1, "smooth", 0, 250, 10, q::smooth, q::smooth), slider(1, "click", 0, 20, 1, q::click, q::click))
@@ -87,7 +87,7 @@ public final class MenuScreen extends Screen {
 			.row(slider(1, "vary", 0, 50, 1, q::vary, q::vary), slider(1, "bag", 1, 20, 1, q::bag, q::bag)).row(slips);
 		group("g.care").row(toggle(1, "eat", care::eat, care::eat), toggle(1, "totem", care::totem, care::totem))
 			.row(toggle(1, "armour", care::armour, care::armour), toggle(1, "sort", care::sort, care::sort))
-			.row(toggle(1, "rest", care::rest, care::rest), slider(1, "restat", 2, 18, 1, care::restAt, care::restAt)).row(toggle(1, "fight", care::fight, care::fight), b(1, "guard", permission.allowed() && !printer.on() && care.fight() && OwnPlace.yes(), () -> { onClose(); watch = true; })).row(junk(), slider(1, "goonat", 3, 20, 1, care::goOnAt, care::goOnAt));
+			.row(toggle(1, "rest", care::rest, care::rest), slider(1, "restat", 2, 18, 1, care::restAt, care::restAt)).row(toggle(1, "fight", care::fight, care::fight), b(1, "guard", permission.allowed() && !printer.on() && care.fight(), () -> { onClose(); watch = true; })).row(junk(), slider(1, "goonat", 3, 20, 1, care::goOnAt, care::goOnAt));
 		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
 		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;

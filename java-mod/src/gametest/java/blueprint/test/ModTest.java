@@ -84,35 +84,13 @@ public class ModTest implements FabricClientGameTest {
 		boolean ok = up && in == BlueprintMod.printer.inputs && turned < 1e-6 && coast < .5 && moved < .01;
 		System.out.println("BPINFO idle " + ok + ": keys up " + up + ", inputs " + in + "->" + BlueprintMod.printer.inputs + ", turned " + turned + ", coasted " + coast + ", then moved " + moved); return ok;
 	}
-	/** Marks the world as opened to others without opening a port: the same field the game sets. Then asks the mod. */
-	private String published(boolean on) {
-		return ctx.computeOnClient(c -> { try { Field f = net.minecraft.client.server.IntegratedServer.class.getDeclaredField("multiplayerScope"); f.setAccessible(true); f.set(c.getSingleplayerServer(), on ? net.minecraft.server.MinecraftServer.MultiplayerScope.LAN : net.minecraft.server.MinecraftServer.MultiplayerScope.OFF); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } if (c.getSingleplayerServer().isPublished() != on) throw new IllegalStateException("not marked"); return BlueprintMod.printer.mistakesOff(); });
-	}
-	private net.minecraft.client.server.IntegratedServer hidden;
-	/** The client forgets that the server it plays on is its own, and from then on knows only what any server tells it. Same two fields the game sets on joining a server. */
-	void joined(boolean on) {
-		ctx.runOnClient(c -> { try {
-			Field s = net.minecraft.client.Minecraft.class.getDeclaredField("singleplayerServer"), l = net.minecraft.client.Minecraft.class.getDeclaredField("isLocalServer"); s.setAccessible(true); l.setAccessible(true);
-			if (on) { hidden = c.getSingleplayerServer(); s.set(c, null); l.setBoolean(c, false); } else { s.set(c, hidden); l.setBoolean(c, true); } if (c.hasSingleplayerServer() == on) throw new IllegalStateException("not marked");
-		} catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
-	}
 	/** The server tells the client this level with its own method and packet; null = none. Not through the operator list: a single-player server calls the owner of its world "owner" whatever that list says. */
 	void operator(TestSingleplayerContext w, net.minecraft.server.permissions.LevelBasedPermissionSet level) {
 		w.getServer().runOnServer(s -> { try { var m = net.minecraft.server.players.PlayerList.class.getDeclaredMethod("sendPlayerPermissionLevel", net.minecraft.server.level.ServerPlayer.class, net.minecraft.server.permissions.LevelBasedPermissionSet.class); m.setAccessible(true); m.invoke(s.getPlayerList(), s.getPlayerList().getPlayers().get(0), level == null ? net.minecraft.server.permissions.LevelBasedPermissionSet.ALL : level); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
 	}
-	private void ownPlace(TestSingleplayerContext w) {
-		boolean commands = w.getServer().computeOnServer(s -> { boolean was = s.getWorldData().isAllowCommands(); s.getWorldData().setAllowCommands(false); return was; }); operator(w, null); ctx.waitTicks(3);
-		check("own_single_player_without_operator", ctx.computeOnClient(c -> OwnPlace.yes()), "cheats were " + (commands ? "on" : "off") + ", now off and no operator: still his own world"); joined(true);
-		try {
-			StringBuilder all = new StringBuilder(); boolean ok = true; var levels = new LinkedHashMap<String, net.minecraft.server.permissions.LevelBasedPermissionSet>(); levels.put("none", null); levels.put("moderator", net.minecraft.server.permissions.LevelBasedPermissionSet.MODERATOR); levels.put("gamemaster", net.minecraft.server.permissions.LevelBasedPermissionSet.GAMEMASTER); levels.put("admin", net.minecraft.server.permissions.LevelBasedPermissionSet.ADMIN); levels.put("owner", net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER); levels.put("none again", null);
-			for (var e : levels.entrySet()) { operator(w, e.getValue()); ctx.waitTicks(3); String why = ctx.computeOnClient(c -> { BlueprintMod.printer.feel.mistakes(true); String m = BlueprintMod.printer.mistakesOff(); BlueprintMod.printer.feel.mistakes(false); return Objects.equals(m, OwnPlace.why()) ? m : "differs"; }); ok &= (why == null) == Set.of("gamemaster", "admin", "owner").contains(e.getKey()) && ctx.computeOnClient(c -> c.player.permissions() == (e.getValue() == null ? net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS : e.getValue())); /* and the client heard exactly this level */ all.append(e.getKey()).append(": ").append(why == null ? "own" : why).append("; "); }
-			check("joined_server_only_as_operator", ok, all);
-			operator(w, net.minecraft.server.permissions.LevelBasedPermissionSet.GAMEMASTER); ctx.waitTicks(3); boolean before = ctx.computeOnClient(c -> OwnPlace.yes()); operator(w, null); int n = 0; while (n < 20 && ctx.computeOnClient(c -> OwnPlace.yes())) { ctx.waitTick(); n++; }
-			check("operator_taken_away_in_the_middle", before && n <= 2, "own before: " + before + ", not own any more after " + n + " ticks");
-			ctx.runOnClient(c -> { try { Field f = net.minecraft.client.player.LocalPlayer.class.getDeclaredField("permissions"); f.setAccessible(true); f.set(c.player, new net.minecraft.client.player.LocalPlayer(c, c.level, c.getConnection(), c.player.getStats(), c.player.getRecipeBook(), net.minecraft.world.entity.player.Input.EMPTY, false, c.player.chatAbilities(), null).permissions()); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
-			check("before_the_server_said_anything", !ctx.computeOnClient(c -> OwnPlace.yes()), "a new player object starts without any level");
-		} finally { joined(false); w.getServer().runOnServer(s -> { s.getWorldData().setAllowCommands(commands); s.getPlayerList().sendPlayerPermissionLevel(s.getPlayerList().getPlayers().get(0)); }); }
-		ctx.waitTicks(3);
+	/** The server tells the client the level it gives the player by itself again. */
+	void resetOperator(TestSingleplayerContext w) {
+		w.getServer().runOnServer(s -> s.getPlayerList().sendPlayerPermissionLevel(s.getPlayerList().getPlayers().get(0)));
 	}
 	void focus(boolean on) {
 		ctx.runOnClient(c -> { try { Field f = Window.class.getDeclaredField("focused"); f.setAccessible(true); f.setBoolean(c.getWindow(), on); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
@@ -346,8 +324,12 @@ public class ModTest implements FabricClientGameTest {
 			menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
 			int before = pr.inputs; boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); ctx.waitTicks(5); check("unticked_zero_inputs", !forced && pr.inputs == before && idle(), pr.status + ", inputs=" + (pr.inputs - before));
 			menu(); press("I've confirmed"); closeMenu(); check("tick_alone_does_not_start", !pr.on() && idle(), pr.status);
-			boolean off = ctx.computeOnClient(c -> { pr.feel.mistakes(false); return pr.mistakesOff() != null; }), alone = ctx.computeOnClient(c -> { pr.feel.mistakes(true); return pr.mistakesOff() == null; }); String open = published(true), again = published(false);
-			check("mistakes_in_single_player_and_own_lan", off && alone && open == null && again == null, "switched off: " + off + ", alone: " + alone + ", opened to others: " + (open == null ? "on" : open)); ctx.runOnClient(c -> pr.feel.mistakes(false)); ownPlace(a);
+			boolean off = ctx.computeOnClient(c -> { pr.feel.mistakes(false); return pr.mistakesOff() != null; }), alone = ctx.computeOnClient(c -> { pr.feel.mistakes(true); return pr.mistakesOff() == null; });
+			check("mistakes_switch", off && alone, "switched off: " + off + ", on: " + alone);
+			operator(a, null); ctx.waitTicks(3);
+			boolean noOp = ctx.computeOnClient(c -> c.player.permissions() == net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS), slips = ctx.computeOnClient(c -> pr.mistakesOff() == null);
+			check("mistakes_and_guard_without_operator", noOp && slips && ctx.computeOnClient(c -> pr.guard()) && pr.on(), "client has no operator permission: " + noOp + ", mistakes allowed: " + slips + ", guard: " + pr.status);
+			ctx.waitTicks(2); ctx.runOnClient(c -> pr.stop("test done")); resetOperator(a); ctx.waitTicks(3); ctx.runOnClient(c -> pr.feel.mistakes(false));
 			menu(); press("Start Printer"); waitPlaced(1); focus(false); ctx.waitTicks(2); check("focus_loss_stops", !pr.on() && idle(), pr.status + ", placed=" + pr.placed);
 			focus(true); ctx.waitTicks(5); System.out.println("BPINFO screen after focus loss: " + ctx.computeOnClient(c -> String.valueOf(c.gui.screen()))); ctx.setScreen(() -> null); ctx.waitTicks(5); check("focus_back_does_not_restart", !pr.on() && idle(), pr.status);
 			menu(); press("Start Printer"); waitPlaced(1); boolean was = pr.on(); menu(); check("opening_a_menu_stops", was && !pr.on(), pr.status); closeMenu();

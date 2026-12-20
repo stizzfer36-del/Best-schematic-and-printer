@@ -122,7 +122,7 @@
  "blueprintmod.bag": "Bag rest: %s",
  "blueprintmod.bag.tip": "Rest before and after moving something in the inventory, in ticks (20 ticks are 1 second)",
  "blueprintmod.mistakes": "Small mistakes: %s",
- "blueprintmod.mistakes.tip": "Small harmless slips on purpose, such as a click that comes too early. Counts in single player, in a LAN world you opened and on servers where you are an operator.",
+ "blueprintmod.mistakes.tip": "Small harmless slips on purpose, such as a click that comes too early. Works wherever the Printer is allowed.",
  "blueprintmod.mistakes.not": "Does nothing here: %s",
  "blueprintmod.g.chests": "Supply chests",
  "blueprintmod.mark": "Mark chest",
