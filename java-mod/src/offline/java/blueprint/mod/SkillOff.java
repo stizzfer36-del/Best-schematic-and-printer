@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 final class SkillOff {
 	public static void main(String[] a) throws Exception {
 		Rig.boot(); Rig r = new Rig(); int tries = a.length > 0 ? Integer.parseInt(a[0]) : 10; String only = a.length > 1 ? a[1] : ""; int show = a.length > 2 ? Integer.parseInt(a[2]) : -1; Path dir = Files.createTempDirectory("rig");
-		Permission perm = new Permission(dir.resolve("p.json")); perm.arrive(new Permission.Place("rig", true)); perm.set(true); Printer pr = new Printer(perm, dir.resolve("log.jsonl")); Field job = Printer.class.getDeclaredField("job"); job.setAccessible(true);
+		Permission perm = new Permission(dir.resolve("p.json")); perm.arrive(new Permission.Place("rig", true)); perm.set(true); BlueprintMod.care = new Care(dir.resolve("care.json")); Printer pr = new Printer(perm, dir.resolve("log.jsonl")); Field job = Printer.class.getDeclaredField("job"); job.setAccessible(true);
 		pr.guess = Boolean.getBoolean("guess"); pr.slice = Long.getLong("slice", 11_000_000); Random d = new Random(3); int wrong = 0; System.out.println("course\tgood\tseconds\tblocks/s\toff at the end\tmodel's time\tknocks\tend");
 		for (Courses.Course c : Courses.all()) {
 			if (!(c.group() + " " + c.name()).contains(only) || c.dirt()) continue; for (String s : Courses.CLEAR) r.cmd(s); for (String s : c.make()) r.cmd(s); int good = 0, ticks = 0, knocks = 0; double off = 0, len = 0, model = 0; Map<String, Integer> ends = new LinkedHashMap<>();

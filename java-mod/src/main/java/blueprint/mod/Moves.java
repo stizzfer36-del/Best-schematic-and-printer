@@ -156,7 +156,7 @@ final class Moves {
 		List<Leg> l = new ArrayList<>(); // straight level runs in one go
 		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else if (p != null && p.how == How.CLIMB && k.how == How.CLIMB && column(p) && column(k) && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.CLIMB, p.ticks + k.ticks, null)); else l.add(k); }
 		for (int i = 0; i < l.size(); i++) {
-			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> leap(k); case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
+			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> { j.leaping = true; try { yield leap(k); } finally { j.leaping = false; } } /* no eating between run-up and landing */ case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
 			if (!ok) { if (j.pr().track.knocked) { j.say("knocked off course", j.pr().track.how); } else if (why.isEmpty()) why = k.how.name().toLowerCase(Locale.ROOT) + " to " + k.to.cell.toShortString() + " did not work"; j.halt(); return false; }
 		}
 		j.ease(); return true;
