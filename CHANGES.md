@@ -1,5 +1,21 @@
 # Versions
 
+## 0.3.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- One way of placing instead of calm and fast: quick, and every block is checked and repaired if it came out wrong.
+- The Speed button steps through fast, normal, calm and own. It changes only moving, turning and pauses.
+- Roofs and other high platforms: one climb, built from on top, one way down. The test house took 63 s instead of about 100.
+- Scaffolds start small and grow only when a placement fails.
+- Small mistakes for videos are built in but off, and there is no button for them yet. They work only in your own single-player world.
+
+Not in this version yet
+- Loose water and lava, TNT last, supply chests, self-care (food by saturation, totem, armour), the new menu, ghost and HUD.
+
+Known
+- Small redstone and furniture builds are not faster than before.
+- Carry 40 or more dirt.
+
 ## 0.2.0 (2026-12-19) for Minecraft 26.4.1
 
 New
