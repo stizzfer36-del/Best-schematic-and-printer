@@ -131,6 +131,7 @@ public class ModTest implements FabricClientGameTest {
 	/** Several small builds in one world, one after the other, each with its own folder of logs. BP_LIST = file:profile[:switch], separated by spaces. */
 	/** Several tests in one client start, gates first: BP_LIST = gates supply tools redstone.nbt ... */
 	private void round() throws Exception {
+		String game = net.minecraft.SharedConstants.getCurrentVersion().id(), asked = env("BP_MC", ""); check("game_version", asked.isBlank() || asked.equals(game), "Minecraft " + game + ", mod " + net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("blueprintmod").orElseThrow().getMetadata().getVersion());
 		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("living")) living(); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
 	}
 	private void feel() throws Exception {
