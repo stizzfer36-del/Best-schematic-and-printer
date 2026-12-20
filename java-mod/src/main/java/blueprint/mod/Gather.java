@@ -242,10 +242,10 @@ final class Gather {
 		return b.is(BlockTags.PLANKS)||b.is(BlockTags.WOOL)||b.is(BlockTags.BEDS)||b.is(BlockTags.DOORS)||b.is(BlockTags.FENCES)||b.is(BlockTags.WALLS)||b.is(BlockTags.STAIRS)||b.is(BlockTags.SLABS)||b.is(BlockTags.SIGNS)||b.is(BlockTags.TRAPDOORS)
 			||b.is(Blocks.CHEST)||b.is(Blocks.BARREL)||b.is(Blocks.FURNACE)||b.is(Blocks.CRAFTING_TABLE)||b.is(Blocks.TORCH)||b.is(Blocks.WALL_TORCH)||b.is(Blocks.FARMLAND)||b.is(Blocks.BRICKS)||b.is(Blocks.STONE_BRICKS)||b.is(Blocks.GLASS)||b.is(Blocks.GLASS_PANE)||b.is(Blocks.LANTERN)||b.is(Blocks.LADDER)||b.is(Blocks.SMOOTH_STONE)||b.is(Blocks.DIRT_PATH)||b.is(Blocks.HAY_BLOCK);
 	}
-	/** Looks like somebody's work: a made block close by, or part of the owner's build. Left alone. */
+	/** Looks like somebody's work: touching a made block, or part of the owner's build. Left alone. */
 	boolean made(BlockPos p){
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
-		for(var q:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,3,3))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q))return true; /* its own table, furnace and torches do not count */}
+		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
 	private BlockPos looked;private long lookedAt=-9999;
