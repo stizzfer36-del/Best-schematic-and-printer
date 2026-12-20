@@ -172,7 +172,7 @@ final class Planner {
 	private static boolean blind(Level l, Vec3 eye) { BlockPos b = BlockPos.containing(eye); var s = l.getBlockState(b).getShape(l, b); return !s.isEmpty() && s.bounds().move(b).contains(eye); }
 
 	static final class Flood {
-		final Map<BlockPos, BlockPos> prev = new HashMap<>(); final Map<BlockPos, Integer> cost = new HashMap<>(); final BlockPos from;
+		final Map<BlockPos, BlockPos> prev = new HashMap<>(); final Map<BlockPos, Integer> cost = new HashMap<>(); final BlockPos from; BlockPos blocked; int drop = 2;
 		Flood(BlockPos from) { this.from = from; }
 		boolean contains(BlockPos p) { return prev.containsKey(p); }
 		List<BlockPos> path(BlockPos to) { if (!contains(to)) return null; LinkedList<BlockPos> out = new LinkedList<>(); for (BlockPos k = to; !k.equals(from); k = prev.get(k)) out.addFirst(k); return out; }
@@ -181,7 +181,7 @@ final class Planner {
 	/** Everywhere the character can walk, hop up one block or step down two. "blocked" is treated as solid. */
 	static Flood flood(Level l, BlockPos from, BlockPos center, int radius, BlockPos blocked, int drop, Runnable breathe) { return flood(l, from, center.getX() - radius, center.getX() + radius, center.getZ() - radius, center.getZ() + radius, blocked, drop, breathe); }
 	static Flood flood(Level l, BlockPos from, int x0, int x1, int z0, int z1, BlockPos blocked, int drop, Runnable breathe) {
-		Flood f = new Flood(from); ArrayDeque<BlockPos> q = new ArrayDeque<>(List.of(from)); f.prev.put(from, from); f.cost.put(from, 0);
+		Flood f = new Flood(from); f.blocked = blocked; f.drop = drop; ArrayDeque<BlockPos> q = new ArrayDeque<>(List.of(from)); f.prev.put(from, from); f.cost.put(from, 0);
 		while (!q.isEmpty() && f.prev.size() < 12000) {
 			BlockPos c = q.poll(); if ((f.prev.size() & 63) == 0) breathe.run();
 			for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -192,9 +192,9 @@ final class Planner {
 		}
 		return f;
 	}
-	private static BlockPos step(Level l, BlockPos c, BlockPos n, BlockPos blocked, int drop) {
+	static BlockPos step(Level l, BlockPos c, BlockPos n, BlockPos blocked, int drop) {
 		if (free(l, n, blocked) && free(l, n.above(), blocked)) { for (int k = 0; k <= drop; k++) { BlockPos g = n.below(k); if (!free(l, g, blocked)) break; if (k > 0 && low(l, g)) break; if (!g.below().equals(blocked) && walkable(l, g)) return g; } }
-		else if (!low(l, c) && standable(l, n.above()) && free(l, n.above(), blocked) && free(l, n.above(2), blocked) && free(l, c.above(2), blocked) && (l.getBlockState(n).isCollisionShapeFullBlock(l, n) || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.HopperBlock)) return n.above();
+		else if (!low(l, c) && standable(l, n.above()) && free(l, n.above(), blocked) && free(l, n.above(2), blocked) && free(l, c.above(2), blocked) && (l.getBlockState(n).isCollisionShapeFullBlock(l, n) || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.HopperBlock || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.SlabBlock)) return n.above();
 		return null;
 	}
 	/** Is there a way there and back with one more solid block in the world? Looks towards the goal first, so it is quick when there is. */
@@ -210,12 +210,18 @@ final class Planner {
 	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !flooded.contains(p) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
 
 	/** Stance must be reachable now, and must still have a way home after the block is placed. */
-	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe) {
+	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe) { return plan(l, p, stack, t, want, now, safe, planned, bad, breathe, 0, List::getFirst); }
+	/** The same, with a choice among the first few good clicks whose spots are at most "bound" percent further away than the nearest. */
+	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe, int bound, java.util.function.Function<List<Click>, Click> choose) {
 		List<BlockPos> cells = new ArrayList<>();
 		for (BlockPos c : now.prev.keySet()) if (Math.abs(c.getX() - t.getX()) <= 4 && Math.abs(c.getZ() - t.getZ()) <= 4 && Math.abs(c.getY() - t.getY()) <= 5 && !c.equals(t) && !c.above().equals(t) && !bad.contains(c) && safe.contains(c)) cells.add(c);
 		cells.removeIf(c -> !standable(l, c) || blind(l, eye(l, c, 0)));
 		cells.sort(Comparator.comparingInt(c -> now.cost.get(c) + (planned.contains(c) ? 6 : 0)));
-		for (boolean steady : new boolean[]{true, false}) for (BlockPos c : cells) { breathe.run(); Click k = aimFrom(l, p, stack, t, want, c, eye(l, c, 0), PLAN_REACH, steady); if (k != null) return k; }
+		for (boolean steady : new boolean[]{true, false}) {
+			List<Click> good = new ArrayList<>(); double most = 0;
+			for (BlockPos c : cells) { int cost = now.cost.get(c) + (planned.contains(c) ? 6 : 0); if (!good.isEmpty() && (bound == 0 || cost > most || good.size() >= 4)) break; breathe.run(); Click k = aimFrom(l, p, stack, t, want, c, eye(l, c, 0), PLAN_REACH, steady); if (k != null) { if (good.isEmpty()) most = cost * (1 + bound / 100.0); good.add(k); } }
+			if (!good.isEmpty()) return choose.apply(good);
+		}
 		return null;
 	}
 
