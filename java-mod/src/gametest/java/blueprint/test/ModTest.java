@@ -59,7 +59,7 @@ public class ModTest implements FabricClientGameTest {
 		double s = ctx.computeOnClient(c -> (double) c.getWindow().getGuiScale()); boolean box = label.startsWith("I've");
 		ctx.getInput().setCursorPos((w.getX() + (box ? 6 : w.getWidth() / 2.0)) * s, (w.getY() + w.getHeight() / 2.0) * s); ctx.waitTick(); ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); ctx.waitTicks(2);
 	}
-	private void pick(String file) { for (int i = 0; i < 40 && find(file) == null && find(">") != null && find(">").active; i++) press(">"); for (int i = 0; i < 40 && find(file) == null && find("<") != null && find("<").active; i++) press("<"); if (find(file) == null) { debug(); throw new AssertionError("not listed: " + file); } }
+	private void pick(String file) { for (int i = 0; i < 200 && find(file) == null; i++) press(">"); if (find(file) == null) { debug(); throw new AssertionError("not listed: " + file); } }
 	private void debug() { System.out.println("BPDEBUG " + ctx.computeOnClient(m -> m.gui.screen() + " mouse " + m.mouseHandler.getScaledXPos(m.getWindow()) + "," + m.mouseHandler.getScaledYPos(m.getWindow()) + " grabbed " + m.mouseHandler.isMouseGrabbed() + (m.gui.screen() == null ? "" : m.gui.screen().children().stream().map(x -> x instanceof AbstractWidget w ? w.getMessage().getString() + "@" + w.getX() + "," + w.getY() + (w.active ? "" : " off") : "?").toList()) + BlueprintMod.files())); ctx.takeScreenshot("failure"); }
 	BlockState server(TestSingleplayerContext w, BlockPos p) { return w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getBlockState(p)); }
 	/** Test set-up: exactly the listed materials plus dirt for temporary blocks, handed out before the printer starts. */
