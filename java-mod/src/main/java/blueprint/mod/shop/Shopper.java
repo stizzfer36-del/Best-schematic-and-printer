@@ -1,0 +1,265 @@
+package blueprint.mod.shop;
+
+import static blueprint.mod.shop.Text.Hint.*;
+
+import blueprint.mod.shop.View.*;
+import blueprint.mod.shop.View.Stack;
+import java.util.*;
+
+/**
+ * Learns the shops of a server by looking and careful trying, and buys there. Blocking code: every step is one action of the hands and then a wait for what comes of it.
+ * The common pattern (open, search or choose a kind, turn pages, pick, amount, confirm, receive) is only what it expects; after every step it looks what is really there and goes on from that.
+ */
+public final class Shopper {
+	/** Something is not as expected: nothing more is clicked, the player has to look. */
+	public static final class Halt extends RuntimeException { public Halt(String s) { super(s, null, false, false); } }
+	public record Wish(String id, String name, int need) {}
+	/** One line of the shopping list. can: how many are to be had; highest: the dearest price for one of them. */
+	public record Line(String id, String name, int need, int can, double cost, double highest) {}
+	/** A listing and how to get back to it. */
+	record Lot(Page.Offer o, List<String> way, String find, int page) { boolean loose() { return !o.lot() && !o.counted(); } }
+	private record Pick(Lot lot, int n, double cost) {}
+	private static final int PAGES = 30, LOOKS = 60;
+
+	private final Hands h; private final Known k; private final Purse purse; private final Map<String, String> names;
+	public int steps, looks, bought; public final List<String> problems = new ArrayList<>(), told = new ArrayList<>(); public final Map<String, Integer> got = new TreeMap<>();
+	private final Set<String> dead = new HashSet<>(); private Map<String, List<Lot>> found = new LinkedHashMap<>(); private int moneyAsked = -999;
+	/** For the tests: hears the score of every place on every page, before anything is clicked. */
+	public interface Watcher { void page(View v, Map<Integer, Danger.Score> scores, double left); } public Watcher watcher;
+
+	public Shopper(Hands h, Known k, Purse purse) { this.h = h; this.k = k; this.purse = purse; names = h.names(); }
+	public static String money(double v) { return v == Math.rint(v) && Math.abs(v) < 1e15 ? String.format(Locale.ROOT, "%,d", (long) v) : String.format(Locale.ROOT, "%,.2f", v); }
+	private void note(String what, String why) { h.note(what, why); }
+
+	// ---- looking ----
+	private Map<String, Integer> bag() { Map<String, Integer> m = new HashMap<>(); for (Stack s : h.bag()) if (s != null) m.merge(s.id(), s.count(), Integer::sum); return m; }
+	private int plain(String id) { int n = 0; for (Stack s : h.bag()) if (s != null && s.id().equals(id) && s.odd().isEmpty() && !s.renamed()) n += s.count(); return n; }
+	private int room() { int n = 0; for (Stack s : h.bag()) if (s == null) n++; return n; }
+	private Page page(View v) { Page p = new Page(v, k, names); if (watcher != null && v.open() | !v.shown().isEmpty()) { Map<String, Integer> b = bag(); Map<Integer, Danger.Score> m = new LinkedHashMap<>(); for (Slot s : v.shown()) if (!Page.blank(s.item()) && !(s.at() >= View.SHOWN && s.at() < View.CHAT)) m.put(s.at(), Danger.click(p, s, 0, k, purse.left(), b)); watcher.page(v, m, purse.left()); } return p; }
+	/** Waits until something came of the last action and then stands still. */
+	private View settle(View before, int heard, int most) {
+		View last = h.look(); boolean any = false; int quiet = 0; Map<String, Integer> bag = bag();
+		for (int t = 0; t < most; t++) { h.rest(1); View now = h.look(); quiet = now.same(last) ? quiet + 1 : 0; last = now; any |= !now.same(before) || h.heard() > heard || !bag().equals(bag); if (any && quiet >= 6) break; } return last;
+	}
+	private View act(Runnable r) { View v = h.look(); int n = h.heard(); steps++; r.run(); return settle(v, n, 40); }
+
+	// ---- the player's money ----
+	private record Sum(double value, double step, String from) {}
+	private Sum sum(Collection<String> lines, String from) {
+		String want = k.is("balance"); Sum best = null; double top = 2.9; for (String l : lines) { String me = from + " " + Text.shape(l); for (Text.Num n : Text.numbers(l, k.comma())) { if (want != null && want.equals(me)) return new Sum(n.value(), n.step(), me); if (Text.clock(n) || Text.ratio(l)) continue; double q = Page.money(n, null, k) + (Text.has(l, BALANCE) ? 3 : 0) - (Text.has(l, TIME) ? 4 : 0); if (q > top || q == top && best != null && n.value() > best.value) { top = q; best = new Sum(n.value(), n.step(), me); } } } return want != null ? null : best;
+	}
+	/** What he has, wherever it can be seen right now; null when nowhere. */
+	private Sum balance(View v) { Sum s = sum(v.board(), "board"); if (s != null) return s; List<String> l = new ArrayList<>(v.text()); for (Slot x : v.shown()) if (!Page.blank(x.item())) for (String y : Page.lines(x.item())) if (Text.has(y, BALANCE) && !Text.has(y, PRICE)) l.add(y); return sum(l, "page"); }
+	/** By command, where it can be seen nowhere else. */
+	private Sum ask() {
+		Sum s = balance(h.look()); if (s != null) return s; String want = k.is("balance"), cmd = want != null && want.startsWith("cmd ") ? want.substring(4) : null; if (want != null && cmd == null) return null;
+		if (cmd == null) for (String c : new TreeSet<>(h.commands().keySet())) if (Text.has(c, BALANCE) && Danger.command(c, k).safe()) { cmd = c; break; } if (cmd == null) return null;
+		shut(); int n = h.heard(); String c = cmd; act(() -> h.command(c)); if (h.look().open()) { shut(); return null; } double top = 0; for (String l : h.heard(n)) for (Text.Num x : Text.numbers(l, k.comma())) { if (Text.comma(List.of(l)) != null && k.comma() == null) k.comma(Text.comma(List.of(l))); double q = Page.money(x, null, k) + 2; if (q > top) { top = q; s = new Sum(x.value(), x.step(), "cmd " + c); } } if (s != null) k.learn("balance", s.from, .6); return s;
+	}
+	private void shut() { if (h.look().open()) { View v = h.look(); h.close(); settle(v, h.heard(), 10); } }
+
+	// ---- steps that must not cost anything ----
+	/** Clicks only when it is not dangerous, and looks afterwards whether anything was lost all the same. Null when it was not clicked. */
+	private View click(Page p, Slot s) {
+		Danger.Score d = Danger.click(p, s, 0, k, purse.left(), bag()); String sign = Page.sign(s.item()), place = p.place(); if (!d.safe()) { String t = "\"" + Text.clean(s.item().name()) + "\" on \"" + Text.clean(p.v.title()) + "\""; note("not clicked", t + ", danger " + d); if (d.value() <= Danger.HIGH) { String q = "I do not know what " + t + " does. Click it once yourself while I watch"; if (!problems.contains(q)) problems.add(q); } return null; }
+		note("click", "\"" + Text.clean(s.item().name()) + "\", danger " + d); return watch(place, sign, () -> h.click(s.at(), 0));
+	}
+	private View watch(String place, String sign, Runnable r) {
+		Sum was = balance(h.look()); Map<String, Integer> had = bag(); View v = act(r); Sum now = balance(v); Map<String, Integer> has = bag(); String lost = null;
+		if (was != null && now != null && was.from.equals(now.from) && now.value < was.value - Math.max(was.step, now.step) * .5) { lost = money(was.value - now.value); purse.take(was.value - now.value); } for (var e : had.entrySet()) if (has.getOrDefault(e.getKey(), 0) < e.getValue()) lost = (lost == null ? "" : lost + " and ") + (e.getValue() - has.getOrDefault(e.getKey(), 0)) + " " + e.getKey();
+		k.clicked(place, sign, lost != null); if (lost != null) throw new Halt("a step that should have been harmless cost " + lost + ": " + sign); if (v.cursor() != null) throw new Halt("an item hangs on the mouse after " + sign + ": this is a real chest, not a shop"); return v;
+	}
+	/** Follows a way. {q} stands for what is looked for. Null when it is not there any more. */
+	private View go(List<String> way, String q) {
+		View v = h.look(); for (String s : way) {
+			String rest = s.substring(s.indexOf(' ') + 1).replace("{q}", q);
+			if (s.startsWith("cmd ")) { Danger.Score d = Danger.command(rest, k); if (!d.safe()) { note("not used", "/" + rest + ", danger " + d); return null; } shut(); note("command", "/" + rest + ", danger " + d); v = watch("", "/" + rest.split(" ")[0], () -> h.command(rest)); }
+			else if (s.startsWith("use")) { shut(); boolean[] ok = {false}; v = act(() -> ok[0] = h.use()); if (!ok[0]) return null; }
+			else if (s.startsWith("click ")) { Page p = page(v); Slot t = p.find(rest); if (t == null) return null; v = click(p, t); }
+			else if (s.startsWith("set ")) { int e = rest.lastIndexOf('='); Field f = null; for (Field x : v.fields()) if (Text.low(x.label()).equals(rest.substring(0, e))) f = x; if (f == null) return null; int at = f.at(); String to = rest.substring(e + 1); if (!f.value().equals(to)) v = act(() -> h.set(at, to)); }
+			else if (s.startsWith("type ")) { note("type", rest); v = act(() -> h.type(rest)); }
+			if (v == null) return null;
+		} return v;
+	}
+
+	// ---- finding the pages with offers ----
+	private int wish(String c) { return Text.has(c, OFFER) ? Text.has(c, BUY) ? 6 : 5 : Text.has(c, BUY) ? 4 : Text.has(c, ORDER) || Text.has(c, SELL) ? 0 : Danger.command(c, k).safe() && !Text.has(c, BALANCE) && !Text.has(c, CLAIM) ? 2 : 0; }
+	/** Looks for pages where things are sold. Costs nothing. */
+	public void learn(Set<String> want) {
+		List<String> cmds = new ArrayList<>(h.commands().keySet()); cmds.removeIf(c -> c.contains(":") || wish(c) == 0); cmds.sort(Comparator.comparingInt((String c) -> -wish(c)).thenComparing(String::length).thenComparing(c -> c)); Set<String> seen = new HashSet<>(), missing = new HashSet<>(want); List<String> tried = new ArrayList<>();
+		for (String c : cmds) { if (missing.isEmpty() || tried.size() >= 5) break; tried.add("/" + c); View v = go(List.of("cmd " + c), ""); if (v != null) explore(List.of("cmd " + c), v, 0, seen, missing); }
+		if (k.ways.isEmpty()) { View v = go(List.of("use"), ""); if (v != null) { if (!v.trades().isEmpty()) k.ways.add(List.of("use")); else explore(List.of("use"), v, 0, seen, missing); } } shut();
+		if (k.ways.isEmpty()) problems.add((tried.isEmpty() ? "I found no command that looks like a shop" : "I found nothing for sale with " + String.join(", ", tried)) + ". Open the shop and buy one thing yourself while I watch");
+	}
+	private void explore(List<String> way, View v, int deep, Set<String> seen, Set<String> missing) {
+		if (looks++ > LOOKS || !v.open() && v.shown().isEmpty()) return; Page p = page(v); String me = p.place() + p.offers.stream().limit(3).map(Page.Offer::shown).toList() + p.buttons.stream().limit(6).map(s -> Page.sign(s.item())).toList(); if (!seen.add(me)) return; if (!v.trades().isEmpty()) { k.ways.add(way); return; }
+		note("look", "\"" + Text.clean(v.title()) + "\": " + p.offers.size() + " offers, " + p.buttons.size() + " buttons, " + (p.offers.isEmpty() ? "a menu" : p.which() + " " + p.side));
+		if (!p.offers.isEmpty() && p.which() != Page.Side.WANTS) { addWay(way); missing.removeAll(p.offers.stream().filter(Page.Offer::fits).map(Page.Offer::id).toList()); if (p.which() == Page.Side.SELLS && p.offers.stream().anyMatch(Page.Offer::lot)) missing.clear(); if (p.which() == Page.Side.SELLS) return; }
+		if (deep >= 3 || missing.isEmpty()) return;
+		// what can be filled in belongs to the way: a field to search, a choice of kinds
+		List<List<String>> before = new ArrayList<>(); before.add(new ArrayList<>()); for (Field f : v.fields()) { String l = Text.low(f.label()); if (f.kind().equals("text") && !Text.has(l, PRIVATE) && !Text.has(l, AMOUNT)) before.forEach(b -> b.add("set " + l + "={q}")); else if (f.kind().equals("choice")) { List<List<String>> more = new ArrayList<>(); for (String c : f.choices()) for (List<String> b : before) { List<String> x = new ArrayList<>(b); x.add("set " + l + "=" + c); more.add(x); } before = more; } }
+		boolean form = !v.fields().isEmpty(); Map<Slot, Integer> go = new LinkedHashMap<>(); for (Slot s : p.buttons) { String n = s.item().name(); int q = Text.has(n, SEARCH) ? form ? 8 : 0 : Text.has(n, NEXT) || Text.has(n, PREV) || Text.has(n, BACK) || Text.has(n, CLOSE) || Text.has(n, NO) || Text.has(n, SORT) || Page.arrow(s.item()) ? 0 : Text.has(n, ORDER) ? 0 : Text.has(n, OFFER) || Text.has(n, BUY) ? 6 : Text.has(n, VIEW) ? 5 : Text.has(n, KIND) ? 4 : 2; if (q > 0) go.put(s, q); }
+		List<Slot> l = new ArrayList<>(go.keySet()); l.sort(Comparator.comparingInt(s -> -go.get(s))); int was = k.ways.size();
+		for (Slot s : l) for (List<String> b : before) {
+			if (missing.isEmpty() || looks > LOOKS || form && k.ways.size() > was && go.get(s) < 8 && before.size() == 1) return; if (!Danger.click(p, s, 0, k, purse.left(), bag()).safe()) { click(p, s); break; }
+			List<String> to = new ArrayList<>(way); to.addAll(b); to.add("click " + Page.sign(s.item())); View n = go(to, ""); if (n != null) explore(to, n, deep + 1, seen, missing);
+		}
+	}
+	private void addWay(List<String> w) { if (!k.ways.contains(w)) { k.ways.add(w); k.dirty = true; note("learned", "way to offers: " + String.join(", then ", w)); } }
+
+	// ---- reading all offers ----
+	/** Every page behind a way, until the last one. True when the end was seen. */
+	private boolean browse(List<String> way, String q, int most, Set<String> want) {
+		View v = go(way, q); if (v == null) { note("look", "the way is gone: " + String.join(", then ", way)); return true; } Set<String> seen = new HashSet<>();
+		for (int n = 0; n < most; n++) {
+			Page p = page(v); if (!seen.add(v.title() + v.shown() + v.text())) return true; if (p.which() != Page.Side.WANTS) for (Page.Offer o : p.offers) if (want.contains(o.id()) && o.fits()) found.computeIfAbsent(o.id(), x -> new ArrayList<>()).add(new Lot(o, way, q, n));
+			if (!p.offers.isEmpty() && !p.v.trades().isEmpty()) return true; Slot s = p.next(); if (s == null) return true; String sign = Page.sign(s.item()); View w = click(p, s); if (w == null || w.same(v)) return true; if (!page(w).offers.isEmpty()) k.learn("next", sign, .7); v = w;
+		} return false;
+	}
+	private List<String> search(List<String> way) {
+		String s = k.is("search"); if (s != null) { if (s.startsWith("cmd ")) return List.of(s + " {q}"); List<String> l = new ArrayList<>(way); l.add(s); l.add("type {q}"); return l; }
+		if (way.size() == 1 && way.getFirst().startsWith("cmd ")) { String c = way.getFirst().substring(4); for (String x : h.commands().getOrDefault(c, List.of())) if (Text.has(x, SEARCH)) { k.learn("search", "cmd " + c + " " + x, .6); return List.of("cmd " + c + " " + x + " {q}"); } }
+		View v = go(way, ""); if (v == null) return null; Page p = page(v); for (Slot b : p.with(SEARCH)) { if (!Danger.click(p, b, 0, k, purse.left(), bag()).safe()) continue; int n = h.heard(); View w = click(p, b); if (w == null) continue; boolean asked = w.kind().equals(View.SIGN) || w.kind().equals(View.ANVIL) || !w.open() && Text.has(h.heard(n), ASK); if (asked) { k.learn("search", "click " + Page.sign(b.item()), .6); List<String> l = new ArrayList<>(way); l.add("click " + Page.sign(b.item())); l.add("type {q}"); h.type(""); settle(w, h.heard(), 15); return l; } } return null;
+	}
+	/** Looks through everything that is sold here for these things. Costs nothing. */
+	public List<Line> list(List<Wish> wishes) {
+		found = new LinkedHashMap<>(); Set<String> want = new LinkedHashSet<>(); wishes.forEach(w -> want.add(w.id)); boolean knew = !k.ways.isEmpty(); if (!knew) learn(want); look(wishes, want);
+		if (found.isEmpty() && knew) { note("look", "nothing is as remembered, learning again"); k.forgetShop(); learn(want); look(wishes, want); } shut();
+		List<Line> l = new ArrayList<>(); double left = purse.left(); for (Wish w : wishes) { List<Pick> p = pick(w.id, w.need, Double.MAX_VALUE); int can = p.stream().mapToInt(Pick::n).sum(); l.add(new Line(w.id, w.name, w.need, can, p.stream().mapToDouble(Pick::cost).sum(), p.stream().mapToDouble(x -> x.cost / x.n).max().orElse(0))); } return l;
+	}
+	private void look(List<Wish> wishes, Set<String> want) {
+		for (List<String> way : List.copyOf(k.ways)) {
+			if (way.equals(List.of("use"))) { trades(want); continue; } if (way.stream().anyMatch(s -> s.contains("{q}"))) { for (Wish w : wishes) browse(way, Text.low(w.name), PAGES, want); continue; }
+			Map<String, List<Lot>> keep = found; found = new LinkedHashMap<>(); boolean end = browse(way, "", 3, want); List<String> s = end ? null : search(way); if (end) { found.forEach((i, x) -> keep.computeIfAbsent(i, y -> new ArrayList<>()).addAll(x)); found = keep; continue; }
+			boolean ok = s != null; if (ok) { found = new LinkedHashMap<>(); for (Wish w : wishes) { browse(s, Text.low(w.name), PAGES, want); if (!found.containsKey(w.id)) note("search", "nothing found for " + w.name); } if (found.isEmpty()) { k.doubt("search"); ok = false; } } if (!ok) { found = new LinkedHashMap<>(); browse(way, "", PAGES, want); }
+			found.forEach((i, x) -> keep.computeIfAbsent(i, y -> new ArrayList<>()).addAll(x)); found = keep;
+		}
+	}
+	private static String key(Lot l) { return l.o.id() + l.o.count() + " " + l.o.stated() + l.o.lines(); }
+
+	/** The cheapest way to at least that many: whole listings once each, things a shop has without end as often as needed. */
+	private List<Pick> pick(String id, int need, double left) {
+		List<Lot> once = new ArrayList<>(), more = new ArrayList<>(); Boolean e = k.each(); for (Lot l : found.getOrDefault(id, List.of())) if (!dead.contains(key(l))) (l.o.lot() ? once : more).add(l); if (need <= 0) return List.of();
+		for (int want = need; want > 0; want = want == need ? Math.min(need - 1, reach(once)) : 0) {
+			double[] d = new double[want + 1]; Arrays.fill(d, 1e18); d[0] = 0; boolean[][] take = new boolean[once.size()][want + 1]; Lot[] last = new Lot[want + 1]; int[] size = new int[want + 1];
+			for (int i = 0; i < once.size(); i++) { Page.Offer o = once.get(i).o; for (int j = want; j > 0; j--) { double c = d[Math.max(0, j - o.count())] + o.total(e); if (c < d[j] - 1e-9) { d[j] = c; take[i][j] = true; } } }
+			double[] f = d.clone(); for (int j = 1; j <= want; j++) for (Lot l : more) { int n = l.loose() ? 1 : l.o.count(); double c = f[Math.max(0, j - n)] + (l.loose() ? l.o.one(e) : l.o.total(e)); if (c < f[j] - 1e-9) { f[j] = c; last[j] = l; size[j] = n; } }
+			if (f[want] > 1e17) continue; Map<Lot, Integer> m = new LinkedHashMap<>(); int j = want; while (j > 0 && last[j] != null) { m.merge(last[j], size[j], Integer::sum); j = Math.max(0, j - size[j]); } for (int i = once.size() - 1; i >= 0 && j > 0; i--) if (take[i][j]) { m.put(once.get(i), once.get(i).o.count()); j = Math.max(0, j - once.get(i).o.count()); }
+			List<Pick> r = new ArrayList<>(); m.forEach((l, n) -> r.add(new Pick(l, n, l.loose() ? l.o.one(e) * n : l.o.total(e) * n / l.o.count()))); r.sort(Comparator.comparingDouble(p -> p.cost / p.n)); return r;
+		} return List.of();
+	}
+	private static int reach(List<Lot> l) { int n = 0; for (Lot x : l) n += x.o.count(); return n; }
+
+	// ---- buying ----
+	/** Buys what is on the list, never over the limit. Returns what is still missing. */
+	public Map<String, Integer> buy(List<Wish> wishes) {
+		Map<String, Integer> need = new LinkedHashMap<>(); wishes.forEach(w -> need.put(w.id, w.need)); int again = 0, bad = 0;
+		while (true) {
+			need.values().removeIf(n -> n <= 0); if (need.isEmpty()) break; List<Pick> all = new ArrayList<>(); need.forEach((i, n) -> all.addAll(pick(i, n, purse.left()))); all.removeIf(p -> cheap(p) > purse.left() + 1e-9);
+			if (all.isEmpty()) { if (again++ > 0 || bad == 0) break; list(wishes.stream().filter(w -> need.containsKey(w.id)).map(w -> new Wish(w.id, w.name, need.get(w.id))).toList()); continue; }
+			boolean first = k.is("bought") == null; Pick p = first ? Collections.min(all, Comparator.comparingDouble(this::cheap)) : all.getFirst(); String id = p.lot.o.id(); int had = plain(id), n = p.lot.loose() ? first ? 1 : p.n : p.lot.o.count(); if (!p.lot.way.equals(List.of("use")) || p.lot.o.count() > 0) { String why = p.lot.way.equals(List.of("use")) ? trade(p.lot) : deal(p.lot, n); int gain = plain(id) - had; if (gain > 0) { need.merge(id, -gain, Integer::sum); got.merge(id, gain, Integer::sum); bought++; bad = 0; if (p.lot.o.lot()) dead.add(key(p.lot)); } else if (gain == 0 && why == null) why = "nothing came"; if (why != null) { note("not bought", p.lot.o.shown() + ": " + why); told.add(p.lot.o.shown() + ": " + why); dead.add(key(p.lot)); if (++bad >= 5) { problems.add("five offers in a row did not work out, the last because " + why); break; } } }
+		}
+		shut(); return need;
+	}
+	private double cheap(Pick p) { return p.lot.loose() ? p.lot.o.one(k.each()) : p.lot.o.worst(k.each()); }
+
+	private static boolean near(double a, double b, double step) { return Math.abs(a - b) <= Math.max(step, Math.abs(b) * .0051) + 1e-9; }
+	/** The same offer on the page that is open now, or after going back to it. */
+	private Page at(Lot l) {
+		View v = h.look(); if (v.open() || !v.shown().isEmpty()) { Page p = page(v); if (same(p, l) != null) return p; } v = go(l.way, l.find); for (int n = 0; v != null && n <= l.page + 1; n++) { Page p = page(v); if (same(p, l) != null) return p; Slot s = p.next(); if (s == null) return null; View w = click(p, s); if (w == null || w.same(v)) return null; v = w; } return null;
+	}
+	private static Page.Offer same(Page p, Lot l) { for (Page.Offer o : p.offers) if (o.same(l.o) && o.fits()) return o; return null; }
+
+	/** One purchase from the first click to the goods in the bag. Null when all came as expected, else what went wrong. */
+	private String deal(Lot l, int n) {
+		Page p = at(l); if (p == null) return "not there any more"; Page.Offer o = same(p, l); String id = o.id(), place = p.place(), name = Text.low(names(id)); boolean loose = l.loose(); Boolean each = k.each(); double one = o.one(each), total = loose ? one * n : o.total(each), worst = loose ? one * n : o.worst(each); n = loose ? n : o.count();
+		// everything that must be right before the first click
+		if (!o.fits()) return "not what it looks like"; if (p.which() == Page.Side.WANTS) return "somebody wants to have it"; if (p.which() == Page.Side.UNKNOWN && bag().getOrDefault(id, 0) > 0) return "the page does not say who gives and who gets, and you carry some of it yourself"; if (worst > purse.left() + 1e-9) return "over the limit"; if (room() * 64 < n) throw new Halt("no room in the bag for " + n + " " + names(id));
+		Sum was = ask(); if (!h.look().same(p.v)) { p = at(l); if (p == null) return "not there any more"; o = same(p, l); } int had = plain(id), heard = h.heard(); Map<String, Integer> bag = bag(); Danger.Score d = Danger.click(p, p.v.slot(o.at()), Danger.button(k), k, purse.left(), bag);
+		note("buy", o.shown() + (loose ? ", " + n + " of them" : "") + ", at most " + money(worst) + " of " + money(purse.left()) + " left, danger " + d); purse.take(worst); int at = o.at(); View start = p.v, v = act(() -> h.click(at, Danger.button(k))); String how = "none", pressed = null, bad = null; boolean amount = !loose, sure = false; int clicks = 1, from = heard; Set<String> no = new HashSet<>(); double shown = -1;
+		for (int step = 0; step < 16; step++) {
+			if (plain(id) > had) break; if (bag().entrySet().stream().anyMatch(e -> e.getValue() > bag.getOrDefault(e.getKey(), 0))) { bad = "something else came than what was bought"; break; } if (v.cursor() != null) { bad = "an item hangs on the mouse: this is a real chest, not a shop"; break; } List<String> news = h.heard(from); from = h.heard(); Sum now = balance(v); boolean paid = was != null && now != null && was.from.equals(now.from) && now.value < was.value - Math.max(was.step, total * .4); if (paid) break;
+			// an answer that has to be typed
+			if (v.kind().equals(View.SIGN) || v.kind().equals(View.ANVIL) || !v.open() && Text.has(news, ASK)) {
+				String q = String.join(" ", news); if (amount || Text.has(q, YES) && !Text.has(q, AMOUNT)) { String no2 = check(news, null, o, n, total, one); if (no2 != null) { bad = no2; h.type("no"); break; } String word = answer(q); if (word == null) { bad = "I do not know what to answer to: " + q; break; } how = "typed"; sure = true; note("type", word + ", danger " + Danger.type(word, true, false) + ", the planned purchase"); v = act(() -> h.type(word)); }
+				else { how = "amount"; amount = true; String t = "" + n; note("type", t + " as the amount"); v = act(() -> h.type(t)); } continue;
+			}
+			if (!v.open() && v.shown().stream().noneMatch(s -> s.at() >= View.CHAT)) { if (!sure && clicks == 1 && Text.has(news, FAIL)) bad = "the shop says: " + String.join(" / ", news); break; }
+			p = page(v); Page.Offer still = same(p, l);
+			if (still != null && p.place().equals(place) || !v.open()) { // back on, or still on, the list
+				if (Text.has(news, FAIL)) { bad = "the shop says: " + String.join(" / ", news); break; } if (sure) break; Slot s = v.slot(at), b = start.slot(at); boolean other = s != null && b != null && !Page.lines(s.item()).equals(Page.lines(b.item()));
+				if (pressed != null) { no.add(pressed); pressed = null; if (no.size() > 3) { bad = "no button on the next page buys it"; break; } int back = still.at(); v = act(() -> h.click(back, Danger.button(k))); continue; }
+				if (clicks == 1 && other || "again".equals(k.is("confirm")) && clicks == 1) { String no2 = check(Page.lines(s.item()), null, o, n, total, one); if (no2 != null) { bad = no2; break; } how = "again"; clicks++; sure = true; note("click", "once more to confirm"); v = act(() -> h.click(at, Danger.button(k))); continue; }
+				bad = news.isEmpty() ? "the click did nothing" : "the shop says: " + String.join(" / ", news); break;
+			}
+			// fill in the amount, leave alone what is private, switch off what costs extra
+			boolean changed = false; for (Field f : v.fields()) { String t = f.label(), to = f.value(); if (Text.has(t, PRIVATE)) { if (!f.value().isEmpty() && f.kind().equals("text")) { bad = "the form has something private in it"; } continue; } if (f.kind().equals("switch")) { if (Text.has(t, PRICE) || Text.has(t, RISK) || t.contains("%") || !Text.numbers(t, k.comma()).isEmpty()) to = "false"; } else if ((f.kind().equals("text") || f.kind().equals("slider")) && (Text.has(t, AMOUNT) || f.kind().equals("slider") || v.fields().size() == 1)) { if (f.kind().equals("slider") && n > f.high()) { purse.back(worst); n = (int) f.high(); total = worst = one * n; purse.take(worst); } to = "" + n; amount = true; how = "amount"; } if (!same(to, f.value())) { int a = f.at(); String x = to; note("fill in", Text.clean(t) + ": " + x); v = act(() -> h.set(a, x)); changed = true; } } if (bad != null) break; if (changed) p = page(v);
+			// buttons that count up
+			if (loose) { Integer c = counted(p, id); Map<Integer, Slot> plus = new TreeMap<>(Comparator.reverseOrder()); for (Slot s : p.buttons) { var m = java.util.regex.Pattern.compile("^\\+\\s?(\\d+)$").matcher(Text.low(s.item().name())); if (m.matches()) plus.put(Integer.parseInt(m.group(1)), s); } if (c != null && !plus.isEmpty()) { amount = true; how = "amount"; int top = Math.min(n, 64); if (n > 64) { purse.back(worst); n = 64; total = worst = one * n; purse.take(worst); } Slot go = null; if (c < top) for (var e : plus.entrySet()) if (e.getKey() <= top - c) { go = e.getValue(); break; } if (go != null) { int a = go.at(); step--; if (steps > 5000) break; v = act(() -> h.click(a, 0)); continue; } if (c != top) { bad = "the amount stays at " + c; break; } } }
+			Slot yes = yes(p, o, total, no); if (yes == null) { if (p.buttons.isEmpty() && p.offers.isEmpty()) { k.learn("side " + place, "wants", .9); bad = "it leads to an empty box to put things in: this page is where others want to have something"; } else bad = "I do not understand the page \"" + Text.clean(v.title()) + "\""; break; }
+			String no2 = check(seen(p, id), yes.item(), o, n, total, one); if (no2 != null) { bad = no2; break; } if (!how.equals("amount")) how = "page"; boolean last = Text.has(yes.item().name(), YES) || k.is("yes") != null; pressed = Page.sign(yes.item()); int a = yes.at(); Danger.Score e = Danger.click(p, yes, 0, k, purse.left() + worst, bag); note("confirm", "\"" + Text.clean(yes.item().name()) + "\" on \"" + Text.clean(v.title()) + "\": " + n + " " + id + " for " + money(total) + ", danger " + e + ", the planned purchase"); View w = v; v = act(() -> h.click(a, 0)); sure = last && !leads(v, total); if (w.same(v) && plain(id) == had && Text.has(h.heard(from), FAIL)) { bad = "the shop says: " + String.join(" / ", h.heard(from)); break; }
+		}
+		return end(l, o, place, id, n, had, heard, was, worst, total, one, how, pressed, sure, bad, bag);
+	}
+	/** After a yes there is one more page that asks: not bought yet. */
+	private boolean leads(View v, double total) { return v.open() && Danger.asks(new Page(v, k, names)) && v.shown().stream().anyMatch(s -> !Page.blank(s.item()) && Text.has(s.item().name(), NO)); }
+	private static boolean same(String a, String b) { try { return Double.parseDouble(a) == Double.parseDouble(b); } catch (NumberFormatException e) { return a.equals(b); } }
+	private String names(String id) { for (var e : names.entrySet()) if (e.getValue().equals(id)) return e.getKey(); return id; }
+
+	/** Counts what came and what it cost, fetches it when it lies elsewhere, and learns from it. */
+	private String end(Lot l, Page.Offer o, String place, String id, int n, int had, int heard, Sum was, double worst, double total, double one, String how, String yes, boolean sure, String bad, Map<String, Integer> bag) {
+		Sum now = was == null ? null : was.from.startsWith("cmd ") ? null : balance(h.look()); boolean paid = now != null && now.from.equals(was.from) && now.value < was.value - Math.max(was.step, total * .4);
+		if (bad != null && !paid && plain(id) == had) { if (was != null && now == null) { now = ask(); paid = now != null && now.value < was.value - Math.max(was.step, total * .4); } if (!paid) { if (was != null && now != null || !sure) purse.back(worst); if (bad.contains("real chest") || bad.contains("something else came")) throw new Halt(bad); return bad; } }
+		if (plain(id) == had && (paid || sure || now == null)) { for (int t = 0; t < 60 && plain(id) == had; t++) h.rest(1); if (plain(id) == had) { if (was != null && now == null) { now = ask(); paid = now != null && now.value < was.value - Math.max(was.step, total * .4); if (now != null && !paid) { purse.back(worst); return "nothing was paid and nothing came"; } } fetch(id, n, had, h.heard(heard)); } }
+		for (int t = 0; t < 10 && plain(id) < had + n; t++) h.rest(1); int gain = plain(id) - had; if (was != null && (now == null || now.value == was.value)) now = ask(); List<String> news = h.heard(heard);
+		// what it really cost
+		double cost = worst; boolean seen = false; if (was != null && now != null && now.from.equals(was.from)) { double gone = was.value - now.value, step = Math.max(was.step, now.step); if (gone <= step * .5 && gain > 0) { Sum other = moved(total, worst); if (other != null) gone = total; } if (Math.abs(gone - total) <= step * 1.01 + 1e-6) cost = total; else cost = Math.max(gone, 0); seen = true; } else for (String s : news) for (Text.Num x : Text.numbers(s, k.comma())) if (!seen && near(x.value(), total, x.step())) { cost = total; seen = true; } else if (!seen && worst != total && near(x.value(), worst, x.step())) { cost = worst; seen = true; }
+		purse.back(worst); purse.take(cost); note("bought", gain + " " + id + " for " + money(cost) + (seen ? "" : " (not seen anywhere, the worst case counts)") + ", " + money(purse.left()) + " left"); if (gain <= 0) throw new Halt("paid for " + n + " " + names(id) + ", but nothing came. Look in your mail or claim page");
+		if (gain != n && o.counted()) problems.add("expected " + n + " " + id + ", got " + gain); if (cost > worst + Math.max(1, worst * .006)) throw new Halt("it cost " + money(cost) + " instead of " + money(worst));
+		k.learn("bought", "yes", .9); k.learn("price", o.key(), .9); k.learn("side " + place, "sells", .9); k.learn("confirm", how, .9); if (yes != null) k.learn("yes", yes, .9); if (was != null) k.learn("balance", was.from, .9); if (o.each() == null && n > 1 && worst != total && seen) k.learn("each", near(cost, worst, 0) ? "each" : "all", .9); else if (o.each() == null && n > 1 && !l.loose() && seen && near(cost, o.stated(), 0)) k.learn("each", "all", .9);
+		k.clicked(place, "an offer", false); return null;
+	}
+	/** The line beside the screen that really is the balance: it fell by what was paid. */
+	private Sum moved(double total, double worst) { k.forget("balance"); return null; }
+
+	/** Things with the right name that a page to confirm shows, and its text. */
+	private List<String> seen(Page p, String id) { List<String> l = new ArrayList<>(p.v.text()); l.add(p.v.title()); for (Slot s : p.v.shown()) if (s.item().id().equals(id) && !Page.blank(s.item())) l.addAll(Page.lines(s.item())); l.removeIf(x -> Text.has(x, BALANCE) && !Text.has(x, PRICE)); return l; }
+	/** Item, amount and price once more, on whatever asks for the yes. Null when nothing speaks against it. */
+	private String check(List<String> lines, Stack yes, Page.Offer o, int n, double total, double one) {
+		View v = h.look(); for (Slot s : v.shown()) if (s.item().id().equals(o.id()) && yes != null && !s.item().equals(yes)) { if (!s.item().odd().isEmpty()) return "the next page shows something else: " + s.item().shown(); if (s.item().count() > 1 && s.item().count() != n && s.item().count() != o.count()) return "the next page shows " + s.item().count() + " instead of " + n; }
+		List<Double> sums = new ArrayList<>(); boolean right = false; for (String s : lines) for (Text.Num x : Text.numbers(s, k.comma())) { if (Page.money(x, null, k) < 2 || x.value() == n && x.sign().isEmpty() && n > 1 && !MONEY.w.contains(x.after())) continue; sums.add(x.value()); right |= near(x.value(), total, x.step()) || near(x.value(), one, x.step()) || near(x.value(), o.stated(), x.step()); if (x.value() > Math.max(total, o.stated()) * 1.0051 + x.step() && x.value() > o.worst(k.each()) * 1.0051 + x.step()) return "dearer now: " + money(x.value()) + " instead of " + money(total); }
+		if (!sums.isEmpty() && !right) return "another price on the next page: " + sums; if (yes != null) for (String s : Page.lines(yes)) for (Text.Num x : Text.numbers(s, k.comma())) if (Page.money(x, null, k) >= 2 && x.value() > total * 1.0051 + x.step() && x.value() > o.worst(k.each()) * 1.0051) return "the button asks for " + money(x.value()) + " instead of " + money(total); return null;
+	}
+	private Integer counted(Page p, String id) { for (Slot s : p.v.shown()) if (s.item().id().equals(id) && Page.sign(s.item()).startsWith(id.replace("minecraft:", ""))) { for (String l : Page.lines(s.item())) if (Text.has(l, AMOUNT)) for (Text.Num x : Text.numbers(l, k.comma())) return (int) x.value(); return s.item().count(); } return null; }
+	/** The button that says yes to this purchase and to nothing more. */
+	private Slot yes(Page p, Page.Offer o, double total, Set<String> no) {
+		Slot best = null; double top = -1; int open = 0; String known = k.is("yes"); for (Slot s : p.v.shown()) {
+			Stack i = s.item(); if (Page.blank(i) || s.at() >= View.SHOWN && s.at() < View.CHAT || i.id().equals(o.id()) && !i.renamed() || no.contains(Page.sign(i)) || i.odd().contains("link")) continue; String n = i.name(), all = Page.say(i); double sum = p.sum(i), q = 0; if (Text.has(n, NO) && !Text.has(n, YES) || Text.has(n, BACK) || Text.has(n, SELL) || Text.has(n, LIST) || sum > Math.max(total, o.stated()) * 1.0051 + 1e-9 && sum > o.worst(k.each()) * 1.0051 || Text.low(n).matches("^[+-]\\s?\\d+$")) continue;
+			if (Text.has(n, RISK) && !Page.sign(i).equals(known)) continue; if (Text.has(n, YES)) q += 4; if (Text.has(n, CLOSE) && !Text.has(n, YES)) q -= 4; if (i.id().matches(".*(lime|green|emerald).*")) q += 2; if (i.id().matches(".*(red_|barrier|orange).*")) q -= 2; if (sum > 0 && near(sum, total, 0)) q += 2; if (Page.sign(i).equals(known)) q += 6; if (Text.has(n, NEXT) || Text.has(n, PREV) || Text.has(n, SEARCH) || Text.has(n, SORT)) q -= 5; open++; if (q > top) { top = q; best = s; } }
+		return best == null || top < 1 && open > 3 ? null : best;
+	}
+	/** The word that a chat line wants to read for yes. */
+	private static String answer(String q) { List<String> w = Text.words(q); for (int i = 0; i < w.size(); i++) if (ASK.w.contains(w.get(i))) for (int j = i + 1; j < Math.min(w.size(), i + 4); j++) if (YES.w.contains(w.get(j))) return w.get(j); for (String x : w) if (YES.w.contains(x) && !BUY.w.contains(x)) return x; return null; }
+
+	/** Goods that were paid for but lie somewhere else: a claim page, the mail. */
+	private void fetch(String id, int n, int had, List<String> news) {
+		Set<String> cmds = new LinkedHashSet<>(); if (k.is("claim") != null) cmds.add(k.is("claim")); Map<String, List<String>> all = h.commands(); for (String s : news) { var m = java.util.regex.Pattern.compile("/([\\p{L}_-]+)").matcher(s); while (m.find()) if (all.containsKey(m.group(1)) && !Danger.command(m.group(1), k).why().toString().matches(".*(9\\d|100) .*")) cmds.add(m.group(1)); } for (String c : all.keySet()) if (Text.has(c, CLAIM)) cmds.add(c);
+		for (String c : cmds) { note("fetch", "/" + c + ", for " + n + " " + id + " that were paid for"); shut(); View v = act(() -> h.command(c)); if (take(v, id, n, had)) { k.learn("claim", c, .9); k.clicked("", "/" + c, false); return; } }
+		for (List<String> way : List.copyOf(k.ways)) { View v = go(way.subList(0, 1), ""); if (v == null) continue; Page p = page(v); for (Slot s : p.with(CLAIM)) if (Danger.click(p, s, 0, k, purse.left(), bag()).value() <= 45) { View w = act(() -> h.click(s.at(), 0)); if (take(w, id, n, had)) return; } }
+	}
+	private boolean take(View v, String id, int n, int had) {
+		for (int i = 0; i < 40 && plain(id) < had + n && v.open(); i++) { Slot t = null; for (Slot s : v.shown()) if (s.item().id().equals(id) && s.item().odd().isEmpty() && s.at() < View.SHOWN) { t = s; break; } if (t == null) break; int at = t.at(), was = plain(id); note("take", t.item().shown() + ", it was paid for"); v = act(() -> h.click(at, 0)); if (v.cursor() != null) { Slot free = null; for (Slot s : v.slots()) if (s.own() && s.item() == null) { free = s; break; } if (free == null) throw new Halt("no room for what hangs on the mouse"); int f = free.at(); v = act(() -> h.click(f, 0)); } if (plain(id) == was) break; } return plain(id) > had;
+	}
+
+	// ---- somebody who trades things for things ----
+	private void trades(Set<String> want) {
+		View v = go(List.of("use"), ""); if (v == null) return; for (Trade t : v.trades()) if (!t.out() && t.second() == null && want.contains(t.gives().id()) && t.gives().odd().isEmpty() && !want.contains(t.first().id()) && (pay(v) == null || pay(v).equals(t.first().id()))) found.computeIfAbsent(t.gives().id(), x -> new ArrayList<>()).add(new Lot(new Page.Offer(t.at(), t.gives().id(), t.gives().name(), t.gives().count(), true, t.first().count(), false, "trade", true, "", false, List.of(t.first().id()), 1), List.of("use"), "", 0));
+	}
+	/** What serves as money here: the thing most trades ask for. */
+	private static String pay(View v) { Map<String, Integer> m = new HashMap<>(); for (Trade t : v.trades()) m.merge(t.first().id(), 1, Integer::sum); return m.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null); }
+	private String trade(Lot l) {
+		View v = h.look(); if (v.trades().isEmpty()) v = go(List.of("use"), ""); if (v == null) return "nobody is there"; Trade t = null; for (Trade x : v.trades()) if (x.at() == l.o.at()) t = x; if (t == null || t.out() || !t.gives().id().equals(l.o.id()) || t.first().count() != l.o.stated() || t.gives().count() != l.o.count()) return "the trade is closed or changed"; double cost = t.first().count(); String with = t.first().id(); int have = plain(with), had = plain(l.o.id()); if (cost > purse.left()) return "over the limit"; if (have < cost) return "not enough " + with; if (room() == 0) throw new Halt("no room in the bag");
+		note("buy", l.o.count() + " " + l.o.id() + " for " + (int) cost + " " + with + ", at most " + money(purse.left()) + " left"); purse.take(cost); act(() -> h.trade(l.o.at())); int gone = have - plain(with), gain = plain(l.o.id()) - had; purse.back(cost); purse.take(gone); if (gain <= 0) { if (gone > 0) throw new Halt("paid " + gone + " " + with + " and got nothing"); return "nothing came"; } k.learn("bought", "yes", .9); k.learn("confirm", "none", .9); return null;
+	}
+	public Known known() { return k; }
+}
