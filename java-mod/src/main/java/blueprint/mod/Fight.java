@@ -31,7 +31,7 @@ final class Fight {
 	private double lost; private int swings, crits, shots, flights;
 	/** The danger meter and its reason, see Danger. Kept up to date while the Printer is ON. */
 	volatile int meter; volatile String meterWhy = "";
-	private static final Danger.Learned LEARNED = new Danger.Learned(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("blueprint-danger.json"));
+	private static final class Memory { static final Danger.Learned L = new Danger.Learned(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("blueprint-danger.json")); } // read when first needed
 	/** What really happened in this fight, per mob: seconds close, hits, shots, shots that hit. And the shots already counted. */
 	private final Map<String, double[]> felt = new TreeMap<>(); private final Set<Integer> flown = new HashSet<>(); private double open = 1; private Scene scene;
 
@@ -68,11 +68,12 @@ final class Fight {
 	// ---- the way in and out ----
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
-		if (j.dead || mc.player == null) return; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null || !OwnPlace.yes()) return;
+		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
+		watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null || !OwnPlace.yes()) return;
 		if (foes().isEmpty() && !hurtByFriend()) return;
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
-			j.releaseAll(); Planner.travel = true; fight(); j.releaseAll(); if (j.pl == null && !OwnPlace.yes()) throw j.end(OwnPlace.why()); if (j.raised > 0) j.lower();
+			j.releaseAll(); j.letGo = -1; Planner.travel = true; fight(); j.releaseAll(); if (j.pl == null && !OwnPlace.yes()) throw j.end(OwnPlace.why()); if (j.raised > 0) j.lower();
 			if (!j.feet().equals(at) || Math.hypot(at.getX() + .5 - p.getX(), at.getZ() + .5 - p.getZ()) > .4) { j.say("back to work", at.toShortString()); Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); }
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1);
@@ -136,7 +137,7 @@ final class Fight {
 			if (l.size() >= 10 || !(x instanceof LivingEntity e) || e == p || who.contains(e) || e.distanceTo(p) > 24 || Combat.side(p, e, provoked(e)) != Side.FOE || leave.getOrDefault(e.getId(), -1L) > j.age) continue;
 			Foe f = Combat.foe(p, e); if (f.worst() <= 0 && !f.creeper() || f.away() / Math.max(.03, f.pace()) > Danger.TICKS) continue; l.add(numbers(f, e.distanceTo(p) < 16 ? .5 : .3)); who.add(e);
 		}
-		double dark = dark(); if (dark > 0) l.add(new Danger.Foe(DARK, 24, 20, Combat.arrives(p, 3, p.damageSources().generic()), 20, .1, 0, 0, 0, 0, false, false, LEARNED.melee(DARK), 0, dark * .08));
+		double dark = dark(); if (dark > 0) l.add(new Danger.Foe(DARK, 24, 20, Combat.arrives(p, 3, p.damageSources().generic()), 20, .1, 0, 0, 0, 0, false, false, Memory.L.melee(DARK), 0, dark * .08));
 		List<Arm> arms = new ArrayList<>(); for (Plan q : plans) {
 			int n = l.size(); double[] hit = new double[n], side = q.way() == Way.SWEEP ? new double[n] : null, bow = q.bow() == null ? null : new double[n]; Weapon w = q.weapon();
 			for (int i = 0; i < n; i++) { LivingEntity e = i < who.size() ? who.get(i) : null; hit[i] = round(e == null ? w.damage() : Math.max(.01, Combat.blow(p, w, e, q.way() == Way.CRIT))); if (side != null) side[i] = round(e == null ? 1 : Combat.sweep(p, w, e)); if (bow != null) bow[i] = round(e == null ? 6 : Combat.blow(p, q.bow(), e, false)); }
@@ -147,7 +148,7 @@ final class Fight {
 	}
 	private static Danger.Foe numbers(Foe f, double here) {
 		double blast = f.creeper() ? Combat.blast(Minecraft.getInstance().player, (Creeper) f.e(), 2.2) : 0; Shots s = f.shots();
-		return new Danger.Foe(f.name(), round(f.away()), round(f.health()), round(f.damage()), f.every(), round(f.pace()), s == null ? 0 : round(s.damage()), s == null ? 0 : s.every(), s == null ? 0 : s.range(), round(blast), f.tall(), f.e() instanceof Phantom, LEARNED.melee(f.name()), LEARNED.aim(f.name()), here);
+		return new Danger.Foe(f.name(), round(f.away()), round(f.health()), round(f.damage()), f.every(), round(f.pace()), s == null ? 0 : round(s.damage()), s == null ? 0 : s.every(), s == null ? 0 : s.range(), round(blast), f.tall(), f.e() instanceof Phantom, Memory.L.melee(f.name()), Memory.L.aim(f.name()), here);
 	}
 	private boolean clearLine(Vec3 eye, BlockPos c) { return j.level.clip(new ClipContext(eye, new Vec3(c.getX() + .5, c.getY() + 1.4, c.getZ() + .5), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player)).getType() != HitResult.Type.BLOCK; }
 	/** How much of the ground 24 blocks around, where the game lets monsters appear, is dark enough for them: 0 to 1. */
@@ -234,7 +235,7 @@ final class Fight {
 	private void leaveAll(List<Foe> foes) { for (Foe f : foes) { leave.put(f.e().getId(), j.age + 1200); hitBy.remove(f.e().getId()); } j.say("leave", names(foes) + ": out of reach, left alone for a minute"); }
 	private void report(long from, Decision first, Scene start, String who, Set<LivingEntity> met, List<String> did, String end) {
 		if (first == null) return; JsonObject o = new JsonObject(); int dead = 0; for (LivingEntity e : met) if (e.isDeadOrDying()) dead++; o.addProperty("fought", who); o.addProperty("end", end); o.addProperty("met", met.size()); o.addProperty("killed", dead); o.addProperty("decisions", String.join(", ", did)); o.addProperty("seconds", (lastFoe - from) / 20.0); o.addProperty("lost", Math.round(lost * 10) / 10.0); o.addProperty("health", strength());
-		if (first.expect != null) { Result e = first.expect; o.addProperty("expected_seconds", round(e.seconds())); o.addProperty("expected_lost", round(e.mean())); o.addProperty("expected_least", round(e.least())); o.addProperty("expected_most", round(e.most())); o.addProperty("expected_bad", round(e.bad())); o.addProperty("danger", first.danger); } o.addProperty("swings", swings); o.addProperty("crits", crits); o.addProperty("shots", shots); JsonObject f = new JsonObject(); felt.forEach((k, v) -> f.add(k, new Gson().toJsonTree(Arrays.stream(v).map(Fight::round).toArray()))); o.add("felt", f); LEARNED.add(felt); j.chose(o); printer.fights.add(o); JsonObject s = new JsonObject(); s.add("scene", new Gson().toJsonTree(start)); j.chose(s); BlueprintMod.LOG.info("fight: {}", o);
+		if (first.expect != null) { Result e = first.expect; o.addProperty("expected_seconds", round(e.seconds())); o.addProperty("expected_lost", round(e.mean())); o.addProperty("expected_least", round(e.least())); o.addProperty("expected_most", round(e.most())); o.addProperty("expected_bad", round(e.bad())); o.addProperty("danger", first.danger); } o.addProperty("swings", swings); o.addProperty("crits", crits); o.addProperty("shots", shots); JsonObject f = new JsonObject(); felt.forEach((k, v) -> f.add(k, new Gson().toJsonTree(Arrays.stream(v).map(Fight::round).toArray()))); o.add("felt", f); Memory.L.add(felt); j.chose(o); printer.fights.add(o); JsonObject s = new JsonObject(); s.add("scene", new Gson().toJsonTree(start)); j.chose(s); BlueprintMod.LOG.info("fight: {}", o);
 	}
 
 	// ---- hands ----
@@ -299,7 +300,7 @@ final class Fight {
 		for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != p && Combat.side(p, e, provoked(e)) != Side.FOE && (e.getBoundingBox().inflate(.3).contains(a) || e.getBoundingBox().inflate(.3).clip(a, b).isPresent())) return false; return true;
 	}
 	private static Vec3 aim(Vec3 eye, AABB b) { return new Vec3(b.getCenter().x, Math.clamp(eye.y - .2, b.minY + b.getYsize() * .25, b.maxY - b.getYsize() * .12), b.getCenter().z); }
-	private int side = 1; private long turnedAt, jumpedAt = -99;
+	private int side = 1, drawn = 21; private long turnedAt, jumpedAt = -99, nextBlow = -99;
 	private void beat(Plan plan, List<Foe> foes) {
 		var p = mc.player; var o = mc.options; Foe k = foes.getFirst(); double best = 1e9; for (Foe f : foes) { double v = f.e().distanceTo(p) - (f.e() instanceof Creeper c && c.getSwellDir() > 0 ? 2 : 0) + f.health() * .03; if (v < best) { best = v; k = f; } }
 		LivingEntity e = k.e(); Vec3 eye = p.getEyePosition(), to = aim(eye, e.getBoundingBox()).add(e.getX() - e.xOld, 0, e.getZ() - e.zOld).subtract(eye); double dx = e.getX() - p.getX(), dz = e.getZ() - p.getZ(), d = Math.max(.01, Math.hypot(dx, dz)), ux = dx / d, uz = dz / d; boolean flying = Math.abs(e.getY() - p.getY()) > 2.2 && !e.onGround(), still = plan.way() == Way.TOWER || plan.way() == Way.NARROW;
@@ -308,7 +309,7 @@ final class Fight {
 		Weapon w = plan.weapon();
 		if (!(w.slot() < 0 ? p.getMainHandItem().isEmpty() : same(p.getMainHandItem(), w))) { drop(); j.halt(); if (!weapon(w)) { j.tick(); return; } }
 		if (plan.way() == Way.SHIELD) shieldOn(); boolean shield = shieldReady() && (plan.way() == Way.SHIELD || lit);
-		double scale = p.getAttackStrengthScale(.5F), left = (1 - scale) * w.delay(); boolean by = w.sweeps() && bystander(e), crit = plan.way() == Way.CRIT, ready = scale >= 1 || by && scale > .75; // a blow that is not quite full does not sweep
+		double scale = p.getAttackStrengthScale(.5F), left = Math.max((1 - scale) * w.delay(), nextBlow - j.age); boolean by = w.sweeps() && bystander(e), crit = plan.way() == Way.CRIT, ready = (scale >= 1 || by && scale > .75) && (lit || j.age >= nextBlow); // a blow that is not quite full does not sweep
 		// a burning fuse: one blow if that ends it, behind the shield if there is one, or out of its range
 		if (lit && !(ready && d < 3.3 && Combat.blow(p, w, e, false) >= k.health())) {
 			if (shield) { j.look(Printer.Job.yaw(to.x, to.z), Printer.Job.pitch(to)); j.halt(); j.hold(o.keyUse); j.say("hold", "shield against the blast"); stuckAt = j.age; j.tick(); return; }
@@ -329,7 +330,7 @@ final class Fight {
 		// the blow
 		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
 		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround() && scale > .9) now = p.isSprinting();
-		if (now && OwnPlace.yes()) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; j.tick(); j.release(o.keyAttack); }
+		if (now && OwnPlace.yes()) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
 		else if (by && p.onGround() && scale > .9 && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
 		else j.tick();
 	}
@@ -342,9 +343,9 @@ final class Fight {
 		var p = mc.player; boolean bow = w.stack().getItem() instanceof BowItem; double v = bow ? 3 : 3.15; if (!p.hasLineOfSight(k.e()) || p.getProjectile(w.stack()).isEmpty() && !CrossbowItem.isCharged(w.stack())) { drop(); return false; }
 		if (!p.getMainHandItem().is(w.stack().getItem())) { drop(); j.halt(); if (!hand(bag(s -> s.is(w.stack().getItem())))) return false; } float[] aim = lead(k.e(), v); if (aim == null) { drop(); return false; }
 		j.look(aim[0], aim[1]); j.halt(); stuckAt = j.age; ItemStack s = p.getMainHandItem(); boolean sure = j.off() < 1 && clear(k.e(), v);
-		if (bow ? p.isUsingItem() && p.getTicksUsingItem() >= 21 && sure : p.isUsingItem() && p.getTicksUsingItem() > w.delay() + 1) { j.release(mc.options.keyUse); if (bow) { shots++; swungAt = j.age; } j.tick(); return true; }
+		if (bow ? p.isUsingItem() && p.getTicksUsingItem() >= drawn && sure : p.isUsingItem() && p.getTicksUsingItem() > w.delay() + 1) { j.release(mc.options.keyUse); if (bow) { shots++; swungAt = j.age; } j.tick(); return true; }
 		if (!bow && CrossbowItem.isCharged(s)) { j.release(mc.options.keyUse); if (sure) { j.click(mc.options.keyUse); shots++; swungAt = j.age; } else j.tick(); return true; }
-		if (!p.isUsingItem()) j.release(mc.options.keyUse); j.hold(mc.options.keyUse); j.tick(); return true;
+		if (!p.isUsingItem()) { j.release(mc.options.keyUse); drawn = 21 + j.rhythm.extra(1, j.age); } j.hold(mc.options.keyUse); j.tick(); return true;
 	}
 	/** The way the game moves an arrow: step, then 1 % less, then .05 down. Height and ticks after that distance. */
 	private static double[] flight(double v, double pitch, double far) { double x = 0, y = 0, vx = v * Math.cos(pitch), vy = v * Math.sin(pitch); for (int t = 1; t < 60; t++) { if (x + vx >= far) { double q = (far - x) / vx; return new double[]{y + vy * q, t - 1 + q}; } x += vx; y += vy; vx *= .99; vy = vy * .99 - .05; } return null; }
