@@ -10,3 +10,9 @@ fabricApi { configureTests { createSourceSet = true; modId = 'blueprintmod-test'
 if (System.getenv('BP_PART') ==~ /\d+x\d+/) loom { runs { configureEach { programArgs('--width', System.getenv('BP_PART').split('x')[0], '--height', System.getenv('BP_PART').split('x')[1]) } } }
 tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
 base { archivesName = 'blueprint-mod' }
+// Writes down how to start the test client, so that Gradle (0.9 GB) need not stay open beside it. The runner starts the game from this.
+tasks.register('clientCommand') {
+	def game = tasks.named('runClientGameTest'); dependsOn { game.get().taskDependencies.getDependencies(game.get()) }
+	notCompatibleWithConfigurationCache('reads another task'); def out = layout.buildDirectory.file('client-command.json')
+	doLast { def t = game.get(); out.get().asFile.text = groovy.json.JsonOutput.toJson([jvm: t.allJvmArgs, classpath: t.classpath.files*.path, main: t.mainClass.get(), args: t.args, cwd: t.workingDir.path, actions: t.actions*.displayName, env: t.environment.findAll { k, v -> System.getenv(k) != "$v" && !(k in ['JAVA_HOME', 'GRADLE_USER_HOME']) && !k.startsWith('BP_') }.collectEntries { k, v -> [k, "$v".toString()] }]) }
+}
