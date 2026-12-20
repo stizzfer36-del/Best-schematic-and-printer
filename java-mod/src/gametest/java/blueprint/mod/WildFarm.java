@@ -38,9 +38,19 @@ public record WildFarm(ClientGameTestContext ctx,TestSingleplayerContext w,Gathe
 		check.is("whole_farm",count==8,count+"/8, "+printer.status+", "+(System.nanoTime()-time)/1000000+" ms");
 		if(count!=8)return;
 		var farm=placement;
+		System.out.println("BPWILD wheat planted. Gathering for the next build while it grows.");
+		ctx.runOnClient(c->printer.survive(null));
+		for(int ticks=0;ticks<10000&&printer.on();ticks+=20)ctx.waitTicks(20);
+		if(printer.on())ctx.runOnClient(c->printer.stop("tool stage timed out"));
+		System.out.println("BPWILD tools: "+printer.status);
 		var ready=new java.util.concurrent.atomic.AtomicReference<BlockPos>();
-		for(int tick=0;tick<24000&&ready.get()==null;tick+=100){
+		for(int tick=0;tick<160000&&ready.get()==null;tick+=100){
 			ctx.waitTicks(100);
+			if(tick%2000==0){
+				String state=ctx.computeOnClient(c->"day tick "+c.level.getDefaultClockTime()+" health "+c.player.getHealth()+" crops "+farm.visible.keySet().stream().map(p->c.level.getBlockState(p)).filter(x->x.getBlock() instanceof CropBlock).map(x->((CropBlock)x.getBlock()).getAge(x)).toList());
+				System.out.println("BPWILD growth "+state+" elapsed ms "+(System.nanoTime()-time)/1000000);
+				if(!ctx.computeOnClient(c->c.player.isAlive())){check.is("survive_growth",false,state);return;}
+			}
 			ctx.runOnClient(c->{
 				for(var p:farm.visible.keySet()){
 					var state=c.level.getBlockState(p);

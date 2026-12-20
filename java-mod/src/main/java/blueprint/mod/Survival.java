@@ -27,7 +27,7 @@ final class Survival {
 			&&screen.getMenu()==j.mc.player.containerMenu&&opening.isInstance(screen.getMenu());
 	}
 	void vitals(){
-		if(j.age-lastSurvey<10||j.inventory||opening!=null)return;
+		if(j.age-lastSurvey<10)return;
 		lastSurvey=j.age;
 		var player=j.mc.player;
 		if(player.getHealth()<=6||player.isOnFire())throw new Printer.Halt("unsafe health or fire: take control");
@@ -130,20 +130,30 @@ final class Survival {
 			if(!m.getSlot(i).getItem().is(it))continue;
 			click(i,0,ContainerInput.PICKUP);click(slot,1,ContainerInput.PICKUP);
 			if(!m.getCarried().isEmpty())click(i,0,ContainerInput.PICKUP);
-			return m.getSlot(slot).getItem().is(it);
+			return m.getSlot(slot).getItem().is(it)||opening==FurnaceMenu.class&&slot==1;
 		}
 		return false;
 	}
 	boolean recipe(Item result,Item... grid){
+		int initial=j.count(result);
+		for(int pass=0;pass<3;pass++){
+			if(attempt(result,grid))return true;
+			j.ticks(12);
+			if(j.count(result)>initial)return true;
+			if(j.mc.gui.screen()!=null||!j.mc.player.inventoryMenu.getCarried().isEmpty())break;
+		}
+		return false;
+	}
+	boolean attempt(Item result,Item... grid){
 		j.say("craft",result.toString());
 		if(!bench()||!open(table,CraftingMenu.class)){j.say("blocked","cannot open crafting table");return false;}
 		int before=j.count(result);
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
-			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!put(grid[i],i+1))return false;
+			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!put(grid[i],i+1)){j.say("craft interrupted","slot "+(i+1)+" needs "+grid[i]+", cursor "+m.getCarried());return false;}
 			for(int k=0;k<25&&!m.getSlot(0).getItem().is(result);k++)j.tick();
-			if(!m.getSlot(0).getItem().is(result))return false;
+			if(!m.getSlot(0).getItem().is(result)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
 			click(0,0,ContainerInput.QUICK_MOVE);
 		}finally{close();}
 		j.ticks(3);return j.count(result)>before;
@@ -155,15 +165,16 @@ final class Survival {
 		else if(j.count(head)<3&&!g.obtain(head,3,0))return false;
 		return recipe(pick,head,head,head,null,Items.STICK,null,null,Items.STICK);
 	}
-	boolean smelt(int n){
-		if(j.count(Items.IRON_INGOT)>=n)return true;
+	boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
+	boolean smelt(Item raw,Item result,int n){
+		if(j.count(result)>=n)return true;
 		if(furnace==null||!j.level.getBlockState(furnace).is(Blocks.FURNACE)){
 			Item c=Items.COBBLESTONE;
 			if(j.count(Items.FURNACE)==0&&(!g.obtain(c,8,0)||!recipe(Items.FURNACE,c,c,c,c,null,c,c,c,c)))return false;
 			furnace=station(Blocks.FURNACE);
 		}
-		int need=n-j.count(Items.IRON_INGOT);
-		if(furnace==null||!g.obtain(Items.RAW_IRON,need,0))return false;
+		int need=n-j.count(result);
+		if(furnace==null||!supply(raw,need))return false;
 		Item fuel=Items.COAL;int pieces=(need+7)/8;
 		if(j.count(fuel)<pieces&&!g.obtain(fuel,pieces,0)){
 			pieces=(need*2+2)/3;if(!logs(pieces))return false;fuel=wood;
@@ -172,20 +183,24 @@ final class Survival {
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=0;i<3;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
-			for(int i=0;i<need;i++)if(!put(Items.RAW_IRON,0))return false;
+			for(int i=0;i<need;i++)if(!put(raw,0))return false;
 			for(int i=0;i<pieces;i++)if(!put(fuel,1))return false;
 			for(int t=0;t<need*200+100;t++){
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
 				if(m.getSlot(2).getItem().getCount()>=need)break;
 				j.tick();
 			}
-			if(m.getSlot(2).getItem().is(Items.IRON_INGOT))click(2,0,ContainerInput.QUICK_MOVE);
+			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
 		}finally{close();}
-		return j.count(Items.IRON_INGOT)>=n;
+		return j.count(result)>=n;
 	}
 	boolean supply(Item it,int n){
 		if(j.count(it)>=n)return true;
 		if(it==Items.IRON_INGOT)return smelt(n);
+		if(it==Items.STONE)return smelt(Items.COBBLESTONE,it,n);
+		if(it==Items.SMOOTH_STONE)return smelt(Items.STONE,it,n);
+		if(it==Items.GLASS)return smelt(Items.SAND,it,n);
+		if(it==Items.BAKED_POTATO)return smelt(Items.POTATO,it,n);
 		if(it==Items.WATER_BUCKET&&j.count(Items.BUCKET)==0){
 			if(!smelt(3)||!recipe(Items.BUCKET,Items.IRON_INGOT,null,Items.IRON_INGOT,null,Items.IRON_INGOT))return false;
 		}
@@ -268,6 +283,7 @@ final class Survival {
 				&&(j.count(Items.DIAMOND)>=3||!g.candidates(Items.DIAMOND,false).isEmpty()))tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);
 		}finally{g.busy=false;}
 		j.eat();
+		j.say("stock remaining",j.bag().stream().filter(x->!x.isEmpty()).toList().toString());
 		if(j.pl==null)return "Local survey done. Best pick: "+(pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)?"diamond or better":pick(Items.IRON_PICKAXE)?"iron":pick(Items.STONE_PICKAXE)?"stone":pick(Items.WOODEN_PICKAXE)?"wood":"none")+"; load a blueprint or explore for exposed resources";
 		j.home=j.feet();j.sortOut();return j.build();
 	}

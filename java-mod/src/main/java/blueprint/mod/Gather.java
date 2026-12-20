@@ -34,8 +34,8 @@ final class Gather {
 	boolean busy;
 	final Set<BlockPos> failed=new HashSet<>();
 	final Set<BlockPos> patched=new HashSet<>();
-	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE);
-	static final Set<Item> soil=Set.of(Items.DIRT,Items.GRASS_BLOCK,Items.COARSE_DIRT,Items.GRAVEL,Items.SAND,Items.RED_SAND,Items.CLAY,Items.MUD);
+	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE,Items.REDSTONE_ORE,Items.DEEPSLATE_REDSTONE_ORE,Items.NETHER_QUARTZ_ORE,Items.OBSIDIAN,Items.GLOWSTONE,Items.BLACKSTONE);
+	static final Set<Item> soil=Set.of(Items.DIRT,Items.GRASS_BLOCK,Items.COARSE_DIRT,Items.GRAVEL,Items.SAND,Items.RED_SAND,Items.CLAY,Items.MUD,Items.SOUL_SAND,Items.SOUL_SOIL);
 	static Item drop(BlockState s){
 		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return Items.WHEAT_SEEDS;
 		if(s.is(Blocks.STONE))return Items.COBBLESTONE;
@@ -45,6 +45,9 @@ final class Gather {
 		if(s.is(Blocks.COAL_ORE)||s.is(Blocks.DEEPSLATE_COAL_ORE))return Items.COAL;
 		if(s.is(Blocks.IRON_ORE)||s.is(Blocks.DEEPSLATE_IRON_ORE))return Items.RAW_IRON;
 		if(s.is(Blocks.COPPER_ORE))return Items.RAW_COPPER;
+		if(s.is(Blocks.REDSTONE_ORE)||s.is(Blocks.DEEPSLATE_REDSTONE_ORE))return Items.REDSTONE;
+		if(s.is(Blocks.NETHER_QUARTZ_ORE))return Items.QUARTZ;
+		if(s.is(Blocks.GLOWSTONE))return Items.GLOWSTONE_DUST;
 		if(s.is(Blocks.CLAY))return Items.CLAY_BALL;
 		if(s.is(Blocks.CARROTS))return Items.CARROT;
 		if(s.is(Blocks.POTATOES))return Items.POTATO;
@@ -117,15 +120,19 @@ final class Gather {
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
 		int i=j.find(x->x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
 		if(i<0&&s.requiresCorrectToolForDrops())return false;
+		if(tag==ItemTags.PICKAXES)for(Item pick:List.of(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE)){
+			int at=j.find(x->x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
+			if(at>=0){i=at;break;}
+		}
 		if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
 		j.tick();
-		if(!aim(p)||!safe(p)||j.level.getBlockState(p)!=s)return false;
+		if(!aim(p)||!safe(p)||!j.level.getBlockState(p).is(s.getBlock()))return false;
 		for(int n=0;n<12&&!j.mc.player.onGround();n++)j.tick();
 		if(!j.mc.player.onGround()||!hit(p))return false;
 		if(s.requiresCorrectToolForDrops()&&!j.mc.player.getMainHandItem().isCorrectToolForDrops(s))return false;
 		j.say(s.is(BlockTags.LOGS)?"chop":"mine",p.toShortString());
 		j.hold(j.mc.options.keyAttack);
-		try{for(int n=0;n<180&&hit(p)&&j.level.getBlockState(p)==s&&safe(p);n++)j.tick();}
+		try{for(int n=0;n<240&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
 		finally{if(!j.dead)j.release(j.mc.options.keyAttack);}
 		j.ticks(5);
 		if(!j.level.getBlockState(p).isAir())return false;
@@ -134,6 +141,16 @@ final class Gather {
 			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
 		}
 		return true;
+	}
+	void sweep(Item need){
+		var l=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(16));
+		l.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
+		for(var e:l){
+			if(!e.isAlive()||!e.getItem().is(need))continue;
+			var q=e.blockPosition();if(!ground(q))continue;
+			var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
+			if(walk(q,f))j.ticks(6);
+		}
 	}
 	void collect(BlockPos p){
 		j.ticks(6);
@@ -214,9 +231,16 @@ final class Gather {
 		if(depth>4||amount>64)return false;
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
-		for(BlockPos p:candidates(need,false)){
-			if(!dig(p,false)&&!dig(p,false)){failed.add(p);if(need==Items.DIAMOND)j.say("missed ore",p.toShortString());}
+		for(int pass=0;pass<4;pass++){
+			int before=j.count(need);
+			var targets=candidates(need,false);
+			for(BlockPos p:targets){
+				if(!dig(p,false)&&!dig(p,false)){failed.add(p);if(need==Items.DIAMOND)j.say("missed ore",p.toShortString());}
+				if(j.count(need)>=amount)return true;
+			}
+			if(!targets.isEmpty())sweep(need);
 			if(j.count(need)>=amount)return true;
+			if(before==j.count(need))break;
 		}
 		String name=BuiltInRegistries.ITEM.getKey(need).getPath();
 		for(int n=0;n<64&&j.count(need)<amount;n++){
