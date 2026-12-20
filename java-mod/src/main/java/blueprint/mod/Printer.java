@@ -600,7 +600,7 @@ public final class Printer {
 		int find(java.util.function.Predicate<ItemStack> ok) { var l = bag(); for (int i = 0; i < l.size(); i++) if (!l.get(i).isEmpty() && ok.test(l.get(i))) return i; return -1; }
 		void tell(String s) { if (told.add(s)) problems.add(s); }
 		/** A look every tick, and only where the character stands safely. Whatever was going on continues afterwards with the same keys, hand and view. */
-		void care() {
+		void care() { if (mc.player.isCreative()) return; // nothing to eat, wear or sort: Creative needs none of it, and the bag there is the creative inventory
 			var p = mc.player; Care c = BlueprintMod.care; if (dead || p == null || inventory || leaping || signed > 0 || !p.onGround() || mc.gui.screen() != null) return;
 			boolean totem = c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) >= 0, low = c.rest() && p.getHealth() <= c.restAt(), look = false; if (age - caredAt > 20) { caredAt = age; look = c.armour() && piece() != null; }
 			if (!totem && !low && !look) return; caring = true; Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
@@ -626,9 +626,12 @@ public final class Printer {
 			if (count(i) < need) return false; shortOf = null; shortBy = 0; pr().problems.removeIf(x -> x.startsWith("stairs need")); return true;
 		}
 		private boolean stock(Item i) {
-			if (!new ItemStack(i).isItemEnabled(level.enabledFeatures())) return false; int free = -1; List<ItemStack> l = bag(); for (int k = 0; k < l.size() && free < 0; k++) if (l.get(k).isEmpty()) free = k;
-			if (free < 0) for (var e : taken.entrySet()) if (e.getValue() != i && e.getValue() != HELPER.asItem() && l.get(e.getKey()).is(e.getValue())) { free = e.getKey(); break; }
-			if (free < 0) { pr().problems.add("the bag is full: empty one slot"); return false; }
+			if (!new ItemStack(i).isItemEnabled(level.enabledFeatures())) return false; int free = -1; List<ItemStack> l = bag();
+			// the hotbar, as a player takes blocks in Creative: an empty place, else one this run filled, else the one used least, which a pick in Creative also replaces
+			for (int k = 0; k < 9 && free < 0; k++) if (l.get(k).isEmpty()) free = k;
+			if (free < 0) for (var e : taken.entrySet()) if (e.getKey() < 9 && e.getValue() != i && !(e.getValue() == HELPER.asItem() && i != HELPER.asItem() && count(HELPER.asItem()) < 16) && l.get(e.getKey()).is(e.getValue())) { free = e.getKey(); break; }
+			if (free < 0) for (int k = 8; k >= 0 && free < 0; k--) if (!l.get(k).is(HELPER.asItem()) && l.get(k).getItem() != i && !(l.get(k).getItem() instanceof net.minecraft.world.item.BucketItem)) free = k;
+			if (free < 0) { pr().problems.add("the hotbar is full: empty one slot"); return false; }
 			int at = free; later(() -> { if (!mc.player.isCreative()) return; ItemStack s = new ItemStack(i, new ItemStack(i).getMaxStackSize()); mc.player.inventoryMenu.getSlot(place(at)).setByPlayer(s); mc.gameMode.handleCreativeModeItemAdd(s, place(at)); mc.player.inventoryMenu.broadcastChanges(); });
 			ticks(3); taken.remove(at); taken.put(at, i); say("take", new ItemStack(i).getHoverName().getString() + " from the creative inventory"); return count(i) > 0;
 		}
@@ -692,7 +695,7 @@ public final class Printer {
 		static final Set<Item> FOOD = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.GOLDEN_CARROT, Items.COOKED_MUTTON, Items.COOKED_SALMON, Items.COOKED_CHICKEN, Items.COOKED_RABBIT, Items.BREAD, Items.COOKED_COD, Items.BAKED_POTATO, Items.CARROT, Items.APPLE))); // the most filling first: that is the order in which it is taken from a chest
 		private final Set<Object> asked = new HashSet<>(); // fetched or looked for once already
 		/** Between two blocks: what the character needs and has no more of comes from the marked chests. Each thing is looked for once; what is known to lie there is fetched again. */
-		void restock() {
+		void restock() { if (mc.player.isCreative()) return;
 			Care c = BlueprintMod.care; var p = mc.player; if (!supply.any()) return;
 			if (c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) < 0 && !asked.contains("no totem") && (supply.knows(Items.TOTEM_OF_UNDYING) || asked.add("totem"))) { supply.bring(Items.TOTEM_OF_UNDYING, 2); int have = count(Items.TOTEM_OF_UNDYING) + (Care.saves(p.getOffhandItem()) ? 1 : 0); BlueprintMod.LOG.info("care: {} totems from the chests", have); if (have == 0) asked.add("no totem"); care(); }
 			if (c.armour()) for (var at : BODY) {
