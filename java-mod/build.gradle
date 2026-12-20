@@ -6,8 +6,6 @@ dependencies {
 }
 // eula is deliberately false: accepting it is the owner's step.
 fabricApi { configureTests { createSourceSet = true; modId = 'blueprintmod-test'; enableGameTests = false; enableClientGameTests = true; eula = false } }
-// Pictures and frame rates at another window size: set at the start, because a later change of size makes the test API copy past the edge of the real window and Vulkan gives up.
-if (System.getenv('BP_PART') ==~ /\d+x\d+/) loom { runs { configureEach { programArgs('--width', System.getenv('BP_PART').split('x')[0], '--height', System.getenv('BP_PART').split('x')[1]) } } }
 tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
 base { archivesName = 'blueprint-mod' }
 // Writes down how to start the test client, so that Gradle (0.9 GB) need not stay open beside it. The runner starts the game from this.

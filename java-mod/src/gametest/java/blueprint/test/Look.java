@@ -21,12 +21,12 @@ final class Look {
 	// ---- sizes ----
 	private record Size(int w, int h, int scale) { @Override public String toString() { return w + "x" + h + "-s" + scale; } }
 	private int max(int w, int h) { return Math.max(1, Math.min(w / 320, h / 240)); }
-	/** Every scale the game allows in the window that is open now. 1280x960 at 4 is the smallest page there is: 320x240. */
+	/** Every scale the game allows in the window that is open. */
 	private List<Size> sizes() { List<Size> l = new ArrayList<>(); for (int s = 1; s <= max(wide, high); s++) l.add(new Size(wide, high, s)); return l; }
 	private Size normal() { return new Size(wide, high, 2); }
 	private int wide, high;
 	private void size(Size s) {
-		if (s.w != wide || s.h != high) { ctx.getInput().resizeWindow(s.w, s.h); wide = s.w; high = s.h; ctx.waitTicks(10); } ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
+		if (s.w != wide || s.h != high) throw new AssertionError("the window must keep its size: " + s); ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
 		int got = ctx.computeOnClient(c -> (int) c.getWindow().getGuiScale()); if (got != s.scale) throw new AssertionError("scale " + got + " instead of " + s);
 	}
 
@@ -40,9 +40,9 @@ final class Look {
 		}
 	}
 	/** No two widgets overlap, none is outside the screen (one inside a scrolling area: none is outside its width). */
-	private List<String> layout() {
-		return ctx.computeOnClient(c -> {
-			List<String> bad = new ArrayList<>(); var s = c.gui.screen(); Map<AbstractWidget, AbstractWidget> in = new IdentityHashMap<>(); List<AbstractWidget> all = widgets(s);
+	private List<String> layout() { return ctx.computeOnClient(c -> layout(c.gui.screen())); }
+	private static List<String> layout(net.minecraft.client.gui.screens.Screen s) {
+			List<String> bad = new ArrayList<>(); Map<AbstractWidget, AbstractWidget> in = new IdentityHashMap<>(); List<AbstractWidget> all = widgets(s);
 			for (AbstractWidget a : all) if (a instanceof ContainerEventHandler i) for (AbstractWidget k : widgets(i)) in.put(k, a);
 			for (AbstractWidget a : all) {
 				String n = a.getMessage().getString() + "@" + a.getX() + "," + a.getY() + " " + a.getWidth() + "x" + a.getHeight(); AbstractWidget p = in.get(a);
@@ -53,14 +53,20 @@ final class Look {
 			if (all.isEmpty()) bad.add("no widgets"); List<String> say = all.stream().map(a -> a.getMessage().getString()).toList();
 			if (s instanceof MenuScreen) { for (String g : List.of("Start Printer", "Stop")) if (!say.contains(g)) bad.add("not there: " + g); if (say.contains("Blueprint file") || !say.contains("Close list")) for (String g : List.of("Blueprint file", "Position", "Check", "Layers and area", "Speed profile", "Look after me", "Supply chests", "Save from world", "Market")) if (!say.contains(g)) bad.add("not there: " + g); }
 			return bad;
-		});
+	}
+	/** Pages of other windows, by calculation only: nothing is ever drawn at these sizes. 320x240 is the smallest page there is. */
+	private static final int[][] WINDOWS = {{640, 480}, {854, 480}, {1024, 768}, {1280, 720}, {1280, 960}, {1366, 768}, {1600, 900}, {1920, 1017}, {1920, 1080}, {2560, 1080}, {2560, 1440}, {3840, 2160}};
+	private void calculated(String name) {
+		Set<List<Integer>> pages = new LinkedHashSet<>(); for (int[] w : WINDOWS) for (int k = 1; k <= max(w[0], w[1]); k++) pages.add(List.of((w[0] + k - 1) / k, (w[1] + k - 1) / k));
+		List<String> bad = ctx.computeOnClient(c -> { List<String> l = new ArrayList<>(); var s = c.gui.screen(); int w = s.width, h = s.height; try { for (List<Integer> g : pages) { s.resize(g.get(0), g.get(1)); if (s.width != g.get(0) || s.height != g.get(1)) l.add("size not taken over: " + g); for (String x : layout(s)) l.add(name + " " + g + " " + x); } } finally { s.resize(w, h); } return l; });
+		t.check("layout_calculated_" + name, bad.isEmpty(), pages.size() + " page sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList());
 	}
 	private void page(String name, Size s, List<String> bad) { size(s); for (String l : layout()) bad.add(name + " " + s + " " + l); ctx.waitTicks(2); ctx.takeScreenshot(name + "-" + s); }
-	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(normal()); t.check("layout_" + name + "_" + wide, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); }
+	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(normal()); t.check("layout_" + name + "_" + wide, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); calculated(name); }
 
 	// ---- pictures ----
-	/** One window size per client, set at the title screen: the game's Vulkan side lost the graphics device when the size changed inside a world. */
-	private Size window() { String[] x = ModTest.env("BP_PART", "854x480").split("x"); int a = Integer.parseInt(x[0]), b = Integer.parseInt(x[1]); Size s = new Size(a, b, max(a, b)); size(s); ctx.waitTicks(20); return s; }
+	/** The window keeps the size it starts with. The test API copies the picture to the size Windows reports last, while the image on the way to the screen still has the old one; that resets the graphics driver. */
+	private Size window() { int[] x = ctx.computeOnClient(c -> new int[]{c.getWindow().getWidth(), c.getWindow().getHeight()}); if (x[0] != 854 || x[1] != 480) throw new AssertionError("only at 854x480, not " + x[0] + "x" + x[1]); wide = x[0]; high = x[1]; Size s = new Size(wide, high, max(wide, high)); size(s); ctx.waitTicks(20); return s; }
 	void pictures() throws Exception {
 		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING); window();
 		try (TestSingleplayerContext w = t.world()) {
