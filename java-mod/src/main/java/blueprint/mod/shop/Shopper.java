@@ -126,6 +126,7 @@ public final class Shopper {
 		} return false;
 	}
 	/** A search shows the same side as the page it starts from. */
+	/** The list was made without knowing whether prices are for one or for all. */ private boolean doubted;
 	private final Map<List<String>, String> base = new HashMap<>();
 	private List<String> search(List<String> way) { List<String> l = searching(way); if (l != null) base.put(l, String.join(", ", way)); return l; }
 	private List<String> searching(List<String> way) {
@@ -135,9 +136,16 @@ public final class Shopper {
 	}
 	/** Looks through everything that is sold here for these things. Costs nothing. */
 	public List<Line> list(List<Wish> wishes) {
-		bound.clear(); find(wishes); List<Line> l = new ArrayList<>(); Map<String, Integer> need = new LinkedHashMap<>(); wishes.forEach(w -> need.put(w.id, w.need)); Map<String, List<Pick>> plan = new HashMap<>(); for (Wish w : wishes) plan.put(w.id, pick(w.id, w.need)); List<Pick> all = plan.values().stream().flatMap(List::stream).toList(); Pick probe = k.each() == null && !all.isEmpty() && all.stream().allMatch(p -> cheap(p) > purse.left() + 1e-9) ? probe(need) : null;
-		for (Wish w : wishes) { List<Pick> p = plan.get(w.id); double high = p.stream().mapToDouble(x -> x.cost / x.n).max().orElse(0); if (probe != null && probe.lot.o.id().equals(w.id)) high = Math.max(high, probe.cost / probe.n); if (high > 0) bound.put(w.id, high); l.add(new Line(w.id, w.name, w.need, p.stream().mapToInt(Pick::n).sum(), p.stream().mapToDouble(Pick::cost).sum(), high)); } planOrders(l); return l;
+		doubted = false; bound.clear(); find(wishes); if (k.each() == null && single()) { k.learn("each", "each", .6); note("learned", "the prices do not grow with the amount, so they are for one"); } List<Line> l = new ArrayList<>(); Map<String, Integer> need = new LinkedHashMap<>(); wishes.forEach(w -> need.put(w.id, w.need)); Map<String, List<Pick>> plan = new HashMap<>(); for (Wish w : wishes) plan.put(w.id, pick(w.id, w.need)); List<Pick> all = plan.values().stream().flatMap(List::stream).toList(); Pick probe = k.each() == null && !all.isEmpty() && all.stream().allMatch(p -> cheap(p) > purse.left() + 1e-9) ? probe(need) : null;
+		for (Wish w : wishes) { List<Pick> p = plan.get(w.id); double high = p.stream().mapToDouble(x -> x.cost / x.n).max().orElse(0); if (probe != null && probe.lot.o.id().equals(w.id)) high = Math.max(high, probe.cost / probe.n); if (high > 0) bound.put(w.id, high); doubted |= k.each() == null && p.stream().anyMatch(x -> x.lot.o.each() == null && x.lot.o.count() > 1); l.add(new Line(w.id, w.name, w.need, p.stream().mapToInt(Pick::n).sum(), p.stream().mapToDouble(Pick::cost).sum(), high)); } planOrders(l); return l;
 	}
+	/** It does not say whether a price is for one or for all, but the listings do: for one when big and small lots of the same thing cost about the same. Only this way round: taking it for dearer than it is costs nothing. */
+	private boolean single() {
+		double flat = 0, per = 0, wide = 0; int all = 0; for (List<Lot> l : found.values()) { List<Page.Offer> o = l.stream().map(x -> x.o).filter(x -> x.each() == null && x.count() > 0 && x.stated() > 0).distinct().toList(); if (o.size() < 3) continue; all += o.size(); flat += spread(o, x -> x.stated()); per += spread(o, x -> x.stated() / x.count()); wide += spread(o, x -> x.count()); }
+		return all >= 6 && wide / all > .3 && flat * 2.5 < per;
+	}
+	/** How far apart the values are, in doublings and halvings: the sum of the squares. */
+	private static double spread(List<Page.Offer> l, java.util.function.ToDoubleFunction<Page.Offer> f) { double[] v = l.stream().mapToDouble(o -> Math.log(f.applyAsDouble(o))).toArray(); double m = Arrays.stream(v).average().orElse(0); return Arrays.stream(v).map(x -> (x - m) * (x - m)).sum(); }
 	/** Where it does not say whether a price is for one or for all, a small lot tells, the cheapest whose worst case fits. */
 	private Pick probe(Map<String, Integer> need) { Pick q = null; for (String i : need.keySet()) for (Lot l : found.getOrDefault(i, List.of())) if (!dead.contains(key(l)) && !l.loose() && !dear(l)) { Pick x = new Pick(l, l.o.count(), l.o.total(null)); if (cheap(x) <= purse.left() && (q == null || cheap(x) < cheap(q))) q = x; } return q; }
 	private boolean dear(Lot l) { Double b = bound.get(l.o.id()); return b != null && l.o.total(k.each()) / l.o.count() > b * 1.0051 + 1e-9; }
@@ -158,7 +166,7 @@ public final class Shopper {
 
 	/** The cheapest way to at least that many: whole listings once each, things a shop has without end as often as needed. */
 	private List<Pick> pick(String id, int need) {
-		List<Lot> once = new ArrayList<>(), more = new ArrayList<>(); Boolean e = k.each(); for (Lot l : found.getOrDefault(id, List.of())) if (!dead.contains(key(l)) && !dear(l)) (l.o.lot() ? once : more).add(l); if (need <= 0) return List.of();
+		List<Lot> once = new ArrayList<>(), more = new ArrayList<>(); Boolean e = k.each(); for (Lot l : found.getOrDefault(id, List.of())) if (!dead.contains(key(l)) && !dear(l)) (l.o.lot() || several(l) ? once : more).add(l); if (need <= 0) return List.of();
 		for (int want = need; want > 0; want = want == need ? Math.min(need - 1, reach(once)) : 0) {
 			double[] d = new double[want + 1]; Arrays.fill(d, 1e18); d[0] = 0; boolean[][] take = new boolean[once.size()][want + 1]; Lot[] last = new Lot[want + 1]; int[] size = new int[want + 1];
 			for (int i = 0; i < once.size(); i++) { Page.Offer o = once.get(i).o; for (int j = want; j > 0; j--) { double c = d[Math.max(0, j - o.count())] + o.total(e); if (c < d[j] - 1e-9) { d[j] = c; take[i][j] = true; } } }
@@ -167,6 +175,8 @@ public final class Shopper {
 			List<Pick> r = new ArrayList<>(); m.forEach((l, n) -> r.add(new Pick(l, n, l.loose() ? l.o.one(e) * n : l.o.total(e) * n / l.o.count()))); r.sort(Comparator.comparingDouble(p -> p.cost / p.n)); return r;
 		} return List.of();
 	}
+	/** On the same kind of page there is another one of the same thing, perhaps some pages further: these are listings of players, each there once, and not a shelf that is never empty. */
+	private boolean several(Lot l) { return l.from != null && found.getOrDefault(l.o.id(), List.of()).stream().anyMatch(x -> x.from != null && x.way.equals(l.way) && x.from.place().equals(l.from.place()) && !key(x).equals(key(l))); }
 	private static int reach(List<Lot> l) { int n = 0; for (Lot x : l) n += x.o.count(); return n; }
 
 	// ---- buying ----
@@ -182,9 +192,9 @@ public final class Shopper {
 			all.removeIf(p -> cheap(p) > purse.left() + 1e-9);
 			if (all.isEmpty()) { if (again++ > 2 || !failed) break; failed = false; find(wishes.stream().filter(w -> need.containsKey(w.id)).map(w -> new Wish(w.id, w.name, need.get(w.id))).toList()); continue; }
 			if (all.stream().anyMatch(x -> !unclear(x.lot))) all.removeIf(x -> unclear(x.lot)); else { problems.add("\"" + Text.clean(all.getFirst().lot.from.v.title()) + "\" does not say who gives and who gets, and you carry the same things. Buy one there yourself while I watch"); break; }
-			boolean first = k.is("bought") == null; Pick p = first ? Collections.min(all, Comparator.comparingDouble(this::cheap)) : all.getFirst(); String id = p.lot.o.id(); int had = plain(id), n = p.lot.loose() ? first ? 1 : p.n : p.lot.o.count(); if (!p.lot.way.equals(List.of("use")) || p.lot.o.count() > 0) { String why = p.lot.way.equals(List.of("use")) ? trade(p.lot) : deal(p.lot, n); int gain = plain(id) - had; if (gain > 0) { need.merge(id, -gain, Integer::sum); got.merge(id, gain, Integer::sum); bought++; bad = 0; if (p.lot.from == null) found.get(id).remove(p.lot); else if (p.lot.o.lot()) dead.add(key(p.lot)); } else if (gain == 0 && why == null) why = "nothing came"; if (why != null) { note("not bought", p.lot.o.shown() + ": " + why); told.add(p.lot.o.shown() + ": " + why); dead.add(key(p.lot)); failed = true; if (++bad >= 5) { problems.add("five offers in a row did not work out, the last because " + why); break; } } }
+			boolean first = k.is("bought") == null; Pick p = first ? Collections.min(all, Comparator.comparingDouble(this::cheap)) : all.getFirst(); String id = p.lot.o.id(); int had = plain(id), n = p.lot.loose() ? first ? 1 : p.n : p.lot.o.count(); if (!p.lot.way.equals(List.of("use")) || p.lot.o.count() > 0) { String why = p.lot.way.equals(List.of("use")) ? trade(p.lot) : deal(p.lot, n); int gain = plain(id) - had; if (gain > 0) { need.merge(id, -gain, Integer::sum); got.merge(id, gain, Integer::sum); bought++; bad = 0; if (p.lot.from == null) found.get(id).remove(p.lot); else if (p.lot.o.lot() || p.lot.from != null && several(p.lot)) dead.add(key(p.lot)); } else if (gain == 0 && why == null) why = "nothing came"; if (why != null) { note("not bought", p.lot.o.shown() + ": " + why); told.add(p.lot.o.shown() + ": " + why); dead.add(key(p.lot)); failed = true; if (++bad >= 5) { problems.add("five offers in a row did not work out, the last because " + why); break; } } }
 		}
-		placeOrders(need); shut(); for (var e : need.entrySet()) if (found.getOrDefault(e.getKey(), List.of()).stream().anyMatch(l -> !dead.contains(key(l)) && dear(l))) problems.add("what is left of " + names(e.getKey()) + " costs more than the highest price on the list"); if (!need.isEmpty() && problems.isEmpty()) problems.add("there is no more of " + String.join(", ", need.keySet().stream().map(this::names).toList()) + " that I could buy"); return need;
+		if (doubted && Boolean.TRUE.equals(k.each()) && !need.isEmpty()) problems.add("only the first purchase showed that the prices are for one piece, not for all: look for prices once more"); placeOrders(need); shut(); for (var e : need.entrySet()) if (found.getOrDefault(e.getKey(), List.of()).stream().anyMatch(l -> !dead.contains(key(l)) && dear(l))) problems.add("what is left of " + names(e.getKey()) + " costs more than the highest price on the list"); if (!need.isEmpty() && problems.isEmpty()) problems.add("there is no more of " + String.join(", ", need.keySet().stream().map(this::names).toList()) + " that I could buy"); return need;
 	}
 	/** Nothing on the list is sure to be for sale: better be shown one purchase first. */
 	public boolean doubtful() { List<Lot> l = new ArrayList<>(); found.values().forEach(l::addAll); return !l.isEmpty() && l.stream().allMatch(x -> x.from != null && x.from.which() == Page.Side.UNKNOWN); }
@@ -195,7 +205,7 @@ public final class Shopper {
 	private static boolean near(double a, double b, double step) { return Math.abs(a - b) <= Math.max(step, Math.abs(b) * .0051) + 1e-9; }
 	/** The same offer on the page that is open now, or after going back to it. */
 	private Page at(Lot l) {
-		View v = h.look(); if (v.open() || !v.shown().isEmpty()) { Page p = page(v); if (same(p, l) != null) return p; } v = go(l.way, l.find); for (int n = 0; v != null && n <= l.page + 1; n++) { Page p = page(v); if (same(p, l) != null) return p; Slot s = p.next(); if (s == null) return null; View w = click(p, s); if (w == null || w.same(v)) return null; v = w; } return null;
+		View v = h.look(); if (v.open() || !v.shown().isEmpty()) { Page p = page(v); if (same(p, l) != null && (l.from == null || p.place().equals(l.from.place()))) return p; /* the page that asks how many shows the thing too */ } v = go(l.way, l.find); for (int n = 0; v != null && n <= l.page + 1; n++) { Page p = page(v); if (same(p, l) != null) return p; Slot s = p.next(); if (s == null) return null; View w = click(p, s); if (w == null || w.same(v)) return null; v = w; } return null;
 	}
 	private static Page.Offer same(Page p, Lot l) { for (Page.Offer o : p.offers) if (o.same(l.o) && o.fits()) return o; return null; }
 

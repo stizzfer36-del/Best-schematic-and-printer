@@ -34,6 +34,9 @@ public final class Known {
 	void comma(boolean c) { if (comma == null || comma != c) { comma = c; learn("numbers", c ? "comma for decimals" : "point for decimals", .8); } }
 	/** Which side a page is on. Two tabs can look alike, so it belongs to the way there; for another way to a page that looks the same only the bad news holds: nothing is for sale just because it looks like it. */
 	String side(String way, String place) { String l = is("side " + way + " > " + place); if (l != null) return l; for (String p : parts.keySet()) if (p.startsWith("side ") && p.endsWith(" > " + place) && is(p) != null) if (is(p).equals("wants")) return "wants"; return null; }
+	/** How a price is written where several things were for sale: a page with one thing only is then understood too. */
+	boolean seen(String key) { return is("offer " + key) != null; }
+	void see(String key) { if (!seen(key) && !key.isBlank()) learn("offer " + key, "a price", .7); }
 	Boolean each() { String s = is("each"); return s == null ? null : (Boolean) s.equals("each"); }
 
 	private static String key(String page, String button) { return page + " > " + button; }

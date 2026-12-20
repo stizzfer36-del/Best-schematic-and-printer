@@ -32,6 +32,7 @@ final class Page {
 
 	Page(View v, Known k, Map<String, String> names) {
 		this.v = v; this.k = k; here = k.here; this.names = names; List<Slot> spots = new ArrayList<>(); Map<Stack, Slot> chat = new HashMap<>(); for (Slot s : v.shown()) if (!blank(s.item())) { if (s.at() >= View.CHAT) { Slot o = chat.put(s.item(), s); if (o != null) spots.remove(o); } spots.add(s); } /* of the same link in chat only the newest */ all.add(v.title()); all.addAll(v.text()); for (Slot s : spots) all.addAll(lines(s.item())); Boolean c = Text.comma(all); comma = c != null ? c : k.comma(); if (c != null) k.comma(c);
+		String bare = place(); // the page without its offers: nothing is in them yet
 		// the number on each spot that is most like a price
 		record Find(Slot s, String id, Text.Num n, double score, String line, boolean trade) {} List<Find> finds = new ArrayList<>(); Map<String, Integer> keys = new HashMap<>();
 		for (Slot s : spots) {
@@ -50,7 +51,7 @@ final class Page {
 		Map<String, Map<String, Integer>> called = new HashMap<>(); if (foreign) for (Find f : finds) if (f.id != null) called.computeIfAbsent(f.id, x -> new HashMap<>()).merge(bare(f.s.item().name(), comma), 1, Integer::sum);
 		Map<String, Integer> often = new HashMap<>(); for (Find f : finds) if (f.id != null) often.merge(f.id, 1, Integer::sum); Set<Integer> priced = new HashSet<>();
 		for (Find f : finds) {
-			Stack i = f.s.item(); String key = key(f.n, i, f.id, names); boolean known = key.equals(k.is("price")); if (f.id == null || !known && keys.get(key) < 2 && !(f.score >= 5 && !i.bare() && !i.renamed() && spots.size() <= 12)) continue;
+			Stack i = f.s.item(); String key = key(f.n, i, f.id, names); boolean known = key.equals(k.is("price")) || k.seen(bare + " " + key) && f.score >= 2; if (f.id == null || !known && keys.get(key) < 2 && !(f.score >= 5 && !i.bare() && !i.renamed() && spots.size() <= 12)) continue;
 			if (!i.bare() && i.lore().isEmpty() && !i.renamed()) continue; List<String> ls = lines(i); int n = i.count(); boolean counted = n > 1; String line = f.n.line();
 			if (!counted) for (String l : ls) { int t = Text.times(l); if (t > 1) { n = t; counted = true; break; } }
 			if (!counted) for (Text.Num x : Text.numbers(line, comma)) if (x.from() != f.n.from() && x.value() == Math.rint(x.value()) && x.value() >= 1 && x.value() <= 2304 && !Text.ratio(line) && !Text.clock(x) && x.sign().isEmpty()) { n = (int) x.value(); counted = true; } // "16 for 64 coins"
@@ -63,7 +64,7 @@ final class Page {
 		}
 		if (offers.stream().noneMatch(Offer::fits) && k.is("price") == null && offers.size() < 2) { offers.clear(); priced.clear(); }
 		for (Slot s : spots) if (!priced.contains(s.at()) && !(s.at() >= View.SHOWN && s.at() < View.CHAT)) buttons.add(s);
-		side = side();
+		side = side(); if (which() == Side.SELLS) { Map<String, Integer> n = new HashMap<>(); for (Offer o : offers) if (o.fits) n.merge(o.key, 1, Integer::sum); n.forEach((x, y) -> { if (y >= 2) k.see(bare + " " + x); }); }
 	}
 	/** What kind of line it is: "Seller: Bob" and "Seller: Ann" are the same. */
 	private static String head(String l) { String s = Text.low(l); int c = s.indexOf(':'); return Text.shape(c > 0 ? s.substring(0, c) : s); }
