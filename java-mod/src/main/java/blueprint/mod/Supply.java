@@ -80,10 +80,11 @@ final class Supply {
 	private static String name(Item i) { return new ItemStack(i).getHoverName().getString(); }
 
 	private interface Need { void at(BlockPos p, Item i, int n); }
-	private static int layer(BlockPos p, BlockState w) { return p.getY() - (Printer.Job.upward(w) ? 1 : 0); }
-	/** Everything still missing, from the lowest layer up. Water counts as one water bucket. */
+	/** When its turn comes in the order of work: the lower the sooner. */
+	private long turn(BlockPos p) { return p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
+	/** Everything still missing, in the order it gets built. Water counts as one water bucket. */
 	private void needs(Need f) {
-		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.sort(Comparator.comparingInt(p -> layer(p, j.want.get(p)))); } int k = 0;
+		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
 		for (BlockPos p : order) {
 			if ((++k & 255) == 0) j.breathe(); BlockState w = j.want.get(p), s = j.level.getBlockState(p); if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) || j.sent.containsKey(p) || j.tries.getOrDefault(p, 0) >= 12) continue;
 			boolean grow = Steps.canGrow(s, w);
@@ -102,15 +103,15 @@ final class Supply {
 	}
 	/** What to bring, most urgent first, as the number to have afterwards. Each stack taken is a slot; two stay free (one when there is little room), and more where buckets will be filled. */
 	private LinkedHashMap<Item, Integer> plan(Set<Item> ask, int least) {
-		Load l = new Load(); final int keep = l.room > 8 ? 2 : 1; int[] dry = {0, Integer.MAX_VALUE}; needs((p, i, n) -> { if (i == Items.WATER_BUCKET) { int y = p.getY(); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
+		Load l = new Load(); final int keep = l.room > 8 ? 2 : 1; long[] dry = {0, Long.MAX_VALUE}; needs((p, i, n) -> { if (i == Items.WATER_BUCKET) { long y = turn(p); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
 		if (!has(ask) || least > 1) for (Item i : ask) if (stock(i) > 0 || l.unknown && ask.size() == 1) { l.to(i, Math.max(least, 1), 0); break; }
 		Item dirt = Printer.HELPER.asItem(); if (j.count(dirt) < 24) l.to(dirt, 40, keep);
-		int full = j.count(Items.WATER_BUCKET), many = Math.min(dry[0], 20); if (j.count(Items.BUCKET) + full < Math.min(dry[0], 8)) l.to(Items.BUCKET, many - full, keep);
+		int full = j.count(Items.WATER_BUCKET), many = (int) Math.min(dry[0], 20); if (j.count(Items.BUCKET) + full < Math.min(dry[0], 8)) l.to(Items.BUCKET, many - full, keep);
 		if (sum(Printer.Job.FOOD) < 8) for (Item i : Printer.Job.FOOD) if (stock(i) > 0) { l.to(i, 32, keep); break; }
 		boolean[] past = {false};
 		needs((p, i, n) -> {
 			if (i == Items.WATER_BUCKET) return;
-			if (!past[0] && layer(p, j.want.get(p)) > dry[1]) { // what is still in the backpack when the buckets get filled
+			if (!past[0] && turn(p) > dry[1]) { // what is still in the backpack when the buckets get filled
 				past[0] = true; int held = 0; for (var e : l.cover.entrySet()) if (e.getKey() != Items.WATER_BUCKET) held += Mth.positiveCeilDiv(Math.max(0, e.getValue() - l.need.getOrDefault(e.getKey(), 0)), max(e.getKey())); l.room = Math.min(l.room, Math.max(2, 36 - held - Math.min(many, 18)));
 			}
 			l.to(i, l.need.merge(i, n, Integer::sum), keep);
