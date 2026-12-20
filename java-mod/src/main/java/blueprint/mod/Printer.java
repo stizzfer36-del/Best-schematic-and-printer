@@ -1286,11 +1286,11 @@ public final class Printer {
 			BlockPos leak = Steps.run(level, p, want.get(p), want).leak(); if (leak != null) { why.put(p, name(want.get(p)) + " put here would run out at " + leak.toShortString()); return false; } return true;
 		}
 		private List<BlockPos> pools;
-		/** Water that does not wait for the end, as soon as its rim is closed: what grows needs it now (dry farmland turns back, cane does not hold), and a hole of one block is in nobody's way but soon walled in. */
+		/** Water that does not wait for the end, as soon as its rim is closed: a closed channel can be poured before whatever is built around or above it shuts the spot away. */
 		BlockPos early() {
 			if (pools == null) { pools = new ArrayList<>(); want.forEach((p, w) -> { if (Steps.source(w)) pools.add(p); }); }
 			if (pools.isEmpty() || count(Items.WATER_BUCKET) == 0) return null;
-			for (BlockPos p : pools) { if (!want.get(p).is(Blocks.WATER) || Steps.source(level.getBlockState(p)) || tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), false)) continue; boolean grows = false; for (BlockPos q : BlockPos.betweenClosed(p.offset(-1, 0, -1), p.offset(1, 0, 1))) grows |= want.get(q) instanceof BlockState v && v.is(Blocks.FARMLAND) || want.get(q.above()) instanceof BlockState c && c.getBlock() instanceof SugarCaneBlock; Steps.Run r = Steps.run(level, p, want.get(p), want); if (r.leak() == null && (grows || r.cells().size() == 1) && pourable(p, false)) return p; }
+			for (BlockPos p : pools) { if (!want.get(p).is(Blocks.WATER) || Steps.source(level.getBlockState(p)) || tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), false)) continue; Steps.Run r = Steps.run(level, p, want.get(p), want); if (r.leak() == null && pourable(p, false)) return p; }
 			return null;
 		}
 		/** Everything else that can be done is done. Water before lava, low before high, next to what is there, far from the way out first. */
