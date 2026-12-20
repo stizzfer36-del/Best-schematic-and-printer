@@ -104,11 +104,14 @@ public final class Printer {
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
 	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
 	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, false); if (!ok) errand = null; return ok; }
+	/** In Creative two quick jumps start flying, which the Printer cannot use. Off while it works, back on afterwards. */
+	private static void wings(Minecraft mc, boolean on) { if (mc.player == null || !mc.player.isCreative()) return; var a = mc.player.getAbilities(); a.mayfly = on; if (!on && a.flying) { a.flying = false; mc.player.onUpdateAbilities(); } }
 	private boolean start(Placement pl, boolean guard) {
 		Minecraft mc = Minecraft.getInstance();
 		if (on() || pl == null && !guard || mc.level == null || mc.player == null) return false;
 		if (!permission.allowed()) { status = "not allowed here: tick the box first"; return false; }
-		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
+		if (mc.player.isSpectator() || mc.player.getAbilities().flying && !mc.player.isCreative()) { status = "stand on the ground first"; return false; }
+		if (mc.player.isCreative()) wings(mc, false);
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
 		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
@@ -126,7 +129,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		job = null; j.dead = true; j.releaseAll(); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		job = null; j.dead = true; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -181,7 +184,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
+			try { waitTurn(); if (mc.player.isCreative()) for (int n = 0; n < 200 && !mc.player.onGround(); n++) tick(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
 			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
@@ -213,7 +216,7 @@ public final class Printer {
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
-			status = end; doing = ""; job = null;
+			wings(mc, true); status = end; doing = ""; job = null;
 			synchronized (lock) { workerTurn = false; lock.notifyAll(); }
 		}
 		private void waitTurn() {
@@ -615,6 +618,20 @@ public final class Printer {
 		void closeBag() { forGameThread.add(() -> mc.player.closeContainer()); ticks(1); inventory = false; }
 		void bagClick(int at, int button, ContainerInput how) { input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, at, button, how, mc.player)); ticks(rhythm.ticks(feel().bag(), 1, age)); }
 		static int place(int i) { return i < 9 ? 36 + i : i; }
+		/** Slots this run filled itself, oldest first: only these may be used again. What the player had stays. */ private final LinkedHashMap<Integer, Item> taken = new LinkedHashMap<>();
+		/** In Creative the player may take any block from the game's own creative inventory. This takes what is missing the same way. True when the missing thing is there now. Nothing happens in Survival. */
+		boolean creative() {
+			if (!mc.player.isCreative()) return false; Item i = shortOf; if (i == null) { if (count(HELPER.asItem()) < 64) stock(HELPER.asItem()); return false; }
+			int need = Math.max(1, shortBy); for (int n = 0; n < 4 && count(i) < need; n++) if (!stock(i)) return false;
+			if (count(i) < need) return false; shortOf = null; shortBy = 0; pr().problems.removeIf(x -> x.startsWith("stairs need")); return true;
+		}
+		private boolean stock(Item i) {
+			if (!new ItemStack(i).isItemEnabled(level.enabledFeatures())) return false; int free = -1; List<ItemStack> l = bag(); for (int k = 0; k < l.size() && free < 0; k++) if (l.get(k).isEmpty()) free = k;
+			if (free < 0) for (var e : taken.entrySet()) if (e.getValue() != i && e.getValue() != HELPER.asItem() && l.get(e.getKey()).is(e.getValue())) { free = e.getKey(); break; }
+			if (free < 0) { pr().problems.add("the bag is full: empty one slot"); return false; }
+			int at = free; later(() -> { if (!mc.player.isCreative()) return; ItemStack s = new ItemStack(i, new ItemStack(i).getMaxStackSize()); mc.player.inventoryMenu.getSlot(place(at)).setByPlayer(s); mc.gameMode.handleCreativeModeItemAdd(s, place(at)); mc.player.inventoryMenu.broadcastChanges(); });
+			ticks(3); taken.remove(at); taken.put(at, i); say("take", new ItemStack(i).getHoverName().getString() + " from the creative inventory"); return count(i) > 0;
+		}
 		/** As with the swap-hands key over the totem: what was in that hand goes where the totem came from. */
 		void totem() { int i = find(Care::saves); if (i < 0 || !openBag("a totem into the other hand")) return; bagClick(place(i), 40, ContainerInput.SWAP); closeBag(); for (int n = 0; n < 10 && !Care.saves(mc.player.getOffhandItem()); n++) tick(); }
 		/** The next piece to put on: where on the body, and which one from the bag. */
@@ -1049,7 +1066,7 @@ public final class Printer {
 			want.forEach((p, w) -> { if (Steps.unsupported(w) && !(w.getBlock() instanceof LiquidBlock) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
-			while (shortOf == null || supply.fetch() || shop != null && shop.fetch(this)) {
+			creative(); while (shortOf == null || creative() || supply.fetch() || shop != null && shop.fetch(this)) {
 				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
