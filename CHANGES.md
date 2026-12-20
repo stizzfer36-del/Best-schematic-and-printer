@@ -1,5 +1,10 @@
 # Versions
 
+## 0.8.3 (not released yet)
+
+- Creative: the Printer takes every block it needs from the creative inventory by itself. Start with an empty bag.
+- The "allowed here" box is ticked already in your own single-player worlds. Servers, Realms and LAN worlds still start unticked.
+
 ## 0.8.1 (2026-12-20) for Minecraft 26.2, 26.3, 26.4 and 26.4.1
 
 - The Printer waits for the server to register a turn before placing pistons, observers, dispensers and droppers. This can add a short pause when the server is slow.

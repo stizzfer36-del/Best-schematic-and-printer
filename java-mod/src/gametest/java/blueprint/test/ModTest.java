@@ -333,7 +333,8 @@ public class ModTest implements FabricClientGameTest {
 		Printer pr = BlueprintMod.printer; TestWorldSave saveA; String file = "tiny.nbt"; Map<BlockPos, BlockState> want;
 		try (TestSingleplayerContext a = world()) {
 			saveA = a.getWorldSave(); importIt(file, false); give(a, 0); want = Map.copyOf(BlueprintMod.placement.visible);
-			menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
+			check("own_world_ticked_by_itself", ctx.computeOnClient(c -> BlueprintMod.permission.allowed()) && !pr.on() && pr.inputs == 0, "ticked, nothing started"); ctx.runOnClient(c -> { BlueprintMod.permission.set(false); blueprint.mod.PermissionCheck.again(BlueprintMod.permission); }); check("tick_taken_away_stays_away", !ctx.computeOnClient(c -> BlueprintMod.permission.allowed()), "after coming back");
+			check("servers_start_unticked", blueprint.mod.PermissionCheck.serversUnticked(), "server, Realm and LAN places"); menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
 			int before = pr.inputs; boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); ctx.waitTicks(5); check("unticked_zero_inputs", !forced && pr.inputs == before && idle(), pr.status + ", inputs=" + (pr.inputs - before));
 			menu(); press("I've confirmed"); closeMenu(); check("tick_alone_does_not_start", !pr.on() && idle(), pr.status);
 			boolean off = ctx.computeOnClient(c -> { pr.feel.mistakes(false); return pr.mistakesOff() != null; }), alone = ctx.computeOnClient(c -> { pr.feel.mistakes(true); return pr.mistakesOff() == null; });
@@ -351,7 +352,7 @@ public class ModTest implements FabricClientGameTest {
 		}
 		ctx.waitTicks(3); int n = pr.inputs; check("world_close_stops", !pr.on(), pr.status);
 		try (TestSingleplayerContext b = world()) {
-			boolean started = ctx.computeOnClient(c -> { BlueprintMod.placement = null; try { BlueprintMod.load(BlueprintMod.dir.resolve(file)); } catch (Exception e) { throw new IllegalStateException(e); } return pr.start(BlueprintMod.placement); });
+			boolean started = ctx.computeOnClient(c -> { BlueprintMod.placement = null; try { BlueprintMod.load(BlueprintMod.dir.resolve(file)); } catch (Exception e) { throw new IllegalStateException(e); } BlueprintMod.permission.set(false); return pr.start(BlueprintMod.placement); });
 			check("unticked_second_world_zero_inputs", !started && !pr.on() && pr.inputs == n && idle(), BlueprintMod.permission.here().id() + ": " + pr.status);
 		}
 		try (TestSingleplayerContext a = saveA.open()) {
