@@ -353,6 +353,8 @@ final class Fight {
 	// ---- one tick of it ----
 	/** Somebody who must not be hit stands close enough to him to be caught by a sweep. */
 	private boolean bystander(LivingEntity foe) { AABB b = foe.getBoundingBox().inflate(2, .8, 2); /* the game takes his box 1 wider; where the client sees him may be a few ticks old */ for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != mc.player && e.isAlive() && e.getBoundingBox().intersects(b) && Combat.side(mc.player, e, provoked(e)) != Side.FOE) return true; return false; }
+	/** Somebody who must not be hurt within 5 of him or of the character. The view still turning, the blow would land wherever the crosshair is on the next tick: a cat beside him was hit so. */
+	private boolean crowd(LivingEntity foe) { var p = mc.player; for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != p && e.isAlive() && (e.distanceTo(foe) < 5 || e.distanceTo(p) < 5) && Combat.side(p, e, provoked(e)) != Side.FOE) return true; return false; }
 	/** The crosshair is on him, and nobody else is close to the line. */
 	private boolean lined(LivingEntity foe) {
 		var p = mc.player; if (!(p.raycastHitResult(1, p) instanceof EntityHitResult h) || h.getEntity() != foe) return false; Vec3 a = p.getEyePosition(), b = h.getLocation();
@@ -391,7 +393,7 @@ final class Fight {
 		if (d < 4 || p.getDeltaMovement().horizontalDistance() > .03 || flying || still || shield) stuckAt = j.age;
 		// the blow
 		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
-		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround()) now = weak || sure; // somebody beside him: from the ground only a blow that cannot sweep
+		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null && (j.off() < 1 || !crowd(e)); if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround()) now = weak || sure; // somebody beside him: from the ground only a blow that cannot sweep
 		if (now) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
 		else if (by && p.onGround() && !weak && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
 		else j.tick();
