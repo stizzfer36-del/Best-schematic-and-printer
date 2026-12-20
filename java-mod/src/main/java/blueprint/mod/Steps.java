@@ -58,6 +58,43 @@ final class Steps {
 		return null;
 	}
 	static boolean unsupported(BlockState s) { return s.getBlock().asItem() == net.minecraft.world.item.Items.AIR || s.getBlock() instanceof LiquidBlock || wet(s) && !pours(s); }
+	/** A loose source: poured from a bucket. Flowing cells are never placed, the game makes them. */
+	static boolean source(BlockState s) { return s != null && s.getBlock() instanceof LiquidBlock && s.getFluidState().isSource(); }
+	static net.minecraft.world.item.Item bucket(BlockState s) { return s.is(Blocks.LAVA) ? net.minecraft.world.item.Items.LAVA_BUCKET : net.minecraft.world.item.Items.WATER_BUCKET; }
+	private static final java.lang.reflect.Method HOLDS, PASSES, DROP, FIND;
+	static {
+		try {
+			Class<?> f = net.minecraft.world.level.material.FlowingFluid.class, g = net.minecraft.world.level.BlockGetter.class, p = net.minecraft.core.BlockPos.class, r = net.minecraft.world.level.LevelReader.class;
+			HOLDS = f.getDeclaredMethod("canHoldAnyFluid", BlockState.class); PASSES = f.getDeclaredMethod("canPassThroughWall", net.minecraft.core.Direction.class, g, p, BlockState.class, p, BlockState.class); DROP = f.getDeclaredMethod("getDropOff", r); FIND = f.getDeclaredMethod("getSlopeFindDistance", r);
+			for (var m : List.of(HOLDS, PASSES, DROP, FIND)) m.setAccessible(true);
+		} catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
+	}
+	/** The cells a source at p would run into now, with the game's own rules for walls and drops. leak: the first of them the blueprint does not want as this fluid, or null. */
+	record Run(Set<net.minecraft.core.BlockPos> cells, net.minecraft.core.BlockPos leak) {}
+	static Run run(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState w, java.util.Map<net.minecraft.core.BlockPos, BlockState> want) {
+		var fluid = (net.minecraft.world.level.material.FlowingFluid) w.getFluidState().getType(); Map<net.minecraft.core.BlockPos, Integer> best = new HashMap<>(Map.of(p, 8)); ArrayDeque<net.minecraft.core.BlockPos> todo = new ArrayDeque<>(List.of(p)); int drop, find;
+		try { drop = (int) DROP.invoke(fluid, l); find = (int) FIND.invoke(fluid, l); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+		while (!todo.isEmpty() && best.size() < 4000) {
+			var c = todo.poll(); int have = best.get(c); Map<net.minecraft.core.BlockPos, Integer> to = new HashMap<>(); boolean falls = goes(l, c, net.minecraft.core.Direction.DOWN, p, w, fluid); if (falls) to.put(c.below(), 8);
+			if ((!falls || c.equals(p) || source(l.getBlockState(c))) && have > drop) { // sideways only towards the nearest way down, when there is one close by
+				int near = 1000; Map<net.minecraft.core.BlockPos, Integer> sides = new HashMap<>();
+				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) if (goes(l, c, d, p, w, fluid)) { int n = slope(l, c.relative(d), 1, d.getOpposite(), p, w, fluid, find); sides.put(c.relative(d), n); near = Math.min(near, n); }
+				for (var e : sides.entrySet()) if (e.getValue() == near) to.put(e.getKey(), have - drop);
+			}
+			for (var e : to.entrySet()) { var q = e.getKey(); if (best.getOrDefault(q, 0) >= e.getValue()) continue; best.put(q, e.getValue()); if (want.get(q) == null || want.get(q).getBlock() != w.getBlock()) return new Run(best.keySet(), q); todo.add(q); }
+		}
+		return new Run(best.keySet(), null);
+	}
+	private static boolean like(net.minecraft.world.level.material.FluidState s, net.minecraft.world.level.material.FlowingFluid f) { return s.getType() instanceof net.minecraft.world.level.material.FlowingFluid g && g.getSource().getType() == f.getSource().getType(); }
+	private static boolean goes(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos c, net.minecraft.core.Direction d, net.minecraft.core.BlockPos from, BlockState w, net.minecraft.world.level.material.FlowingFluid fluid) {
+		var q = c.relative(d); BlockState a = l.getBlockState(c), b = l.getBlockState(q); if (q.equals(from) || b.getFluidState().isSource() && like(b.getFluidState(), fluid)) return false; if (c.equals(from)) a = w;
+		try { return (boolean) HOLDS.invoke(null, b) && (boolean) PASSES.invoke(null, d, l, c, a, q, b); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+	}
+	private static int slope(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos c, int far, net.minecraft.core.Direction back, net.minecraft.core.BlockPos from, BlockState w, net.minecraft.world.level.material.FlowingFluid fluid, int find) {
+		var under = l.getFluidState(c.below()); if (goes(l, c, net.minecraft.core.Direction.DOWN, from, w, fluid) || like(under, fluid)) return far - 1; if (far > find) return 1000; int best = 1000;
+		for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) if (d != back && goes(l, c, d, from, w, fluid)) best = Math.min(best, slope(l, c.relative(d), far + 1, d.getOpposite(), from, w, fluid, find));
+		return best;
+	}
 	/** A bucket only goes in while standing, and then blocks with a right-click action of their own would react instead. */
 	private static boolean pours(BlockState s) { Block b = s.getBlock(); return b instanceof SlabBlock || b instanceof StairBlock || b instanceof FenceBlock || b instanceof WallBlock || b instanceof CrossCollisionBlock || b instanceof LeavesBlock || b instanceof LadderBlock || b instanceof BaseRailBlock || b instanceof LanternBlock; }
 	/** Would water put here stay here? Every side it can leave through must be closed, or be a block that waits for its own water. */
@@ -68,6 +105,7 @@ final class Steps {
 			var q = p.relative(d); BlockState n = l.getBlockState(q), w = want.get(q);
 			if (net.minecraft.world.phys.shapes.Shapes.mergedFaceOccludes(s.getCollisionShape(l, p), n.getCollisionShape(l, q), d)) continue;
 			if (w != null && wet(w) && n.getBlock() == w.getBlock()) continue;
+			if (w != null && w.is(Blocks.WATER) && run(l, q, Blocks.WATER.defaultBlockState(), want).leak() == null) continue;
 			return false;
 		}
 		return true;

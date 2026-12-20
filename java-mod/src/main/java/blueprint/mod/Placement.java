@@ -74,6 +74,7 @@ public final class Placement {
 		Map<Item, Integer> m = new LinkedHashMap<>();
 		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = s.getBlock().asItem(); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
+		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(l.getBlockState(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
 		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
 		return m;
 	}

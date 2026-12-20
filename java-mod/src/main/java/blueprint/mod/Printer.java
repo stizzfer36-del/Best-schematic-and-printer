@@ -370,7 +370,7 @@ public final class Printer {
 			for (int i = 0; i < 9 && to < 0; i++) if (inv.getItem(i).isEmpty()) to = i;
 			if (to < 0) {
 				Set<Item> need = new HashSet<>(Set.of(HELPER.asItem()));
-				want.forEach((p, s) -> { if (!s.equals(level.getBlockState(p))) need.add(s.getBlock().asItem()); if (Steps.wet(s)) need.add(Items.WATER_BUCKET); });
+				want.forEach((p, s) -> { if (!s.equals(level.getBlockState(p))) need.add(s.getBlock().asItem()); if (Steps.wet(s)) need.add(Items.WATER_BUCKET); if (Steps.source(s)) need.add(Steps.bucket(s)); });
 				for (int i = 8; i >= 0 && to < 0; i--) if (!need.contains(inv.getItem(i).getItem())) to = i;
 			}
 			if (to < 0) { // the one that is needed last, or least
@@ -405,12 +405,12 @@ public final class Printer {
 
 		// ---- building ----
 		String build() {
-			want.forEach((p, s) -> { if (Steps.unsupported(s) && !s.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (fluid or no item)"); });
+			want.forEach((p, s) -> { if (Steps.unsupported(s) && !(s.getBlock() instanceof LiquidBlock) && !s.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			while (true) {
 				boolean helped = false; BlockPos t = null;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; t = pick(helped, round % 4 > 1, round > 3); } // doors only when nothing else can be done: they shut the way in
 				if (t == null) break;
-				if (attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); }
+				if (Steps.source(want.get(t)) ? pour(t) : attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); }
 				else { tries.merge(t, last.equals("reach") || last.equals("item") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : placed; triedAt.put(t, at); if (helped) helpedAt.put(t, at); } // another spot is worth trying at once
 			}
 			return summary();
@@ -430,11 +430,11 @@ public final class Printer {
 		String summary() {
 			if (fast) for (int i = 0; i < 4 && !escape(); i++) ticks(5);
 			releaseAll(); stairs.clear();
-			boolean clean = cleanup(temporary); int left = 0;
+			boolean clean = cleanup(temporary); int left = 0; settleFlow();
 			for (var e : want.entrySet()) {
 				BlockState s = level.getBlockState(e.getKey());
 				if (Placement.done(s, e.getValue())) { why.remove(e.getKey()); continue; }
-				left++;
+				left++; if (e.getValue().getBlock() instanceof LiquidBlock && !Steps.source(e.getValue())) { why.put(e.getKey(), "the flow should be " + e.getValue() + " and is " + s); continue; }
 				if (Steps.same(s, e.getValue()) && !why.getOrDefault(e.getKey(), "").startsWith("cannot")) why.put(e.getKey(), "placed, but is " + s + " instead of " + e.getValue());
 			}
 			return left == 0 ? clean ? "complete" : "built, but temporary blocks are left" : "incomplete: " + left + " of " + want.size() + " left";
@@ -448,7 +448,9 @@ public final class Printer {
 			BlockPos best = null, me = feet(); long score = Long.MAX_VALUE;
 			for (var e : want.entrySet()) {
 				BlockPos p = e.getKey(); BlockState w = e.getValue(), s = level.getBlockState(p);
+				if (Steps.source(w) && !Placement.done(s, w) && doors) { if (pourable(p, wide)) { long v = (3L << 48) + (w.is(Blocks.LAVA) ? 1L << 47 : 0) + ((long) (p.getY() + 2048) << 32) + Math.min(p.distManhattan(me), 65535); if (v < score) { score = v; best = p; } } continue; }
 				if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) || !doors && w.getBlock() instanceof DoorBlock) continue;
+				if (!doors && covers(p)) { why.put(p, "waits for the water or lava below it"); continue; }
 				if (s.canBeReplaced() && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
 				if (!Steps.railSafe(level, p, w, want) && s.isAir()) { why.put(p, "a rail here would bend towards the line beside it"); continue; }
 				boolean tune = Steps.same(s, w);
@@ -684,12 +686,13 @@ public final class Printer {
 			int floor = Integer.MIN_VALUE;
 			while (shortOf == null) {
 				confirm(); eat(); say("choose", "the next block"); BlockPos t = null; boolean helped = false;
-				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
+				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
 				if (t == null) break;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
+				if (Steps.source(w)) { long b = System.nanoTime(); ok = pour(t); inWater += System.nanoTime() - b; } else
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
 				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped); }
 				if (ok) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); }
@@ -770,7 +773,7 @@ public final class Printer {
 			return false;
 		}
 		/** What holds it up is there. Otherwise building over a gap would hide the gap. */
-		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
+		boolean ready(BlockPos p) { if (inFront(p) || traps(p) || covers(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
 		int inner(BlockPos p) { return Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ())); }
 		private Planner.Flood outer; private int outerAt = -1;
 		/** The inside is shut already and p would cover a missing block that can only still be reached past p. */
@@ -838,6 +841,65 @@ public final class Printer {
 				helpers++;
 			}
 			return true;
+		}
+
+		// ---- loose water and lava ----
+		/** A source that still has to be poured is right below: closed in, no bucket could reach it. */
+		boolean covers(BlockPos p) { BlockState w = want.get(p.below()); return Steps.source(w) && !Steps.source(level.getBlockState(p.below())) && !(want.get(p).getBlock() instanceof LiquidBlock); }
+		/** May it go in now? Only when it stays where the blueprint wants it. */
+		boolean pourable(BlockPos p, boolean wide) {
+			BlockState s = level.getBlockState(p); if (!s.isAir() && !s.canBeReplaced()) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
+			if (tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), wide)) return false; breathe();
+			BlockPos leak = Steps.run(level, p, want.get(p), want).leak(); if (leak != null) { why.put(p, name(want.get(p)) + " put here would run out at " + leak.toShortString()); return false; } return true;
+		}
+		private List<BlockPos> pools;
+		/** Everything else that can be done is done. Water before lava, low before high, next to what is there, far from the way out first. */
+		BlockPos nextPour(boolean wide) {
+			if (pools == null) { pools = new ArrayList<>(); want.forEach((p, w) -> { if (Steps.source(w)) pools.add(p); }); }
+			BlockPos me = feet(); List<Map.Entry<Long, BlockPos>> order = new ArrayList<>();
+			for (BlockPos p : pools) { if (Steps.source(level.getBlockState(p))) continue; order.add(Map.entry((want.get(p).is(Blocks.LAVA) ? 1L << 50 : 0) + ((p.getY() + 2048L) << 32) + (besideSource(p) ? 0 : 1L << 30) + p.distManhattan(me), p)); }
+			order.sort(Map.Entry.comparingByKey()); for (var o : order) if (pourable(o.getValue(), wide)) return o.getValue(); return null;
+		}
+		boolean besideSource(BlockPos p) { for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) if (level.getBlockState(p.relative(d)).getBlock() == want.get(p).getBlock() && Steps.source(level.getBlockState(p.relative(d)))) return true; return false; }
+		/** One bucket of water or lava, and then every other source that can be reached from the same spot. The character never stands where it will run. */
+		boolean pour(BlockPos t) {
+			BlockState w = want.get(t); Item full = Steps.bucket(w); say("plan", "where to stand to pour " + name(w) + " at " + t.toShortString());
+			if (count(full) == 0 && !(full == Items.WATER_BUCKET && refill())) { if (fast) shortOf = full; return fail(t, "item", full == Items.WATER_BUCKET ? "needs water: carry buckets, with a pool of at least 2x2 that can be walked to" : "no " + new ItemStack(full).getHoverName().getString() + " in your inventory"); }
+			Set<BlockPos> tried = bad.computeIfAbsent(t, k -> new HashSet<>()); Planner.Flood now; Planner.Click plan = null; int up = 0; Planner.flooded = Steps.run(level, t, w, want).cells();
+			try {
+				now = around(feet(), null, t); var safe = around(home, t, t); List<BlockPos> cells = new ArrayList<>(); // around() keeps out of the cells that will be flooded
+				for (BlockPos c : now.prev.keySet()) if (c.distSqr(t) < 36 && safe.contains(c) && !tried.contains(c) && Planner.standable(level, c) && !Planner.flooded.contains(c)) cells.add(c);
+				cells.sort(Comparator.comparingInt(now.cost::get)); for (BlockPos c : cells) { breathe(); plan = Planner.pourFrom(level, mc.player, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH); if (plan != null) break; }
+				if (plan == null) { var h = Planner.high(level, t, now, safe, tried, Math.min(8, count(HELPER.asItem())), this::breathe, (c, eye) -> Planner.pourFrom(level, mc.player, t, w, c, eye, Planner.PLAN_REACH)); if (h != null) { plan = h.click(); up = h.up(); } }
+			} finally { Planner.flooded = Set.of(); }
+			if (plan == null) { bad.remove(t); return fail(t, "reach", "no safe place to stand to pour it"); }
+			tried.add(plan.stance()); if (!walk(plan.stance(), now)) return fail(t, "walk", "could not walk to the spot");
+			if (up > 0 && !raise(up)) { lower(); return fail(t, "walk", "could not climb"); }
+			boolean ok = pourHere(t); String l = last;
+			if (ok) for (BlockPos p = t; p != null && count(full) > 0; ) { // the nearest next one in reach from here
+				BlockPos best = null; for (BlockPos q : want.keySet()) if (want.get(q) == w && q.distSqr(feet()) < 30 && !Steps.source(level.getBlockState(q)) && (best == null || q.distSqr(p) < best.distSqr(p))) { var k = Planner.pourFrom(level, mc.player, q, w, feet(), mc.player.getEyePosition(), Planner.REACH); if (k != null && pourable(q, true) && leavesUsDry(q)) best = q; breathe(); }
+				if (best == null || !pourHere(best)) break; p = best;
+			}
+			if (up > 0) lower(); last = l; return ok;
+		}
+		/** Not onto our own feet, and the way home stays open. */
+		boolean leavesUsDry(BlockPos q) { Planner.flooded = Steps.run(level, q, want.get(q), want).cells(); try { BlockPos f = feet(); if (Planner.flooded.contains(f)) return false; return raised > 0 || way(f, home, q); } finally { Planner.flooded = Set.of(); } }
+		boolean pourHere(BlockPos t) {
+			last = ""; BlockState w = want.get(t); if (!select(Steps.bucket(w))) return fail(t, "item", "the bucket is gone");
+			say("pour", name(w) + ", crouched, so that it goes beside the block"); hold(mc.options.keyShift); ticks(2); for (int i = 0; i < 12; i++) { Vec3 was = mc.player.position(); tick(); if (was.distanceTo(mc.player.position()) < .002) break; }
+			Planner.Click aim = Planner.pourFrom(level, mc.player, t, w, feet(), mc.player.getEyePosition(), Planner.REACH); if (aim == null) return fail(t, "aim", "no clear view to pour it from the spot");
+			double err = turn(aim.yaw(), aim.pitch(), 60, .12); tick();
+			if (!(mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || !h.getBlockPos().relative(h.getDirection()).equals(t)) { retries++; record(t, w, aim, null, err, 0, "crosshair is on something else"); return fail(t, "aim", "the crosshair was blocked"); }
+			if (Steps.run(level, t, w, want).leak() != null) return fail(t, "aim", "it would run out now");
+			clicks++; long t0 = System.nanoTime(); click(mc.options.keyUse); for (int i = 0; i < 40 && (pending(t) || i < 3); i++) tick(); boolean ok = Steps.source(level.getBlockState(t)) && level.getBlockState(t).getBlock() == w.getBlock();
+			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : "became " + level.getBlockState(t)); if (!ok) { retries++; return fail(t, "server", "the bucket did not empty here: " + level.getBlockState(t)); }
+			filled++; did(t); why.remove(t); tries.remove(t); triedAt.remove(t); bad.remove(t); return true;
+		}
+		/** Until water and lava have stopped running: lava takes a step every 30 ticks, and may pause for longer. */
+		void settleFlow() {
+			List<BlockPos> runs = new ArrayList<>(); boolean lava = false; for (var e : want.entrySet()) if (e.getValue().getBlock() instanceof LiquidBlock) { runs.add(e.getKey()); lava |= e.getValue().is(Blocks.LAVA); } if (runs.isEmpty()) return;
+			say("wait", "until the water or lava has stopped running"); int still = 0, need = lava ? 130 : 30; Map<BlockPos, BlockState> was = new HashMap<>();
+			for (int i = 0; i < 1200 && still < need; i += 5) { ticks(5); boolean same = true, right = true; for (BlockPos p : runs) { BlockState s = level.getBlockState(p); same &= s == was.put(p, s); right &= s == want.get(p); } still = same ? still + 5 : 0; if (right && still >= 10) return; }
 		}
 
 		/** Water into placed blocks, as many as can be reached from one spot. */

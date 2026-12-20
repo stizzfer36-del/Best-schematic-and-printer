@@ -110,8 +110,9 @@ public class ModTest implements FabricClientGameTest {
 			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000);
 			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
-			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem())) n += s.getCount(); return n; });
-			check("materials_exact", left == 0, "left over: " + left); look(); ctx.takeScreenshot("4-finished");
+			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem()) && !s.is(net.minecraft.world.item.Items.BUCKET)) n += s.getCount(); return n; });
+			// A still pool makes some of its own sources: exactly that many full buckets stay in the bag. Empty buckets come back by design.
+			long poured = BlueprintMod.placement.visible.values().stream().filter(s -> s.getFluidState().isSource()).count(), formed = poured - BlueprintMod.printer.filled; check("materials_exact", left == formed && (formed == 0 || BlueprintMod.placement.visible.values().stream().anyMatch(s -> s.is(net.minecraft.world.level.block.Blocks.WATER))), "left over: " + left + ", sources that formed by themselves: " + formed); look(); ctx.takeScreenshot("4-finished");
 		}
 	}
 
@@ -168,7 +169,7 @@ public class ModTest implements FabricClientGameTest {
 			Map<net.minecraft.world.item.Item, Integer> need = new LinkedHashMap<>(), out = new LinkedHashMap<>(); int room = -2; Map<net.minecraft.world.item.Item, Integer> held = new HashMap<>(); StringBuilder bag = new StringBuilder(); // two slots stay free for swaps
 			for (var s : c.player.getInventory().getNonEquipmentItems()) { if (s.isEmpty()) room++; else { held.merge(s.getItem(), 1, Integer::sum); bag.append(s.getCount()).append(" ").append(BuiltInRegistries.ITEM.getKey(s.getItem()).getPath()).append(", "); } } System.out.println("BPBAG free=" + (room + 2) + " " + bag);
 			List<BlockPos> l = new ArrayList<>(pl.visible.keySet()); String ask = BlueprintMod.printer.status; l.sort(Comparator.comparing((BlockPos p) -> !ask.startsWith("needs more " + pl.visible.get(p).getBlock().getName().getString() + ":")).thenComparingInt(BlockPos::getY)); // what the Printer asked for first
-			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.getBlock().asItem(); int n = need.getOrDefault(i, 0); if (n % 64 == 0 && n / 64 >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
+			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.is(net.minecraft.world.level.block.Blocks.LAVA) && s.getFluidState().isSource() ? net.minecraft.world.item.Items.LAVA_BUCKET : s.getBlock().asItem(); if (i == net.minecraft.world.item.Items.AIR) continue; int n = need.getOrDefault(i, 0), most = i.getDefaultMaxStackSize(); if (n % most == 0 && n / most >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
 			need.forEach((i, n) -> { int have = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); if (n > have) out.put(i, n - have); }); return out;
 		});
 		give.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + n)); ctx.waitTicks(5); System.out.println("BPRESTOCK " + give);
