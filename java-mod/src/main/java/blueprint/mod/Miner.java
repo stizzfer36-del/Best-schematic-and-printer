@@ -158,7 +158,8 @@ final class Miner {
 	private void flee(BlockPos from) {
 		j.say("get away", "lava at " + from.toShortString()); danger.put(from, j.age + 6000); for (int i = trail.size() - 1; i >= 0; i--) { BlockPos t = trail.get(i); if (t.distManhattan(from) >= 5) { walk(t); return; } }
 	}
-	boolean back(BlockPos to) {
+	boolean back(BlockPos to) { pick.spend = true; try { return back1(to); } finally { pick.spend = false; } }
+	private boolean back1(BlockPos to) {
 		for (int n = 0; n < 400; n++) {
 			BlockPos me = j.feet(); if (me.equals(to)) return true; if (to.distManhattan(me) < 24 && go(to::equals, Shaft.to(to), 1 << 16)) return true;
 			int near = -1; for (int i = trail.size() - 1; i >= 0; i--) if (near < 0 || trail.get(i).distManhattan(me) < trail.get(near).distManhattan(me)) near = i; if (near < 0) return go(to);
@@ -172,7 +173,7 @@ final class Miner {
 
 	// ---- ores ----
 	/** How many ticks one ore of this kind is worth: about what it takes to find the next one. */
-	int worth(Ore o) { if (o == target) return 1500; if (o == Ore.COAL && j.count(Items.COAL) < 16 && j.count(Items.STICK) > 0) return 200; if (!others) return 0; return switch (o) { case DIAMOND -> 1500; case EMERALD -> 600; case GOLD, LAPIS -> 160; case IRON -> 140; case REDSTONE -> 100; case COAL -> 60; case COPPER -> 40; }; }
+	int worth(Ore o) { if (o == target) return plan == null ? 800 : plan.followTicks(); if (o == Ore.COAL && j.count(Items.COAL) < 16 && j.count(Items.STICK) > 0) return 200; if (!others) return 0; return switch (o) { case DIAMOND -> 1500; case EMERALD -> 600; case GOLD, LAPIS -> 160; case IRON -> 140; case REDSTONE -> 100; case COAL -> 60; case COPPER -> 40; }; }
 	/** From this cell the block can be got at, and its drop lands within reach. */
 	private static boolean beside(BlockPos c, BlockPos p) { int side = Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()), y = p.getY() - c.getY(); return side == 1 && y >= -1 && y <= 2; }
 	/** Takes every ore that was seen and is worth the way, also what shows up behind it, round corners too. */

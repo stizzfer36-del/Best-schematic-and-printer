@@ -80,7 +80,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	/** No fluid in any cell that can be walked to from the start. */
 	String dry() { return ctx.computeOnClient(c -> { var f = Planner.flood(c.level, new BlockPos(0, -56, 0), new BlockPos(0, -56, 0), 40, null, 1, () -> { }); int wet = 0; for (BlockPos p : f.prev.keySet()) for (var d : net.minecraft.core.Direction.values()) if (!c.level.getFluidState(p.relative(d)).isEmpty() || !c.level.getFluidState(p.above().relative(d)).isEmpty()) { wet++; break; } return wet + " of " + f.prev.size() + " cells touch a fluid"; }); }
 	private void fluid(String name, String what) {
-		rock("setblock 0 -56 5 " + what, "setblock 1 -55 9 " + what, "fill -1 -53 11 1 -53 13 " + what, "setblock -4 -56 8 " + what, "setblock -4 -55 4 diamond_ore", "setblock -5 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 2, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		rock("setblock 0 -56 5 " + what, "setblock 1 -55 9 " + what, "fill -1 -53 11 1 -53 13 " + what, "setblock -4 -56 8 " + what, "setblock 0 -55 10 diamond_ore", "setblock 0 -56 11 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 2, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is(name + "_unhurt", hurt[0] >= 20, "lowest health " + hurt[0] + "; " + end); check.is(name + "_mined", has(net.minecraft.world.item.Items.DIAMOND) == 2 && end.contains("home again"), end); ctx.waitTicks(80); String d = dry(); check.is(name + "_shut", d.startsWith("0 "), d);
 	}
 	void lava() { fluid("lava", "lava"); }

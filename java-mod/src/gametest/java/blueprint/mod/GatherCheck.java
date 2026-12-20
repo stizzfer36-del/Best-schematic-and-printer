@@ -16,6 +16,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		cmd("give @a diamond_pickaxe");cmd("give @a diamond_axe");cmd("give @a dirt 8");
 		cmd("setblock 0 -60 2 oak_log");cmd("setblock 1 -60 2 stone");cmd("setblock 2 -60 2 stone");
 		cmd("setblock -1 -60 2 dirt");cmd("setblock -3 -60 2 chest");
+		cmd("give @a bread 4"); // ready for a trip near home: tool, food, health
 		w.getConnection().waitForChunksRender();for(int i=0;i<25;i++)ctx.waitTick();
 		ctx.runOnClient(c->{
 			var model=printer.track.model(c);
@@ -33,7 +34,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 			check.is("dispense_preview",Forecast.dispenser("water_bucket",true,false).result().equals("water")&&Forecast.dispenser("water_bucket",false,false).count()==0,"water");
 			check.is("compost_preview",Forecast.compost(0,7,1)==1&&Forecast.compost(0,6,1)==0&&Forecast.compost(6,1,.5)==.5,"7 layers");
 			check.is("bone_meal_preview",Forecast.ripe(2,7,1)==.25&&Forecast.ripe(0,7,4)==1,"wheat");
-			Gather.a=new BlockPos(-3,-60,2);Gather.b=new BlockPos(1,-60,2);Gather.auto=true;w.getServer().runCommand("give @a bread 4"); // ready for a trip near home: tool, food, health
+			Gather.a=new BlockPos(-3,-60,2);Gather.b=new BlockPos(1,-60,2);Gather.auto=true;
 			printer.errand(placement,j->{j.home=j.feet();j.shopping=false;
 				check.is("lava_and_fall",!j.gather.ground(new BlockPos(3,-60,2))&&!j.gather.ground(new BlockPos(-3,-60,0)),j.feet());
 				j.shortOf=Items.STICK;boolean made=j.gather.fetch();

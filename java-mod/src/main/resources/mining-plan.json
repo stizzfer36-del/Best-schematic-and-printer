@@ -1,0 +1,16 @@
+{
+ "version": 1,
+ "status": "first: tuning seeds only (24 seeds, 192 areas of 10x10 chunks, simulated); final check on separate seeds still to come",
+ "source": "round2/L lab, MINING-LAB.md",
+ "units": {"level": "feet Y of the tunnel", "between": "solid blocks left between neighbouring tunnels", "length": "blocks per branch", "joined": "far ends joined (snake) instead of walking back", "perHour": "ore blocks per hour of mining, simulated, iron pickaxe, no Fortune"},
+ "plans": {
+  "diamond/iron": {"level": -53, "between": 6, "length": 48, "joined": true, "height": 2, "perHour": 52.0, "perHourCi95": 2.0, "followTicks": 800, "openAround": true},
+  "diamond": {"level": -53, "between": 6, "length": 48, "joined": true, "height": 2, "perHour": 52.0, "perHourCi95": 2.0, "followTicks": 800, "openAround": true}
+ },
+ "rules": {
+  "levelWhy": "Y -55 to -50 give the same within 3 %; -59 gives 8 +-5 % less and meets lava 15 times as often (6 vs 0.4 meetings an hour)",
+  "betweenWhy": "2 is 14 % worse; 3 to 10 are the same within 4 %",
+  "followTicks": "go for a seen ore when the way there and back costs up to this many ticks (800 gave +1.9 +-0.5 % over 400)",
+  "openAround": "after taking a vein block, step into its place until all six sides were seen and break the six blocks around it (veins go on over edges): +2.7 +-0.8 %"
+ }
+}

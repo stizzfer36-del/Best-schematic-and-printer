@@ -27,7 +27,7 @@ final class Pick {
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
-	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; private long brokeAt = -99; String why = "";
+	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
 	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
@@ -43,7 +43,7 @@ final class Pick {
 	int tool(BlockState b) {
 		var l = j.bag(); int best = -1; double top = 1e9; boolean rich = Ore.of(b) != null; 
 		for (int i = 0; i < l.size(); i++) {
-			ItemStack t = l.get(i); boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
+			ItemStack t = l.get(i); boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) && !(spend && t.getMaxDamage() - t.getDamageValue() > 2) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
 			double v = ticks(t, b) - (rich ? 1000 * level(t, Enchantments.FORTUNE) : 0) + (t.isDamageableItem() ? 0 : .5) + (i == j.mc.player.getInventory().getSelectedSlot() ? -.2 : 0); if (v < top) { top = v; best = i; }
 		}
 		return best;
