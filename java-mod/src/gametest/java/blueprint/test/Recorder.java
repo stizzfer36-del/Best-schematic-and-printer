@@ -14,7 +14,7 @@ import net.minecraft.client.*;
 /** Watches from outside: what the character did each tick, how the camera moved each frame, and an uncut film. Presses nothing. */
 final class Recorder {
 	static Recorder on; private static boolean hooked;
-	private final List<String> ticks = new ArrayList<>(); private final List<float[]> frames = new ArrayList<>(); private final Avi film; private final int every; private int n;
+	private final List<String> ticks = new ArrayList<>(); private final List<float[]> frames = new ArrayList<>(); private final Avi film; private final int every; private int n, taken; /* pictures so far */
 	private final ExecutorService pen = Executors.newSingleThreadExecutor(); private final Semaphore room = new Semaphore(40); private int dropped;
 	Recorder(Path dir, int filmEvery) throws IOException {
 		every = filmEvery; film = filmEvery > 0 ? new Avi(dir.resolve("film.avi"), 20 / filmEvery) : null; this.dir = dir;
@@ -24,11 +24,11 @@ final class Recorder {
 	static void frame(Minecraft mc) { if (on != null && mc.player != null) on.frames.add(new float[]{(System.nanoTime() - on.began) / 1000000f, mc.player.getYRot(), mc.player.getXRot()}); }
 	private void tick(Minecraft mc) {
 		var p = mc.player; if (p == null) return; Options o = mc.options; StringBuilder k = new StringBuilder(); KeyMapping[] ks = {o.keyUp, o.keyDown, o.keyLeft, o.keyRight, o.keyJump, o.keyShift, o.keySprint, o.keyUse, o.keyAttack}; for (int i = 0; i < ks.length; i++) if (ks[i].isDown()) k.append("FBLRJCSUA".charAt(i));
-		ticks.add(String.format(Locale.ROOT, "%d\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%d\t%d\t%s", n, p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot(), p.onGround() ? 1 : 0, mc.gui.screen() == null ? 0 : 1, k));
-		if (film != null && n % every == 0 && room.tryAcquire()) net.minecraft.client.Screenshot.takeScreenshot(TARGET.apply(mc), img -> {
+		ticks.add(String.format(Locale.ROOT, "%d\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%d\t%d\t%s\t%d\t%d\t%d", n, p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot(), p.onGround() ? 1 : 0, mc.gui.screen() == null ? 0 : 1, k, System.currentTimeMillis(), p.getInventory().getSelectedSlot(), taken));
+		int at = n; if (film != null && n % every == 0 && room.tryAcquire()) { taken++; net.minecraft.client.Screenshot.takeScreenshot(TARGET.apply(mc), img -> {
 			if (pen.isShutdown()) { img.close(); return; } int w = img.getWidth(), h = img.getHeight(); int[] px = img.getPixels(); img.close();
-			pen.execute(() -> { try { BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB); b.setRGB(0, 0, w, h, px, 0, w); film.add(b); } catch (IOException e) { dropped++; } finally { room.release(); } });
-		}); else if (film != null && n % every == 0) dropped++;
+			pen.execute(() -> { try { BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB); b.setRGB(0, 0, w, h, px, 0, w); var g = b.createGraphics(); g.setFont(new java.awt.Font("Monospaced", java.awt.Font.BOLD, 16)); String clock = String.format(Locale.ROOT, "%02d:%05.2f  tick %d", at / 1200, at % 1200 / 20.0, at); g.setColor(java.awt.Color.BLACK); g.fillRect(0, h - 22, 240, 22); g.setColor(java.awt.Color.WHITE); g.drawString(clock, 6, h - 6); g.dispose(); film.add(b); } catch (IOException e) { dropped++; } finally { room.release(); } });
+		}); } else if (film != null && n % every == 0) dropped++;
 		n++;
 	}
 	static java.util.function.Function<Minecraft, com.mojang.blaze3d.pipeline.RenderTarget> TARGET;
