@@ -1,92 +1,215 @@
 package blueprint.mod;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import java.util.*;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.*;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.*;
-import net.minecraft.gizmos.*;
+import net.minecraft.util.Util;
+import net.minecraft.world.item.*;
 import net.minecraft.world.level.*;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.*;
+import org.joml.*;
 
-/** See-through real block models for missing blocks, coloured boxes for mistakes. Only changed 16x16x16 parts are rebuilt. */
+/**
+ * Missing blocks as see-through real models with a light outline, mistakes as coloured boxes with a pattern.
+ * The blueprint is cut into 16x16x16 parts. A part is compared with the world a little every tick; only a part that changed gets a new mesh,
+ * which a background thread makes and which then stays on the graphics card. Drawing costs one call per visible part.
+ */
 public final class Ghost {
-	static final double RANGE = 64; static final int FULL_LIGHT = 0xF000F0, MAX_BOXES = 400;
-	private record Quad(BakedQuad quad, float x, float y, float z, int color) {}
-	private static final class Part { final List<BlockPos> cells = new ArrayList<>(); int hash = 0; boolean built; List<Quad> quads = List.of(); Map<BlockPos, Placement.Diff> boxes = Map.of(); BlockPos base; }
-	private final Map<Long, Part> parts = new HashMap<>(); private Iterator<Part> scan = Collections.emptyIterator();
-	private Placement of; private int version = -1; public int rebuilds;
+	/** Colour and pattern per kind of mistake; the menu's legend uses the same. Chosen to differ in brightness too, not only in hue. */
+	public static final int MISSING = 0x8FDCFF, WRONG = 0xE03A1E, TURNED = 0xFFC91F, EXTRA = 0xB44CFF;
+	static final int FULL_LIGHT = 0xF000F0, NEAR_LINES = 56, JOBS = 3;
+	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+	private static final Placement.Diff[] DIFFS = Placement.Diff.values();
 
-	public void register() {
-		LevelRenderEvents.COLLECT_SUBMITS.register(c -> {
-			if (of == null || parts.isEmpty()) return;
-			var cam = c.levelState().cameraRenderState.pos; var seen = c.levelState().cameraRenderState.cullFrustum;
-			List<Part> near = new ArrayList<>(); for (Part p : parts.values()) if (!p.quads.isEmpty() && (seen == null || seen.isVisible(new net.minecraft.world.phys.AABB(p.base).expandTowards(15, 15, 15))) && Math.sqrt(p.base.distToCenterSqr(cam.x - 7.5, cam.y - 7.5, cam.z - 7.5)) < RANGE) near.add(p);
-			if (near.isEmpty()) return;
-			near.sort(Comparator.comparingDouble(p -> -p.base.distToCenterSqr(cam.x - 7.5, cam.y - 7.5, cam.z - 7.5)));
-			c.submitNodeCollector().submitCustomGeometry(c.poseStack(), RenderTypes.translucentMovingBlock(), (pose, out) -> {
-				QuadInstance q = new QuadInstance(); PoseStack ps = new PoseStack(); ps.last().set(pose);
-				for (Part p : near) for (Quad g : p.quads) {
-					ps.pushPose(); ps.translate(p.base.getX() - cam.x + g.x, p.base.getY() - cam.y + g.y, p.base.getZ() - cam.z + g.z);
-					q.setColor(g.color); q.setLightCoords(FULL_LIGHT); out.putBakedQuad(ps.last(), g.quad, q); ps.popPose();
-				}
-			});
-		});
+	static final class Part {
+		final BlockPos base; final BlockState[] want = new BlockState[4096]; int[] cells = new int[256]; int n; volatile byte[] diff = new byte[4096]; boolean checked, dirty, building; GhostDraw.Mesh blocks, marks, lines; final GhostDraw.Place at = new GhostDraw.Place();
+		final int[] count = new int[DIFFS.length]; final int[] missing = new int[16], wanted = new int[16]; final Map<Item, int[]> need = new HashMap<>();
+		Part(BlockPos base) { this.base = base; Arrays.fill(diff, (byte) Placement.Diff.UNVERIFIED.ordinal()); }
+		void add(BlockPos p, BlockState s) { int i = (p.getY() & 15) << 8 | (p.getZ() & 15) << 4 | p.getX() & 15; if (want[i] == null) { if (n == cells.length) cells = Arrays.copyOf(cells, n * 2); cells[n++] = i; } want[i] = s; if (!s.isAir()) wanted[i >> 8]++; }
+		void free() { for (GhostDraw.Mesh m : new GhostDraw.Mesh[]{blocks, marks, lines}) if (m != null) m.close(); blocks = marks = lines = null; }
+	}
+	private record Made(Map<Long, Part> of, Part part, ByteBufferBuilder[] memory, MeshData blocks, MeshData marks, MeshData lines) { void drop() { for (MeshData m : new MeshData[]{blocks, marks, lines}) if (m != null) m.close(); for (ByteBufferBuilder b : memory) b.close(); } }
+
+	private Map<Long, Part> parts = Map.of(); private Iterator<Part> scan = Collections.emptyIterator(); private List<Part> seen = List.of();
+	private final ConcurrentLinkedQueue<Made> made = new ConcurrentLinkedQueue<>(); private final AtomicInteger jobs = new AtomicInteger();
+	private Placement of; private int version = -1, quads; private Object models; private boolean drawn; public int rebuilds;
+	/** Goes up when a count changed; the HUD looks at this before it adds anything up. */
+	public int changes;
+	/** Height of the block that became right last. */
+	public int lastDone = Integer.MIN_VALUE;
+
+	public void register() { GhostDraw.register(this); }
+
+	void prepare(net.minecraft.client.renderer.state.level.CameraRenderState cam) {
+		drawn = false; upload(); seen = List.of(); if (of == null || parts.isEmpty()) return;
+		List<Part> l = new ArrayList<>(); Map<Part, Double> far = new IdentityHashMap<>(); int most = 0;
+		for (Part p : parts.values()) {
+			if (p.blocks == null && p.marks == null && p.lines == null || cam.cullFrustum != null && !cam.cullFrustum.isVisible(new AABB(p.base).expandTowards(15, 15, 15))) continue;
+			l.add(p); far.put(p, p.base.distToCenterSqr(cam.pos.x - 7.5, cam.pos.y - 7.5, cam.pos.z - 7.5)); for (GhostDraw.Mesh m : new GhostDraw.Mesh[]{p.blocks, p.marks}) if (m != null) most = java.lang.Math.max(most, m.indices());
+		}
+		if (l.isEmpty()) return; l.sort(Comparator.comparingDouble(far::get)); if (most > 0) GhostDraw.quads(most);
+		int lines = 0; Matrix4f view = RenderSystem.getModelViewMatrixCopy();
+		for (Part p : l) {
+			float x = (float) (p.base.getX() - cam.pos.x), y = (float) (p.base.getY() - cam.pos.y), z = (float) (p.base.getZ() - cam.pos.z);
+			p.at.set(view, x, y, z, p.marks != null || p.lines != null, p.marks != null);
+			if (p.lines != null) lines = java.lang.Math.max(lines, p.lines.indices());
+		}
+		if (lines > 0) GhostDraw.lines(lines); seen = l;
 	}
 
-	public int quads() { return parts.values().stream().mapToInt(p -> p.quads.size()).sum(); }
+	/** The parts to draw now; nothing a second time in the same picture. */
+	List<Part> take() { if (drawn || seen.isEmpty()) return List.of(); drawn = true; return seen; }
 
+	/** New meshes go to the graphics card here, a few per frame. */
+	private void upload() {
+		long end = System.nanoTime() + 2_000_000; Made m;
+		while ((m = made.poll()) != null) {
+			if (m.of == parts) { Part p = m.part; quads -= faces(p); p.free(); p.blocks = GhostDraw.put(m.blocks); p.marks = GhostDraw.put(m.marks); p.lines = GhostDraw.put(m.lines); quads += faces(p); p.building = false; rebuilds++; }
+			m.drop(); if (System.nanoTime() > end) break;
+		}
+	}
+	private static int faces(Part p) { return p.blocks == null ? 0 : p.blocks.indices() / 6; }
+
+	// ---- numbers for the HUD and the tests ----
+	public int quads() { return quads; }
+	/** Everything compared and drawn at least once, nothing waiting. */
+	public boolean complete() { if (!made.isEmpty() || jobs.get() > 0) return false; for (Part p : parts.values()) if (!p.checked || p.dirty || p.building) return false; return of != null; }
+	public int count(Placement.Diff d) { int n = 0; for (Part p : parts.values()) n += p.count[d.ordinal()]; return n; }
+	/** Missing blocks in one height, and what they are made of. */
+	public int missingAt(int y) { int n = 0; for (Part p : parts.values()) if (y >> 4 == p.base.getY() >> 4) n += p.missing[y & 15]; return n; }
+	public Map<Item, Integer> needAt(int y) { Map<Item, Integer> m = new LinkedHashMap<>(); for (Part p : parts.values()) if (y >> 4 == p.base.getY() >> 4) p.need.forEach((i, n) -> { if (n[y & 15] > 0) m.merge(i, n[y & 15], Integer::sum); }); return m; }
+
+	// ---- comparing with the world ----
 	/** Called every client tick; spends a bounded amount of work. */
 	public void tick(Minecraft mc, Placement pl) {
-		if (pl == null || mc.level == null) { of = null; parts.clear(); scan = Collections.emptyIterator(); return; }
+		if (pl == null || mc.level == null) { if (of != null) { of = null; clear(Map.of()); } return; }
 		if (pl != of || pl.version != version) {
-			of = pl; version = pl.version; parts.clear();
-			for (BlockPos p : pl.visible.keySet()) parts.computeIfAbsent(SectionPos.asLong(p), k -> { Part n = new Part(); n.base = new BlockPos(p.getX() & ~15, p.getY() & ~15, p.getZ() & ~15); return n; }).cells.add(p);
-			scan = parts.values().iterator();
+			of = pl; version = pl.version; Map<Long, Part> n = new HashMap<>(); pl.visible.forEach((p, s) -> part(n, p).add(p, s)); for (BlockPos p : pl.air) if (!pl.visible.containsKey(p)) part(n, p).add(p, AIR);
+			clear(n); lastDone = Integer.MIN_VALUE;
 		}
-		long end = System.nanoTime() + 3_000_000;
-		if (!scan.hasNext()) scan = parts.values().iterator();
-		while (scan.hasNext() && System.nanoTime() < end) check(mc, pl, scan.next());
-		int n = 0;
-		try (var ignored = mc.collectPerTickGizmos()) {
-			for (Part p : parts.values()) for (var e : p.boxes.entrySet()) {
-				if (n >= MAX_BOXES || e.getKey().distSqr(mc.player.blockPosition()) > RANGE * RANGE) continue; n++;
-				int rgb = switch (e.getValue()) { case WRONG -> 0xFF3333; case STATE -> 0xFFAA00; default -> 0x33BBFF; };
-				BlockState s = pl.visible.get(e.getKey()); var shape = s.getShape(mc.level, e.getKey());
-				if (shape.isEmpty()) Gizmos.cuboid(e.getKey(), GizmoStyle.stroke(0xFF000000 | rgb, 2f)); else Gizmos.cuboid(shape.bounds().move(e.getKey()).inflate(.003), GizmoStyle.strokeAndFill(0xFF000000 | rgb, 2f, 0x30000000 | rgb));
-			}
+		Object now = mc.getModelManager().getBlockStateModelSet(); if (now != models) { models = now; for (Part p : parts.values()) p.dirty = p.checked; } // other textures: every mesh points at the old places in the atlas
+		long end = System.nanoTime() + 1_000_000; int left = parts.size();
+		while (left-- > 0 && System.nanoTime() < end) { if (!scan.hasNext()) scan = parts.values().iterator(); check(mc.level, pl, scan.next()); }
+		if (jobs.get() < JOBS) start(mc);
+	}
+	private static Part part(Map<Long, Part> m, BlockPos p) { return m.computeIfAbsent(SectionPos.asLong(p), k -> new Part(new BlockPos(p.getX() & ~15, p.getY() & ~15, p.getZ() & ~15))); }
+	private void clear(Map<Long, Part> next) { for (Part p : parts.values()) p.free(); parts = next; quads = 0; seen = List.of(); scan = Collections.emptyIterator(); changes++; }
+
+	private void check(ClientLevel level, Placement pl, Part p) {
+		byte[] old = p.diff, now = null; boolean here = level.hasChunkAt(p.base); int y0 = level.getSectionIndex(p.base.getY()); var chunk = here ? level.getChunk(p.base.getX() >> 4, p.base.getZ() >> 4) : null; var sec = chunk == null || y0 < 0 || y0 >= chunk.getSectionsCount() ? null : chunk.getSection(y0);
+		for (int k = 0; k < p.n; k++) {
+			int i = p.cells[k]; BlockState s = sec == null ? AIR : sec.getBlockState(i & 15, i >> 8, i >> 4 & 15); byte d = (byte) (here ? compare(s, p.want[i]) : Placement.Diff.UNVERIFIED).ordinal();
+			if (d == old[i]) continue; if (now == null) now = old.clone(); now[i] = d;
+			if (d == Placement.Diff.CORRECT.ordinal() && old[i] == Placement.Diff.MISSING.ordinal()) lastDone = p.base.getY() + (i >> 8);
+			if (hides(d) != hides(old[i])) touch(p, i);
+		}
+		if (now != null) p.diff = now; if (now == null && p.checked) return;
+		p.checked = true; p.dirty = true; changes++; Arrays.fill(p.count, 0); Arrays.fill(p.missing, 0); p.need.clear(); byte[] a = p.diff;
+		for (int k = 0; k < p.n; k++) {
+			int i = p.cells[k], y = i >> 8; BlockState w = p.want[i]; Placement.Diff d = DIFFS[a[i]]; if (w.isAir() && d == Placement.Diff.CORRECT) continue; p.count[d.ordinal()]++; if (w.isAir()) continue;
+			if (d == Placement.Diff.MISSING || d == Placement.Diff.WRONG) { p.missing[y]++; Item it = w.getBlock().asItem(); if (it != Items.AIR && !Placement.secondHalf(w)) p.need.computeIfAbsent(it, q -> new int[16])[y] += Placement.count(w); }
+			if (Steps.wet(w) && d != Placement.Diff.CORRECT && d != Placement.Diff.UNVERIFIED && !(sec != null && Steps.wet(sec.getBlockState(i & 15, y, i >> 4 & 15)))) p.need.computeIfAbsent(Items.WATER_BUCKET, q -> new int[16])[y]++;
+		}
+	}
+	private static Placement.Diff compare(BlockState s, BlockState want) { return s == want ? Placement.Diff.CORRECT : want.isAir() ? s.isAir() ? Placement.Diff.CORRECT : Placement.Diff.EXTRA : Placement.diff(s, want); }
+	/** Right or still missing: either way the finished block is what a neighbour borders on. */
+	private static boolean hides(int d) { return d != Placement.Diff.WRONG.ordinal() && d != Placement.Diff.STATE.ordinal() && d != Placement.Diff.EXTRA.ordinal(); }
+	private void touch(Part p, int i) { int x = i & 15, z = i >> 4 & 15, y = i >> 8; for (Direction d : Direction.values()) { int a = x + d.getStepX(), b = y + d.getStepY(), c = z + d.getStepZ(); if ((a | b | c) >= 0 && a < 16 && b < 16 && c < 16) continue; Part q = parts.get(SectionPos.asLong(p.base.offset(a, b, c))); if (q != null && q.checked) q.dirty = true; } }
+
+	// ---- making meshes, away from the game thread ----
+	private void start(Minecraft mc) {
+		if (mc.player == null) return; List<Part> l = new ArrayList<>(); for (Part p : parts.values()) if (p.dirty && !p.building) l.add(p); if (l.isEmpty()) return;
+		Vec3 eye = mc.player.getEyePosition(); l.sort(Comparator.comparingDouble(p -> p.base.distToCenterSqr(eye.x - 7.5, eye.y - 7.5, eye.z - 7.5))); Map<Long, Part> all = parts; ClientLevel level = mc.level;
+		Iterator<Part> it = l.iterator(); int room = JOBS - jobs.get(); Set<BlockPos> ours = Set.copyOf(BlueprintMod.printer.temporary);
+		for (int j = 0; j < room && it.hasNext(); j++) {
+			List<Part> bunch = new ArrayList<>(); int size = 0; while (it.hasNext() && bunch.size() < 8 && size < 6000) { Part p = it.next(); p.dirty = false; p.building = true; bunch.add(p); size += p.n; }
+			jobs.incrementAndGet(); Util.backgroundExecutor().execute(() -> { try { for (Part p : bunch) if (all == parts) made.add(build(mc, level, all, p, ours)); } catch (Throwable e) { BlueprintMod.LOG.error("ghost mesh", e); } finally { jobs.decrementAndGet(); } });
 		}
 	}
 
-	private void check(Minecraft mc, Placement pl, Part part) {
-		int h = 1; Map<BlockPos, Placement.Diff> d = new HashMap<>();
-		for (BlockPos p : part.cells) { var x = Placement.diff(mc.level, p, pl.visible.get(p)); h = h * 31 + x.ordinal(); if (x != Placement.Diff.CORRECT && x != Placement.Diff.UNVERIFIED) d.put(p, x); }
-		if (part.built && h == part.hash) return;
-		part.hash = h; part.built = true; rebuilds++;
-		Map<BlockPos, Placement.Diff> boxes = new HashMap<>(); List<Quad> quads = new ArrayList<>();
-		ModelBlockRenderer r = new ModelBlockRenderer(false, true, mc.getBlockColors()); var models = mc.getModelManager().getBlockStateModelSet(); View view = new View(mc.level, pl);
-		d.forEach((p, x) -> {
-			if (x != Placement.Diff.MISSING) { boxes.put(p, x); return; }
-			BlockState s = pl.visible.get(p); int before = quads.size(); float ox = p.getX() - part.base.getX(), oy = p.getY() - part.base.getY(), oz = p.getZ() - part.base.getZ();
-			r.tesselateBlock((qx, qy, qz, q, i) -> quads.add(new Quad(q, ox + qx, oy + qy, oz + qz, 0xA0000000 | tint(Mc.color(i)))), 0, 0, 0, view, p, s, models.get(s), s.getSeed(p));
-			// chests, beds, signs and fluids have no plain model; hidden inner blocks legitimately have no faces
-			if (quads.size() == before && (s.hasBlockEntity() || !s.getFluidState().isEmpty())) boxes.put(p, x);
-		});
-		part.quads = quads; part.boxes = boxes;
+	private static Made build(Minecraft mc, ClientLevel level, Map<Long, Part> all, Part part, Set<BlockPos> ours) {
+		ByteBufferBuilder[] mem = {new ByteBufferBuilder(1 << 16), new ByteBufferBuilder(1 << 12), new ByteBufferBuilder(1 << 12)}; BufferBuilder out = GhostDraw.blocks(mem[0]), marks = GhostDraw.marks(mem[1]), lines = GhostDraw.edges(mem[2]);
+		View view = new View(level, all, part); var set = mc.getModelManager().getBlockStateModelSet(); ModelBlockRenderer r = new ModelBlockRenderer(false, true, mc.getBlockColors()); FluidRenderer wet = new FluidRenderer(mc.getModelManager().getFluidStateModelSet()); byte[] diff = part.diff; BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(), q = new BlockPos.MutableBlockPos(); int[] made = {0};
+		for (int k = 0; k < part.n; k++) {
+			int i = part.cells[k], x = i & 15, y = i >> 8, z = i >> 4 & 15; Placement.Diff d = DIFFS[diff[i]]; BlockState s = part.want[i]; p.set(part.base.getX() + x, part.base.getY() + y, part.base.getZ() + z);
+			if (d == Placement.Diff.CORRECT || d == Placement.Diff.UNVERIFIED) continue;
+			if (d != Placement.Diff.MISSING) { if (ours.contains(p)) continue; var shape = level.getBlockState(p).getShape(level, p); mark(marks, lines, shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds(), x, y, z, d); continue; }
+			made[0] = 0; r.tesselateBlock((qx, qy, qz, f, c) -> { made[0]++; face(out, f, x + qx, y + qy, z + qz, 0xB0000000 | tint(Mc.color(c), shade(f.direction()))); }, 0, 0, 0, view, p.immutable(), s, set.get(s), s.getSeed(p));
+			if (s.getBlock() instanceof LiquidBlock) Mc.fluid(wet, view, p.immutable(), out, s);
+			// chests, beds and signs have no plain model: their outline shape, with the block's own texture
+			else if (made[0] == 0 && s.hasBlockEntity()) { TextureAtlasSprite t = set.getParticleMaterial(s).sprite(); for (AABB b : s.getShape(EmptyBlockGetter.INSTANCE, p).toAabbs()) box(out, t, b, x, y, z); }
+			if (s.isSolidRender()) outline(lines, view, p, q, x, y, z); else if (s.hasBlockEntity()) edges(lines, s.getShape(EmptyBlockGetter.INSTANCE, p).bounds(), x, y, z, MISSING, 1.5f);
+		}
+		return new Made(all, part, mem, out.build(), marks.build(), lines.build());
 	}
+	static float shade(Direction d) { return switch (d) { case UP -> 1; case NORTH, SOUTH -> .9f; case EAST, WEST -> .8f; case DOWN -> .68f; }; }
 	/** A little blue, so a ghost never looks like a real block. */
-	private static int tint(int c) { return ((c >> 16 & 255) * 3 / 4) << 16 | ((c >> 8 & 255) * 9 / 10) << 8 | c & 255; }
+	static int tint(int c, float l) { return (int) ((c >> 16 & 255) * .72f * l) << 16 | (int) ((c >> 8 & 255) * .9f * l) << 8 | (int) ((c & 255) * l); }
+	static void face(BufferBuilder b, BakedQuad f, float x, float y, float z, int color) { for (int i = 0; i < 4; i++) { Vector3fc v = f.position(i); long uv = f.packedUV(i); b.addVertex(x + v.x(), y + v.y(), z + v.z()).setColor(color).setUv(UVPair.unpackU(uv), UVPair.unpackV(uv)).setLight(FULL_LIGHT); } }
 
-	/** The world as it will look: lets the game hide faces between neighbouring ghosts. */
-	private record View(net.minecraft.client.multiplayer.ClientLevel level, Placement pl) implements BlockAndTintGetter {
-		public BlockState getBlockState(BlockPos p) { BlockState s = pl.visible.get(p); return s == null || Placement.diff(level, p, s) != Placement.Diff.MISSING ? Blocks.AIR.defaultBlockState() : s; }
+	/** The four corners of one side of a box, seen from outside, first corner low. */
+	private static float[][] side(AABB b, Direction d) {
+		float x = (float) b.minX, y = (float) b.minY, z = (float) b.minZ, X = (float) b.maxX, Y = (float) b.maxY, Z = (float) b.maxZ;
+		return switch (d) { case DOWN -> new float[][]{{x, y, z}, {X, y, z}, {X, y, Z}, {x, y, Z}}; case UP -> new float[][]{{x, Y, Z}, {X, Y, Z}, {X, Y, z}, {x, Y, z}}; case NORTH -> new float[][]{{X, y, z}, {x, y, z}, {x, Y, z}, {X, Y, z}}; case SOUTH -> new float[][]{{x, y, Z}, {X, y, Z}, {X, Y, Z}, {x, Y, Z}}; case WEST -> new float[][]{{x, y, z}, {x, y, Z}, {x, Y, Z}, {x, Y, z}}; case EAST -> new float[][]{{X, y, Z}, {X, y, z}, {X, Y, z}, {X, Y, Z}}; };
+	}
+	private static void box(BufferBuilder b, TextureAtlasSprite t, AABB a, float x, float y, float z) {
+		for (Direction d : Direction.values()) { float[][] c = side(a, d); int color = 0xB0000000 | tint(0xFFFFFF, shade(d)); for (float[] v : c) { float u = d.getAxis() == Direction.Axis.X ? v[2] : v[0], w = d.getAxis() == Direction.Axis.Y ? v[2] : 1 - v[1]; b.addVertex(x + v[0], y + v[1], z + v[2]).setColor(color).setUv(t.getU(u), t.getV(w)).setLight(FULL_LIGHT); } }
+	}
+	/** The pattern of one kind of mistake on a side that is 1 by 1: strips given by their corners. The menu's legend draws the same strips. */
+	static final float[][] CROSS = {{0, .13f, .13f, 0, 1, .87f, .87f, 1}, {.87f, 0, 1, .13f, .13f, 1, 0, .87f}}, STRIPES = {{.72f, 1, .48f, 1, 0, .52f, 0, .28f}, {.28f, 0, .52f, 0, 1, .48f, 1, .72f}}, BAR = {{.18f, .38f, .82f, .38f, .82f, .62f, .18f, .62f}};
+	static float[][] pattern(Placement.Diff d) { return d == Placement.Diff.WRONG ? CROSS : d == Placement.Diff.STATE ? STRIPES : BAR; }
+	static int color(Placement.Diff d) { return d == Placement.Diff.WRONG ? WRONG : d == Placement.Diff.STATE ? TURNED : EXTRA; }
+	private static void mark(BufferBuilder b, BufferBuilder lines, AABB a, float x, float y, float z, Placement.Diff d) {
+		AABB i = a.inflate(.006), o = a.inflate(.012); int rgb = color(d);
+		for (Direction s : Direction.values()) {
+			for (float[] v : side(i, s)) b.addVertex(x + v[0], y + v[1], z + v[2]).setColor(0x48000000 | rgb);
+			float[][] c = side(o, s); for (float[] t : pattern(d)) for (int k = 0; k < 8; k += 2) { float u = t[k], w = t[k + 1]; b.addVertex(x + at(c, 0, u, w), y + at(c, 1, u, w), z + at(c, 2, u, w)).setColor(0xD0000000 | rgb); }
+		}
+		edges(lines, o, x, y, z, rgb, 2.5f);
+	}
+	private static float at(float[][] c, int k, float u, float w) { return c[0][k] + (c[1][k] - c[0][k]) * u + (c[3][k] - c[0][k]) * w; }
+	private static void edges(BufferBuilder l, AABB a, float x, float y, float z, int rgb, float width) {
+		for (int k = 0; k < 4; k++) { boolean u = (k & 1) > 0, v = (k & 2) > 0; float X = x + (float) (u ? a.maxX : a.minX), Y = y + (float) (u ? a.maxY : a.minY), Y2 = y + (float) (v ? a.maxY : a.minY), Z = z + (float) (v ? a.maxZ : a.minZ);
+			line(l, x + (float) a.minX, Y, Z, x + (float) a.maxX, Y, Z, rgb, width); line(l, X, y + (float) a.minY, Z, X, y + (float) a.maxY, Z, rgb, width); line(l, X, Y2, z + (float) a.minZ, X, Y2, z + (float) a.maxZ, rgb, width); }
+	}
+	/** Dark under light, so it shows in front of the sky as well as stone. */
+	private static void line(BufferBuilder b, float x, float y, float z, float X, float Y, float Z, int rgb, float width) {
+		float nx = java.lang.Math.signum(X - x), ny = java.lang.Math.signum(Y - y), nz = java.lang.Math.signum(Z - z);
+		for (int k = 0; k < 2; k++) { int c = k == 0 ? 0x90000000 | 0x101820 : 0xFF000000 | rgb; float w = k == 0 ? width + 2 : width; b.addVertex(x, y, z).setColor(c).setNormal(nx, ny, nz).setLineWidth(w); b.addVertex(X, Y, Z).setColor(c).setNormal(nx, ny, nz).setLineWidth(w); }
+	}
+	/** Only the outer edges of a group of full blocks. */
+	private static void outline(BufferBuilder l, View view, BlockPos p, BlockPos.MutableBlockPos q, float x, float y, float z) {
+		int open = 0; for (Direction d : Direction.values()) if (!view.full(q.setWithOffset(p, d))) open |= 1 << d.ordinal(); if (open == 0) return;
+		for (Direction.Axis a : Direction.Axis.values()) for (int k = 0; k < 4; k++) {
+			boolean u = (k & 1) > 0, v = (k & 2) > 0; Direction d = Direction.fromAxisAndDirection(a == Direction.Axis.X ? Direction.Axis.Y : Direction.Axis.X, u ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE), e = Direction.fromAxisAndDirection(a == Direction.Axis.Z ? Direction.Axis.Y : Direction.Axis.Z, v ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE);
+			if ((open >> d.ordinal() & open >> e.ordinal() & 1) == 0) continue; float m = u ? 1 : 0, n = v ? 1 : 0;
+			switch (a) { case X -> line(l, x, y + m, z + n, x + 1, y + m, z + n, MISSING, 1.5f); case Y -> line(l, x + m, y, z + n, x + m, y + 1, z + n, MISSING, 1.5f); case Z -> line(l, x + m, y + n, z, x + m, y + n, z + 1, MISSING, 1.5f); }
+		}
+	}
+
+	/** The world as it will look: lets the game hide faces between neighbouring blocks of the blueprint, whether already built or not. */
+	private static final class View implements BlockAndTintGetter {
+		private final ClientLevel level; private final Map<Long, Part> all; private final Part own; private Part last;
+		View(ClientLevel level, Map<Long, Part> all, Part own) { this.level = level; this.all = all; this.own = own; }
+		private Part part(BlockPos p) { if (in(own, p)) return own; if (last != null && in(last, p)) return last; Part q = all.get(SectionPos.asLong(p)); if (q != null) last = q; return q; }
+		private static boolean in(Part q, BlockPos p) { return p.getX() >> 4 == q.base.getX() >> 4 && p.getY() >> 4 == q.base.getY() >> 4 && p.getZ() >> 4 == q.base.getZ() >> 4; }
+		public BlockState getBlockState(BlockPos p) { Part q = part(p); if (q == null) return AIR; int i = (p.getY() & 15) << 8 | (p.getZ() & 15) << 4 | p.getX() & 15; BlockState s = q.want[i]; return s == null || !hides(q.diff[i]) ? AIR : s; }
+		/** A full block of the ghost itself. */
+		boolean full(BlockPos p) { Part q = part(p); if (q == null) return false; int i = (p.getY() & 15) << 8 | (p.getZ() & 15) << 4 | p.getX() & 15; BlockState s = q.want[i]; return s != null && q.diff[i] == Placement.Diff.MISSING.ordinal() && s.isSolidRender(); }
 		public FluidState getFluidState(BlockPos p) { return getBlockState(p).getFluidState(); }
 		public BlockEntity getBlockEntity(BlockPos p) { return null; }
 		public int getHeight() { return level.getHeight(); }

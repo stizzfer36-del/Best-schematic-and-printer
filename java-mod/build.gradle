@@ -1,10 +1,10 @@
 plugins { id 'net.fabricmc.fabric-loom' version "${loom_version}" }
-// One source for all game versions. versions/<mc>.properties names the Fabric API and the folder with what differs (src/mc-*: Mc and McScreen; src/gametest-*: tests only).
+// One source for all game versions. versions/<mc>.properties names the Fabric API and the folder with what differs (src/mc-*: the Mc classes and GhostDraw; src/gametest-*: tests only).
 def mcFile = file("versions/${mc}.properties")
 if (!mcFile.exists()) throw new GradleException("no versions/${mc}.properties: known are " + file('versions').list().collect { it - '.properties' }.sort())
 def known = new Properties(); mcFile.withInputStream { known.load(it) }
 version = "${mod_version}+${mc}"
-sourceSets.main.java.srcDir "src/${known.source}/java"
+known.source.split(" ").each { sourceSets.main.java.srcDir "src/$it/java"; sourceSets.main.resources.srcDir "src/$it/resources" }
 dependencies {
 	minecraft "com.mojang:minecraft:${mc}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -15,7 +15,7 @@ fabricApi { configureTests { createSourceSet = true; modId = 'blueprintmod-test'
 sourceSets.gametest.java.srcDir "src/${known.test_source}/java" // how the test game keeps its window hidden
 tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
 // Each jar accepts exactly the game version it was built for.
-def about = [version: "${mod_version}".toString(), minecraft: "${mc}".toString()]
+def about = [version: "${mod_version}".toString(), minecraft: "${mc}".toString(), mixins: known.mixins ?: ""]
 tasks.named('processResources') { inputs.properties(about); filesMatching('fabric.mod.json') { expand(about) } }
 base { archivesName = 'blueprint-mod' }
 // Writes down how to start the test client, so that Gradle (0.9 GB) need not stay open beside it. The runner starts the game from this.

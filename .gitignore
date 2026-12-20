@@ -5,3 +5,4 @@ runs/
 logs/last-*
 snap-*/
 logs/compile.txt
+build-side.log
