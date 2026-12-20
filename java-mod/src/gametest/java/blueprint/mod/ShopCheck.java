@@ -14,7 +14,10 @@ import net.minecraft.client.gui.screens.inventory.*;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** The shop in the real client, on a real (own, local) server: the practice shops behind real menus, signs, anvils, dialogs, chat links and a villager. A referee on the server's side knows what every click did. */
 public final class ShopCheck {
@@ -57,6 +60,25 @@ public final class ShopCheck {
 		String said = ""; boolean listed = false; for (int round = 0; round < 3; round++) { ctx.runOnClient(c -> shop.find()); run(12000); ctx.waitTicks(3); menuBack(); listed |= answer().stream().anyMatch(x -> x.contains("in advance")); said += answer() + " "; if (ctx.computeOnClient(c -> shop.ready() && shop.buy())) { run(24000); ctx.waitTicks(3); menuBack(); said += answer() + " "; } ctx.waitTicks(260); }
 		Map<String, Integer> lack = new TreeMap<>(); p.want().forEach((i, n) -> { int g = p.got.getOrDefault(i, 0); if (g < n) lack.put(i, n - g); }); double counted = ctx.computeOnClient(c -> shop.spent());
 		check.that(p.name(), before == 0 && asked && knows && listed && lack.isEmpty() && p.harm.isEmpty() && Math.abs(counted - (p.spent - shown)) < 1.01, String.format(Locale.ROOT, "asked to be shown: %s, learned: %s, in the list first: %s, spent %.2f (shown %.2f), counted %.2f, missing %s, harm %s | %s", asked, knows, listed, p.spent, shown, counted, lack, p.harm, said)); ctx.runOnClient(c -> shop.orders(false)); shut();
+	}
+	/** A hut of logs and glass: 37 logs, 34 glass. */
+	private void hut(String base) throws Exception {
+		SortedMap<BlockPos, BlockState> m = new TreeMap<>(); BlockState log = Blocks.OAK_LOG.defaultBlockState(), glass = Blocks.GLASS.defaultBlockState();
+		for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) { boolean ex = x == 0 || x == 4, ez = z == 0 || z == 4; for (int y = 0; y < 3; y++) if (ex && ez) m.put(new BlockPos(x, y, z), log); else if ((ex || ez) && !(z == 0 && x == 2 && y < 2)) m.put(new BlockPos(x, y, z), glass); m.put(new BlockPos(x, 3, z), log); }
+		Path f = Formats.write(BlueprintMod.dir, base, ".nbt", m, new BlockPos(5, 4, 5)); ctx.runOnClient(c -> { try { BlueprintMod.load(f); } catch (Exception e) { throw new IllegalStateException(e); } });
+	}
+	private String wrongBlocks() { Map<BlockPos, BlockState> want = ctx.computeOnClient(c -> Map.copyOf(BlueprintMod.placement.visible)); return w.getServer().computeOnServer(x -> { var l = x.getPlayerList().getPlayers().get(0).level(); int ok = 0; List<String> bad = new ArrayList<>(); for (var e : want.entrySet()) if (l.getBlockState(e.getKey()).equals(e.getValue())) ok++; else bad.add(e.getKey().toShortString() + " " + l.getBlockState(e.getKey())); return bad.isEmpty() ? "" : ok + "/" + want.size() + " " + bad.stream().limit(6).toList(); }); }
+	/** The whole way with the real menu: a small build bought completely, then built. After it a second one where the glass runs out and is bought in between. */
+	private void build() throws Exception {
+		Practice p = open(Bench.all(false).get(0), false); ctx.runOnClient(c -> { shop.pretend = null; shop.on(true); shop.forget(); shop.restock(false); }); hut("shophut"); ctx.runOnClient(c -> { shop.again(); shop.limit(p.limit()); }); Map<String, Integer> first = bag();
+		me.menu(); me.press("Look for prices"); run(12000); ctx.waitTicks(5); boolean a = screen() instanceof MenuScreen; List<String> list = answer(); me.press("Buy for at most"); run(24000); ctx.waitTicks(5); boolean b = screen() instanceof MenuScreen; List<String> got = answer(); menuBack(); double paid = p.spent, counted = ctx.computeOnClient(c -> shop.spent()); Map<String, Integer> lack = new TreeMap<>(), have = bag(); Map.of("minecraft:oak_log", 37, "minecraft:glass", 34).forEach((i, n) -> { if (have.getOrDefault(i, 0) < n) lack.put(i, n - have.getOrDefault(i, 0)); });
+		check.that("bought_with_the_menu", a && b && lack.isEmpty() && paid > 0 && counted >= paid && p.harm.isEmpty(), "spent " + paid + ", counted " + counted + ", missing " + lack + ", had " + first + " " + list + got);
+		me.menu(); me.press("Start Printer"); int t = run(20 * 600); ctx.waitTicks(5); menuBack(); String wrong = wrongBlocks(); check.that("built_from_what_it_bought", wrong.isEmpty() && pr.status.equals("complete") && p.spent == paid, pr.status + " after " + t / 20 + " s, placed " + pr.placed + " " + wrong + pr.problems.stream().limit(5).toList()); shut();
+		// the glass runs out half way
+		w.getServer().runCommand("tp @a 60 ~ 0 0 10"); ctx.waitTicks(40); Practice q = open(Bench.all(false).get(0), false); w.getServer().runCommand("give @a minecraft:oak_log 37"); w.getServer().runCommand("give @a minecraft:glass 10"); ctx.waitTicks(5); hut("shophut"); ctx.runOnClient(c -> { shop.again(); shop.limit(300); shop.restock(true); });
+		me.menu(); me.press("Start Printer"); t = run(20 * 600); ctx.waitTicks(5); menuBack(); wrong = wrongBlocks(); double spent = ctx.computeOnClient(c -> shop.spent()); check.that("bought_half_way_and_went_on", wrong.isEmpty() && pr.status.equals("complete") && q.spent > 0 && spent >= q.spent && q.spent <= 300 && q.harm.isEmpty() && q.got.keySet().equals(Set.of("minecraft:glass")), pr.status + " after " + t / 20 + " s, spent " + q.spent + ", counted " + spent + ", got " + q.got + " " + wrong + pr.problems.stream().limit(8).toList()); shut();
+		// and without the switch it stops and spends nothing
+		w.getServer().runCommand("tp @a 120 ~ 0 0 10"); ctx.waitTicks(40); Practice n = open(Bench.all(false).get(0), false); w.getServer().runCommand("give @a minecraft:oak_log 37"); ctx.waitTicks(5); hut("shophut"); ctx.runOnClient(c -> { shop.limit(300); shop.restock(false); }); me.menu(); me.press("Start Printer"); run(20 * 600); ctx.waitTicks(5); menuBack(); check.that("without_the_switch_it_only_says_so", n.spent == 0 && n.commands == 0 && pr.status.contains("needs more"), pr.status); shut();
 	}
 	/** The test plays the player: real commands, real clicks with the mouse, while it watches. */
 	private void teach(Practice p, List<String> lesson) {
@@ -108,7 +130,7 @@ public final class ShopCheck {
 	/** list: numbers of shops, "gates", "slow", "away". */
 	public void run(String list) throws Exception {
 		for (String x : list.split("[ ,]+")) {
-			if (x.equals("gates")) gates(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) one(m, "put away ", false);
+			if (x.equals("gates")) gates(); else if (x.equals("build")) build(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) one(m, "put away ", false);
 			else if (x.equals("slow")) { lag(8); for (int i : new int[]{1, 7, 11}) one(Bench.all(false).get(i - 1), "slow ", false); lag(0); }
 			else { int i = Integer.parseInt(x); one(Bench.all(false).get(i - 1), "", i == 10); }
 		}
