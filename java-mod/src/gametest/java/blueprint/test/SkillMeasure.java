@@ -29,6 +29,7 @@ final class SkillMeasure {
 	/** The measured value in words; starts with "NO " when it is not what it should be. */
 	String test(JsonObject q) {
 		if (q.has("pull")) return pull(q.get("pull"));
+		if (q.has("any")) { String r = "NO "; for (JsonElement e : q.getAsJsonArray("any")) { String one = test(e.getAsJsonObject()); if (!one.startsWith("NO ")) return one; r += "[" + one + "] "; } return r; } // which of them comes first is chance
 		String what; int v; int min = q.has("min") ? q.get("min").getAsInt() : 1, max = q.has("max") ? q.get("max").getAsInt() : Integer.MAX_VALUE;
 		if (q.has("watch")) { int[] c = seen.getOrDefault(q.get("watch").getAsString(), new int[]{0, -1}); v = c[0]; what = q.get("watch").getAsString() + " " + v + " times, first at tick " + c[1]; if (q.has("after") && c[1] < q.get("after").getAsInt()) return "NO " + what; }
 		else if (q.has("entity")) { v = entities(q); what = v + " x " + (q.has("item") ? q.get("item") : q.get("entity")).getAsString() + " in the box"; }

@@ -534,7 +534,7 @@ public final class Printer {
 		String build() {
 			want.forEach((p, s) -> { if (Steps.unsupported(s) && !(s.getBlock() instanceof LiquidBlock) && !s.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			while (true) {
-				eat(); BlockPos t = finish(() -> pick(false, false, false), () -> pick(true, false, false)); boolean helped = t != null && byHelp;
+				eat(); BlockPos t = early(); if (t == null) t = finish(() -> pick(false, false, false), () -> pick(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; t = pick(helped, round % 4 > 1, round > 3); } // doors only when nothing else can be done: they shut the way in
 				if (t == null) break;
 				if (Steps.source(want.get(t)) ? pour(t) : attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause()); }
@@ -781,7 +781,7 @@ public final class Printer {
 		static boolean upward(BlockState w) { return w.getBlock() instanceof ObserverBlock && w.getValue(ObserverBlock.FACING) == net.minecraft.core.Direction.UP; }
 		static boolean plant(BlockState w) { return w.getBlock() instanceof SugarCaneBlock || w.getBlock() instanceof VegetationBlock; }
 		/** Blocks that care where the character looks from first, while there is room around them; plants last. */
-		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock ? 1 : 3; }
+		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock || w.getBlock() instanceof FenceGateBlock ? 1 : 3; } // a gate that is the last gap could only be set from inside
 		/** A plant whose foot is above the eyes: planted from a step, while the inside is still open. */
 		boolean tall(BlockPos p, BlockState w) { return inside != null && plant(w) && p.getY() >= inside.getY() + 2; }
 		/** Measured: a jump from rest keeps the eyes more than half a block higher for nine ticks. */
@@ -847,7 +847,7 @@ public final class Printer {
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
 			while (shortOf == null) {
-				confirm(); eat(); say("choose", "the next block"); BlockPos t = finish(() -> next(false, false, false), () -> next(true, false, false)); boolean helped = t != null && byHelp;
+				confirm(); eat(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (t != null && t.getY() != floor) layOut(); if (t != null) floor = t.getY();
@@ -1020,6 +1020,13 @@ public final class Printer {
 			BlockPos leak = Steps.run(level, p, want.get(p), want).leak(); if (leak != null) { why.put(p, name(want.get(p)) + " put here would run out at " + leak.toShortString()); return false; } return true;
 		}
 		private List<BlockPos> pools;
+		/** Water that does not wait for the end, as soon as its rim is closed: what grows needs it now (dry farmland turns back, cane does not hold), and a hole of one block is in nobody's way but soon walled in. */
+		BlockPos early() {
+			if (pools == null) { pools = new ArrayList<>(); want.forEach((p, w) -> { if (Steps.source(w)) pools.add(p); }); }
+			if (pools.isEmpty() || count(Items.WATER_BUCKET) == 0) return null;
+			for (BlockPos p : pools) { if (!want.get(p).is(Blocks.WATER) || Steps.source(level.getBlockState(p)) || tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), false)) continue; boolean grows = false; for (BlockPos q : BlockPos.betweenClosed(p.offset(-1, 0, -1), p.offset(1, 0, 1))) grows |= want.get(q) instanceof BlockState v && v.is(Blocks.FARMLAND) || want.get(q.above()) instanceof BlockState c && c.getBlock() instanceof SugarCaneBlock; Steps.Run r = Steps.run(level, p, want.get(p), want); if (r.leak() == null && (grows || r.cells().size() == 1) && pourable(p, false)) return p; }
+			return null;
+		}
 		/** Everything else that can be done is done. Water before lava, low before high, next to what is there, far from the way out first. */
 		BlockPos nextPour(boolean wide) {
 			if (pools == null) { pools = new ArrayList<>(); want.forEach((p, w) -> { if (Steps.source(w)) pools.add(p); }); }
