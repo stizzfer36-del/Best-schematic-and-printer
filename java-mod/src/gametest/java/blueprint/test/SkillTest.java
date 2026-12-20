@@ -51,6 +51,7 @@ final class SkillTest {
 		}
 		if (!right) { row.addProperty("ran", "not run: the build is not right"); row.addProperty("result", "fail"); return; }
 		List<String> got = new ArrayList<>(); boolean ok = primed == 0; clock = 0; JsonArray watch = s.has("watch") ? s.getAsJsonArray("watch") : new JsonArray(); if (primed > 0) got.add("TNT was lit while building");
+		t.tp(w, home.offset(-14, 0, 0)); // out of the way of what is started now
 		for (JsonElement e : s.getAsJsonArray("feed")) {
 			if (e.isJsonObject()) { String r = test(e.getAsJsonObject()); ok &= !r.startsWith("NO "); got.add(r); }
 			else if (e.getAsJsonPrimitive().isNumber()) for (int i = 0; i < e.getAsInt(); i++) { t.ctx.waitTick(); clock++; sample(watch); }

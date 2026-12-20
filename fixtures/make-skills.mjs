@@ -12,7 +12,7 @@ function skill(name, cells, feed, more = {}) { all.push({ name, feed, ...more })
 
 const near = [0, 0, 0, 6, 4, 4];
 skill('tnt', [[0, 0, 1, lever()], [1, 0, 1, wire(EW)], [2, 0, 1, rep('west', 4)], [3, 0, 1, 'tnt[unstable=false]'], [4, 0, 1, 'oak_planks'], [3, 0, 0, 'oak_planks']],
-  [20, { entity: 'tnt', box: near, min: 0, max: 0 }, on([0, 0, 1]), 30, { watch: 'lit', min: 1, max: 1, after: 7 }, 90, { entity: 'tnt', box: near, min: 0, max: 0 }, is([3, 0, 1], 'air'), is([4, 0, 1], 'air'), is([3, 0, 0], 'air')], { watch: [{ id: 'lit', entity: 'tnt', box: near }] });
+  [20, { entity: 'tnt', box: near, min: 0, max: 0 }, on([0, 0, 1]), 30, { watch: 'lit', min: 1, max: 1, after: 27 }, 90, { entity: 'tnt', box: near, min: 0, max: 0 }, is([3, 0, 1], 'air'), is([4, 0, 1], 'air'), is([3, 0, 0], 'air')], { watch: [{ id: 'lit', entity: 'tnt', box: near }] });
 skill('tnt-order', [[0, 0, 0, 'redstone_torch[lit=true]'], [0, 1, 0, Q], [1, 1, 0, 'redstone_wall_torch[facing=east,lit=false]'], [2, 0, 0, 'oak_planks'], [2, 1, 0, 'tnt[unstable=false]']],
   [60, is([2, 1, 0], 'tnt'), put([0, 0, 0], 'air'), 20, { watch: 'lit', min: 1, max: 1 }, 90, is([2, 0, 0], 'air')], { watch: [{ id: 'lit', entity: 'tnt', box: near }] });
 // Duper, from the owner's own file: x 28-31, y 36-38, z 28-31 of basalt.litematic, state for state.
