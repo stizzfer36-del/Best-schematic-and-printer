@@ -103,7 +103,7 @@ final class Gather {
 			int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
 			var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
 			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
-			if(k==null)return false;
+			if(k==null){j.say("cannot reach",p.toShortString()+" "+j.level.getBlockState(p).getBlock()+", "+f.prev.size()+" cells to stand");return false;}
 			if(!walk(k.stance(),f)){
 				var options=new ArrayList<BlockPos>();
 				for(var q:f.prev.keySet())if(q.distSqr(p)<20&&ground(q))options.add(q);
@@ -231,7 +231,7 @@ final class Gather {
 	boolean lookAround(){
 		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
 		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
-		for(int i=1;i<=4;i++){j.turn(yaw+90*i,15,60,2);j.ticks(3);}
+		for(int pitch:new int[]{35,-30})for(int i=1;i<=4;i++){j.turn(yaw+90*i,pitch,60,2);j.ticks(3);} // the ground first, then what is above eye level
 		return true;
 	}
 	String clear(){

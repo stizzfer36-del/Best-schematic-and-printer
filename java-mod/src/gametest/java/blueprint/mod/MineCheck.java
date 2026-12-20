@@ -11,9 +11,9 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	/** A block of stone with the character in it, night and day without meaning, everything else gone. */
 	void stone() {
 		ctx.runOnClient(c -> { if (printer.on()) printer.stop("next scene"); Gather.reset(); });
-		cmd("gamerule spawn_mobs false", "kill @e[type=!player]", "clear @a", "effect clear @a", "tp @a 0.5 -20 0.5 0 0", "fill -16 -60 -16 16 -45 16 stone", "fill -16 -60 17 16 -45 40 stone", "fill -16 -44 -16 16 -30 40 air", "effect give @a instant_health 1 5", "effect give @a saturation 1 5", "kill @e[type=item]");
+		cmd("gamerule spawn_mobs false", "kill @e[type=!player]", "clear @a", "effect clear @a", "tp @a 0.5 -28.9 0.5 0 0", "fill -16 -60 -16 16 -45 16 stone", "fill -16 -60 17 16 -45 40 stone", "fill -16 -44 -16 16 -30 16 stone", "fill -16 -44 17 16 -30 40 stone", "fill -16 -29 -16 16 -10 40 air", "kill @e[type=item]");
 	}
-	void go() { w.getConnection().waitForChunksRender(); ctx.waitTicks(25); ctx.runOnClient(c -> Sight.forget()); }
+	void go() { cmd("effect give @a instant_health 1 5", "effect give @a saturation 1 5"); w.getConnection().waitForChunksRender(); ctx.waitTicks(25); ctx.runOnClient(c -> Sight.forget()); }
 	void tp(double x, double y, double z, int yaw, int pitch) { cmd("tp @a " + x + " " + y + " " + z + " " + yaw + " " + pitch); ctx.waitTicks(4); }
 	void look(int ticks) { for (int i = 0; i < ticks; i++) { ctx.waitTick(); ctx.runOnClient(c -> Sight.of(c).look(c)); } }
 	boolean knows(int x, int y, int z) { return ctx.computeOnClient(c -> Sight.of(c).knows(new BlockPos(x, y, z))); }
@@ -22,7 +22,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 
 	public void run() {
 		List<String> parts = List.of((System.getenv().getOrDefault("BP_PART", "").isBlank() ? "sight" : System.getenv("BP_PART")).split(","));
-		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
+		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); case "down" -> down(); case "vein" -> vein(); case "lava" -> lava(); case "gravel" -> gravel(); case "water" -> water(); case "cave" -> cave(); case "mob" -> mob(); case "full" -> full(); default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
 	}
 
 	void sight() {
@@ -50,4 +50,54 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 		check.is("sight_no_shut_in", bad.startsWith("0 "), bad + "; " + stats());
 	}
 	String stats() { return ctx.computeOnClient(c -> { Sight s = Sight.of(c); return s.cells.size() + " cells known, sees " + (int) Sight.far(c) + " blocks, " + (s.rays == 0 ? 0 : s.cost / s.rays) + " ns per ray"; }); }
+
+	/** A small start chamber in the rock at the level of the tunnels, the character looking south, with what a miner carries. */
+	void rock(String... more) { stone(); cmd("fill 0 -56 0 0 -55 0 air", "setblock 0 -55 0 air"); cmd(more); cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16"); go(); tp(.5, -56, .5, 0, 20); }
+	/** Mines with this plan until it ends by itself. */
+	String mine(MinePlan plan, int amount, int ticks) { return mine(plan, amount, ticks, () -> { }); }
+	String mine(MinePlan plan, int amount, int ticks, Runnable each) {
+		long from = Speed.now(); ctx.runOnClient(c -> { Miner.plan0 = plan; Miner.target = Ore.DIAMOND; Miner.amount = amount; Miner.back = true; Miner.others = true; printer.mine(); }); String last = "";
+		for (int i = 0; i < ticks && printer.on(); i += 5) { ctx.waitTicks(5); each.run(); if (i % 400 == 0) { String h = here(); if (!h.equals(last)) System.out.println("BPMINE +" + i + " " + h); last = h; } } if (printer.on()) ctx.runOnClient(c -> printer.stop("timeout"));
+		return printer.status + " after " + (Speed.now() - from) / 1_000_000_000 + " game s, at " + ctx.computeOnClient(c -> c.player.blockPosition().toShortString() + ", health " + c.player.getHealth());
+	}
+	boolean server(java.util.function.Predicate<net.minecraft.server.level.ServerLevel> f) { return w.getServer().computeOnServer(q -> f.test(w.getConnection().getServerLevel())); }
+	int has(net.minecraft.world.item.Item it) { return ctx.computeOnClient(c -> { int n = 0; for (var t : c.player.getInventory().getNonEquipmentItems()) if (t.is(it)) n += t.getCount(); return n; }); }
+	float health() { return ctx.computeOnClient(c -> c.player.getHealth()); }
+	static final MinePlan SMALL = new MinePlan(-56, 3, 12, true, 0, "test");
+
+	void down() {
+		stone(); for (int x = -14; x <= 14; x += 5) for (int z = -14; z <= 38; z += 5) cmd("setblock " + x + " -40 " + z + " lava", "setblock " + (x + 2) + " -46 " + (z + 2) + " water", "setblock " + (x + 1) + " -36 " + (z + 3) + " gravel");
+		cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16", "setblock 4 -53 16 diamond_ore"); go(); tp(.5, -29, .5, 0, 20); int[] low = {0}; float[] hurt = {20};
+		String end = mine(new MinePlan(-56, 3, 12, true, 0, "test"), 64, 2400, () -> { low[0] = Math.min(low[0], ctx.computeOnClient(c -> c.player.getBlockY())); hurt[0] = Math.min(hurt[0], health()); if (low[0] <= -56) ctx.runOnClient(c -> Miner.amount = 0); });
+		check.is("down_level", low[0] == -56, "lowest " + low[0] + "; " + end); check.is("down_unhurt", hurt[0] >= 20, "lowest health " + hurt[0]); check.is("down_back", end.contains("home again"), end);
+	}
+	void vein() {
+		rock("setblock 1 -55 5 deepslate_diamond_ore", "setblock 2 -55 5 diamond_ore", "setblock 2 -55 6 diamond_ore", "setblock 2 -54 6 diamond_ore", "setblock 3 -54 6 diamond_ore", "setblock 3 -54 7 diamond_ore", // round two corners
+			"setblock -3 -55 7 diamond_ore", "setblock 0 -59 5 diamond_ore", "setblock 0 -57 9 coal_ore", "setblock 0 -54 11 iron_ore", "setblock 0 -53 11 iron_ore");
+		String end = mine(SMALL, 6, 4000); int n = has(net.minecraft.world.item.Items.DIAMOND); check.is("vein_whole", n == 6, n + " of 6 diamonds; " + end); check.is("vein_home", end.contains("home again"), end);
+		check.is("vein_hidden_left", server(l -> l.getBlockState(new BlockPos(-3, -55, 7)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE) && l.getBlockState(new BlockPos(0, -59, 5)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE)), "two ores behind rock were not dug up");
+	}
+	/** No fluid in any cell that can be walked to from the start. */
+	String dry() { return ctx.computeOnClient(c -> { var f = Planner.flood(c.level, new BlockPos(0, -56, 0), new BlockPos(0, -56, 0), 40, null, 1, () -> { }); int wet = 0; for (BlockPos p : f.prev.keySet()) for (var d : net.minecraft.core.Direction.values()) if (!c.level.getFluidState(p.relative(d)).isEmpty() || !c.level.getFluidState(p.above().relative(d)).isEmpty()) { wet++; break; } return wet + " of " + f.prev.size() + " cells touch a fluid"; }); }
+	private void fluid(String name, String what) {
+		rock("setblock 0 -56 5 " + what, "setblock 1 -55 9 " + what, "fill -1 -53 11 1 -53 13 " + what, "setblock 4 -56 8 " + what, "setblock 4 -55 4 diamond_ore", "setblock 5 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 2, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		check.is(name + "_unhurt", hurt[0] >= 20, "lowest health " + hurt[0] + "; " + end); check.is(name + "_mined", has(net.minecraft.world.item.Items.DIAMOND) == 2 && end.contains("home again"), end); ctx.waitTicks(80); String d = dry(); check.is(name + "_shut", d.startsWith("0 "), d);
+	}
+	void lava() { fluid("lava", "lava"); }
+	void water() { fluid("water", "water"); }
+	void gravel() {
+		rock("fill 0 -56 5 0 -50 5 gravel", "fill -1 -54 8 1 -50 9 sand", "fill 0 -57 10 0 -57 11 gravel", "fill 0 -59 10 0 -58 11 air", "setblock 4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 5000, () -> hurt[0] = Math.min(hurt[0], health()));
+		check.is("gravel", hurt[0] >= 20 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end);
+	}
+	void cave() {
+		rock("fill -6 -59 7 6 -50 12 air", "setblock 4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		check.is("cave_unhurt", hurt[0] >= 20 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end);
+	}
+	void mob() {
+		rock("fill -6 -56 7 6 -52 12 air", "setblock 0 -56 10 torch", "setblock 4 -55 4 diamond_ore", "summon zombie 0.5 -56 11.5 {PersistenceRequired:1b}", "summon skeleton 3.5 -56 9.5 {PersistenceRequired:1b}"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		check.is("mob", hurt[0] >= 14 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end); cmd("kill @e[type=!player]");
+	}
+	void full() {
+		rock(); for (int i = 0; i < 31; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 3000); check.is("bag_full", end.contains("bag is full") && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 31 * 64, end);
+	}
 }

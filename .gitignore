@@ -10,3 +10,4 @@ logs/*.log.gz
 logs/latest.log
 lanes/
 last-*
+lanes-*

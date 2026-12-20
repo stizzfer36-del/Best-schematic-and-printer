@@ -108,6 +108,14 @@ public final class Printer {
 		};
 		boolean ok=start(plan,plan==null); if(!ok)errand=null;return ok;
 	}
+	/** Goes mining with what is picked in Miner. */
+	public boolean mine() {
+		if (on()) return false; errand = j -> { j.shopping = false; j.caring = false; Planner.seen = j.sight::knows; return j.miner.run(); };
+		boolean ok = start(null, true); if (!ok) errand = null; return ok;
+	}
+	/** Back to where the last mining trip began. */
+	public boolean mineHome() { if (on() || Miner.lastHome == null) return false; errand = j -> { j.shopping = false; j.caring = false; Planner.seen = j.sight::knows; j.home = j.feet(); return j.miner.goHome(); }; boolean ok = start(null, true); if (!ok) errand = null; return ok; }
+	/** The miner at work, for the panel. */ Miner miner() { Job j = job; return j != null && j.miner.on ? j.miner : null; }
 	public boolean quarry() {
 		if (on() || !Gather.ready()) return false;
 		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return j.gather.clear(); };
@@ -170,7 +178,7 @@ public final class Printer {
 			while (workerTurn) try { lock.wait(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
 		}
 		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
-			if (Gather.safety || j.gather.busy || j.survival.active) {
+			if (Gather.safety || j.gather.busy || j.survival.active || j.miner.on) {
 				String hazard=track.unsafe(mc);
 				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
 			}
@@ -180,7 +188,7 @@ public final class Printer {
 
 	// ---- worker ----
 	final class Job implements Runnable {
-		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this);
+		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this); final Miner miner;
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
 		final Thread thread = new Thread(this, "blueprint-printer");
@@ -196,7 +204,7 @@ public final class Printer {
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
 		Job(Minecraft mc, Placement pl, String place) {
-			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; sight = Sight.of(mc); Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); thread.setDaemon(true);
+			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; sight = Sight.of(mc); miner = new Miner(this); Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); thread.setDaemon(true);
 			for (BlockPos p : want.keySet()) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); }
 			if (pl == null) { BlockPos at = goal != null ? goal : mc.player.blockPosition(); x0 = x1 = at.getX(); z0 = z1 = at.getZ(); }
 		}
@@ -244,7 +252,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto) sight.look(mc); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto || miner.on) sight.look(mc); miner.watch(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */
@@ -393,7 +401,8 @@ public final class Printer {
 				tick();
 			}
 			if (ok && work != null) { Vec3 m = mc.player.position().subtract(from0); double len = Math.hypot(m.x, m.z); if (len > 3) stepPast(stance, now, m.x / len, m.z / len); }
-			halt(); if (!ok) { // this step, and the one it was really at, are not taken the same way again
+			halt(); if (!ok && path == null) { ease(); shot = null; return false; }
+			if (!ok) { // this step, and the one it was really at, are not taken the same way again
 				BlockPos b = path.get(at), a = at == 0 ? now.from : path.get(at - 1), me = feet(); routes.failed(a, b, built.size()); int i = path.indexOf(me); if (i >= 0 && i + 1 < path.size()) routes.failed(me, path.get(i + 1), built.size()); else if (me.equals(now.from)) routes.failed(me, path.getFirst(), built.size());
 				JsonObject o = new JsonObject(); o.addProperty("failed", a.toShortString() + " -> " + b.toShortString()); o.addProperty("stuck", me.toShortString()); chose(o); ease(); shot = null; return false;
 			}
@@ -875,7 +884,7 @@ public final class Printer {
 		}
 		static final double LEAN = .75;
 		private Planner.Click upright(ItemStack stack, BlockPos t, BlockState w, BlockPos stance) { Planner.crouching = false; try { return Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.crouching = true; } }
-		private boolean hits(Planner.Click aim, ItemStack stack, BlockState w, BlockPos t) { return mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(aim.hit().getBlockPos()) && h.getDirection() == aim.hit().getDirection() && Steps.gives(Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t), w); }
+		boolean hits(Planner.Click aim, ItemStack stack, BlockState w, BlockPos t) { return mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(aim.hit().getBlockPos()) && h.getDirection() == aim.hit().getDirection() && Steps.gives(Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t), w); }
 		/** From where the character stands now: aim, check the real crosshair, click once, wait for the server. */
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(Steps.item(w))) return fail(t, "item", "the item is gone");
