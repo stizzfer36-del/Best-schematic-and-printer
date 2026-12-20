@@ -32,7 +32,11 @@ public final class Printer {
 	public void pick(Feel.Profile p) { feel.profile(p); }
 	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in a single-player world that is not opened to others and has nobody else in it. */
 	public String mistakesOff() {
-		Minecraft mc = Minecraft.getInstance(); if (!feel.mistakes()) return "switched off"; var s = mc.getSingleplayerServer();
+		return feel.mistakes() ? mistakesBlocked() : "switched off";
+	}
+	/** The same, whatever the switch says: why this world does not allow them, or null. */
+	public String mistakesBlocked() {
+		Minecraft mc = Minecraft.getInstance(); var s = mc.getSingleplayerServer();
 		return !mc.hasSingleplayerServer() || s == null ? "only in single-player" : s.isPublished() || mc.getConnection() == null || mc.getConnection().getOnlinePlayers().size() > 1 ? "this world is open to others" : null;
 	}
 	public int mistakesMade;
