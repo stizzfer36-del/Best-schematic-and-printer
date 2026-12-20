@@ -518,9 +518,9 @@
  {
   "name": "iron-spawn",
   "feed": [
-   "summon villager {1.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
-   "summon villager {3.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
-   "summon villager {5.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
+   "summon villager {1.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1000000L}}}}",
+   "summon villager {3.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1000000L}}}}",
+   "summon villager {5.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1000000L}}}}",
    "summon zombie {8.5,0,2.5} {PersistenceRequired:1b,NoAI:1b,equipment:{head:{id:\"minecraft:stone_button\",count:1}}}",
    2400,
    {
