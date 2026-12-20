@@ -116,12 +116,14 @@ final class Things {
 		for (Thing t : order) for (BlockPos p : t.cells) {
 			BlockState w = want.get(p); boolean hangs = w.getBlock() instanceof SugarCaneBlock; Thing u = of.get(p.below()); if (u != null && u != t && !hangs) t.needs.add(u);
 		}
-		List<Thing> left = new ArrayList<>(order); order.clear(); Set<Thing> done = new HashSet<>(); Thing last = null;
+		// A few loose blocks that hang in the air and touch nothing (often the corner marks of whoever saved the blueprint) need a tower of their own: last.
+		int floor = order.stream().mapToInt(t -> t.low.getY()).min().orElse(0); Map<Integer, Integer> size = new HashMap<>(), foot = new HashMap<>(); for (Thing t : order) { size.merge(t.group, t.cells.size(), Integer::sum); foot.merge(t.group, t.low.getY(), Math::min); }
+		int most = size.values().stream().mapToInt(i -> i).max().orElse(0); List<Thing> left = new ArrayList<>(order); order.clear(); Set<Thing> done = new HashSet<>(); Thing last = null;
 		while (!left.isEmpty()) {
 			breathe.run(); Thing best = null; long top = Long.MAX_VALUE;
 			for (Thing t : left) {
 				boolean free = done.containsAll(t.needs), same = last != null && t.group == last.group;
-				long v = (last == null || same ? 0 : 1L << 60) + (free ? 0 : 1L << 59) + ((long) (t.low.getY() + 2048) << 40) + ((t.kind == Kind.WALL ? 1L : 0) << 38) + (t.kind == Kind.WALL ? (long) (1023 - Math.min(1023, inner(t))) << 24 : 0) + (last == null ? 0 : 4L * t.gap(last) + Math.abs(t.low.getX() - last.low.getX()) + Math.abs(t.low.getZ() - last.low.getZ()));
+				long v = (size.get(t.group) <= 4 && most > 4 && foot.get(t.group) > floor + 1 ? 1L << 61 : 0) + (last == null || same ? 0 : 1L << 60) + (free ? 0 : 1L << 59) + ((long) (t.low.getY() + 2048) << 40) + ((t.kind == Kind.WALL ? 1L : 0) << 38) + (t.kind == Kind.WALL ? (long) (1023 - Math.min(1023, inner(t))) << 24 : 0) + (last == null ? 0 : 4L * t.gap(last) + Math.abs(t.low.getX() - last.low.getX()) + Math.abs(t.low.getZ() - last.low.getZ()));
 				if (v < top) { top = v; best = t; }
 			}
 			left.remove(best); done.add(best); best.number = order.size(); order.add(best); last = best;
