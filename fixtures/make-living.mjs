@@ -51,7 +51,7 @@ skill('villager-farm', 4000, [GROW, 'summon villager {1,1,1,+} {VillagerData:{pr
   s(3, 0, 3, 'stone'); s(3, 1, 3, 'composter[level=0]');
 });
 // A golem standing on campfires over hoppers. Two wide, as it needs.
-skill('iron', 2600, ['summon iron_golem {1,2,1} '], ['item 0,0,1 iron_ingot 3'], (s, box) => {
+skill('iron', 2600, ['summon iron_golem {2,2,2}'], ['item 0,0,1 iron_ingot 3'], (s, box) => {
   s(0, 0, 1, 'chest[facing=west,type=single,waterlogged=false]'); pit(s, 1, 1, null, 'west'); pit(s, 2, 1, null, 'west'); pit(s, 1, 2, null, 'north'); pit(s, 2, 2, null, 'north'); for (let y = 1; y < 4; y++) for (const [x, z] of [[0, 1], [0, 2], [3, 1], [3, 2], [1, 0], [2, 0], [1, 3], [2, 3]]) s(x, y, z, 'glass');
 });
 // Three villagers with beds who see a zombie: they call a golem.
