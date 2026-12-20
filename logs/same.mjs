@@ -1,0 +1,12 @@
+// usage: node logs/same.mjs <run folder> <run folder>   the same courses in two runs, tick by tick: largest difference in place (from trace.tsv of --test model and moves)
+// "keys": the test gives the same keys in both. "printer": the Printer steers itself; counted from the first tick it moves, because thinking first may take a tick more or less.
+import fs from 'node:fs';
+const read = d => { const m = new Map(); for (const l of fs.readFileSync(d + '/trace.tsv', 'utf8').trim().split('\n')) { const c = l.split('\t'); if (!m.has(c[0])) m.set(c[0], []); m.get(c[0]).push(c.slice(2).map(Number)); } return m; };
+const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), moved = l => l.slice(Math.max(0, l.findIndex(p => far(p, l[0]) > 1e-9)));
+const [A, B] = process.argv.slice(2, 4).map(read), sum = new Map(); let only = 0;
+for (const [k, x] of A) { if (!B.has(k)) { only++; continue; } const p = k.startsWith('printer'), a = p ? moved(x) : x, b = p ? moved(B.get(k)) : B.get(k), n = Math.min(a.length, b.length); let worst = 0, first = -1, turn = 0; for (let i = 0; i < n; i++) { const d = far(a[i], b[i]); if (d > 1e-6 && first < 0) first = i; worst = Math.max(worst, d); turn = Math.max(turn, Math.abs(a[i][3] - b[i][3])); }
+  const g = k.slice(0, k.lastIndexOf(' / ')); if (!sum.has(g)) sum.set(g, []); sum.get(g).push({ worst, first, turn, n, end: far(a.at(-1), b.at(-1)), ticks: b.length - a.length }); }
+console.log('what\ttimes\tticks\tthe same in every tick\tlargest difference (blocks)\tfirst different tick\tlargest difference at the end\tticks longer or shorter\tlargest camera difference (degrees)'); const all = [];
+for (const [g, l] of sum) { all.push(...l.map(o => ({ ...o, g }))); const f = l.filter(o => o.first >= 0).map(o => o.first); console.log([g, l.length, l.reduce((s, o) => s + o.n, 0), l.length - f.length, Math.max(...l.map(o => o.worst)).toFixed(6), f.length ? Math.min(...f) : '-', Math.max(...l.map(o => o.end)).toFixed(6), l.map(o => o.ticks).join(' '), Math.max(...l.map(o => o.turn)).toFixed(2)].join('\t')); }
+for (const t of ['keys', 'printer']) { const l = all.filter(o => o.g.startsWith(t)); if (l.length) console.log(`${t}: ${l.filter(o => o.first < 0).length} of ${l.length} the same in every one of ${l.reduce((s, o) => s + o.n, 0)} ticks, largest difference ${Math.max(...l.map(o => o.worst)).toFixed(6)} blocks`); }
+if (only) console.log(only + ' only in the first run');

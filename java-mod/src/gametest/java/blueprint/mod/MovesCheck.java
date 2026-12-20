@@ -34,7 +34,7 @@ public final class MovesCheck {
 			int g = Math.max(good, 1); String row = name + "\t" + good + "\t" + tries + "\t" + f(ticks / 20.0 / g) + "\t" + f(len / Math.max(ticks, 1) * 20) + "\t" + f(off / g) + "\t" + f(plan / g) + "\t" + (pr.track.knocks - k0) + "\t" + ends; t.append(row).append('\n'); System.out.println("BPSKILL " + row); check.that("moves_" + name.replaceAll("\\W+", "_"), good == tries, good + " of " + tries);
 		}
 		film.stop(); System.out.println("BPSKILL kind, ticks ahead, n, average, 95%, worst\nBPSKILL " + pr.track.table().strip().replace("\n", "\nBPSKILL ") + "\nBPSKILL promises dropped because the keys changed: " + pr.track.voided); pr.track.large.forEach(x -> System.out.println("BPSKILL off " + x));
-		Files.writeString(out.resolve("moves.tsv"), t); Files.writeString(out.resolve("model-error.tsv"), pr.track.table()); Files.write(out.resolve("large-errors.txt"), pr.track.large);
+		Files.writeString(out.resolve("moves.tsv"), t); Files.writeString(out.resolve("trace.tsv"), ModelCheck.trace); Files.writeString(out.resolve("model-error.tsv"), pr.track.table()); Files.write(out.resolve("large-errors.txt"), pr.track.large);
 	}
 	private int used; private double walked;
 	/** {is it there}. push: thrown aside once by the server, the way an explosion or a hit does it. */
@@ -42,7 +42,7 @@ public final class MovesCheck {
 		Printer pr = BlueprintMod.printer; used = 0; walked = 0; boolean began = ctx.computeOnClient(m -> { pr.pick(c.fast() ? Feel.Profile.FAST : Feel.Profile.CALM); return pr.go(to, c.dirt()); }); if (!began) return new boolean[]{false}; Vec3 from = now().at();
 		for (; pr.on() && used < 900; used++) {
 			if (c.push() && used == 22 + push) w.getServer().runOnServer(s -> { var p = s.getPlayerList().getPlayers().getFirst(); p.setDeltaMovement(new Vec3(.1, .35, push % 2 == 0 ? .7 : -.7)); p.connection.send(new ClientboundSetEntityMotionPacket(p)); });
-			ctx.waitTick(); Vec3 q = now().at(); walked += q.subtract(from).horizontalDistance(); from = q;
+			ctx.waitTick(); Model.State at = now(); ModelCheck.trace("printer / " + c.name() + " / " + push, used, at, ctx.computeOnClient(m -> m.player.getYRot())); Vec3 q = at.at(); walked += q.subtract(from).horizontalDistance(); from = q;
 		}
 		if (pr.on()) { ctx.runOnClient(m -> pr.stop("took too long")); } Model.State s = now(); double floor = ctx.computeOnClient(m -> Planner.floorY(m.level, to));
 		return new boolean[]{pr.status.equals("there") && Math.hypot(to.getX() + .5 - s.x(), to.getZ() + .5 - s.z()) < .35 && Math.abs(s.y() - floor) < .1};
