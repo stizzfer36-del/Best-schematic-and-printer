@@ -80,7 +80,8 @@ final class Steps {
 	static {
 		try {
 			Class<?> f = net.minecraft.world.level.material.FlowingFluid.class, g = net.minecraft.world.level.BlockGetter.class, p = net.minecraft.core.BlockPos.class, r = net.minecraft.world.level.LevelReader.class;
-			HOLDS = f.getDeclaredMethod("canHoldAnyFluid", BlockState.class); PASSES = f.getDeclaredMethod("canPassThroughWall", net.minecraft.core.Direction.class, g, p, BlockState.class, p, BlockState.class); DROP = f.getDeclaredMethod("getDropOff", r); FIND = f.getDeclaredMethod("getSlopeFindDistance", r);
+			// canHoldFluid asks for any fluid and for this one: a sign never takes lava
+			HOLDS = f.getDeclaredMethod("canHoldFluid", g, p, BlockState.class, net.minecraft.world.level.material.FluidState.class); PASSES = f.getDeclaredMethod("canPassThroughWall", net.minecraft.core.Direction.class, g, p, BlockState.class, p, BlockState.class); DROP = f.getDeclaredMethod("getDropOff", r); FIND = f.getDeclaredMethod("getSlopeFindDistance", r);
 			for (var m : List.of(HOLDS, PASSES, DROP, FIND)) m.setAccessible(true);
 		} catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
 	}
@@ -103,7 +104,7 @@ final class Steps {
 	private static boolean like(net.minecraft.world.level.material.FluidState s, net.minecraft.world.level.material.FlowingFluid f) { return s.getType() instanceof net.minecraft.world.level.material.FlowingFluid g && g.getSource().getType() == f.getSource().getType(); }
 	private static boolean goes(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos c, net.minecraft.core.Direction d, net.minecraft.core.BlockPos from, BlockState w, net.minecraft.world.level.material.FlowingFluid fluid) {
 		var q = c.relative(d); BlockState a = l.getBlockState(c), b = l.getBlockState(q); if (q.equals(from) || b.getFluidState().isSource() && like(b.getFluidState(), fluid)) return false; if (c.equals(from)) a = w;
-		try { return (boolean) HOLDS.invoke(null, b) && (boolean) PASSES.invoke(null, d, l, c, a, q, b); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+		try { return (boolean) HOLDS.invoke(null, l, q, b, fluid.getFlowing(1)) && (boolean) PASSES.invoke(null, d, l, c, a, q, b); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
 	}
 	private static int slope(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos c, int far, net.minecraft.core.Direction back, net.minecraft.core.BlockPos from, BlockState w, net.minecraft.world.level.material.FlowingFluid fluid, int find) {
 		var under = l.getFluidState(c.below()); if (goes(l, c, net.minecraft.core.Direction.DOWN, from, w, fluid) || like(under, fluid)) return far - 1; if (far > find) return 1000; int best = 1000;
