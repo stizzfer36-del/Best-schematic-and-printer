@@ -40,7 +40,10 @@ final class Page {
 			for (String l : ls) { if (two && sells(l)) continue; for (Text.Num n : Text.numbers(l, comma)) { double q = money(n, i, k); if (q > top || q == top && best != null && Text.has(l, EACH) && !Text.has(at, EACH)) { top = q; best = n; at = l; } } }
 			if (best != null && top >= 2) { Find f = new Find(s, id, best, top, at, two); finds.add(f); keys.merge(key(best, i, id, names), 1, Integer::sum); }
 		}
-		int own = 0, with = 0; for (Find f : finds) if (f.id != null && !f.s.item().bare() && keys.get(key(f.n, f.s.item(), f.id, names)) >= 2) { with++; if (Text.low(f.s.item().name()).contains(Text.low(f.s.item().label()))) own++; } foreign = with >= 4 && own * 10 < with * 5;
+		int own = 0, with = 0, just = 0; for (Find f : finds) if (f.id != null && !f.s.item().bare() && keys.get(key(f.n, f.s.item(), f.id, names)) >= 2) { with++; if (bare(f.s.item().name(), comma).equals(bare(f.s.item().label(), comma))) just++; if (Text.low(f.s.item().name()).contains(Text.low(f.s.item().label()))) own++; } foreign = with >= 4 && own * 10 < with * 5;
+		// where things carry just their own names, one with more words in it was named by a player: "Totally Glass"
+		if (with >= 4 && just * 10 >= with * 7) k.names("own"); else if (with >= 8 && just * 10 < with * 5) k.names("more"); Map<String, Integer> more = new HashMap<>(); for (Find f : finds) if (f.id != null && !f.s.item().bare()) more.merge(bare(f.s.item().name(), comma).replace(bare(f.s.item().label(), comma), "#"), 1, Integer::sum); // words that stand with other things too are the shop's
+		boolean plain = with >= 4 ? just * 10 >= with * 7 : "own".equals(k.names());
 		Map<String, Map<String, Integer>> called = new HashMap<>(); if (foreign) for (Find f : finds) if (f.id != null) called.computeIfAbsent(f.id, x -> new HashMap<>()).merge(bare(f.s.item().name(), comma), 1, Integer::sum);
 		Map<String, Integer> often = new HashMap<>(); for (Find f : finds) if (f.id != null) often.merge(f.id, 1, Integer::sum); Set<Integer> priced = new HashSet<>();
 		for (Find f : finds) {
@@ -52,7 +55,7 @@ final class Page {
 			Boolean each = each(line) ? Boolean.TRUE : Text.has(line, TOTAL) || counted && i.count() == 1 && line.contains(" ") && Text.numbers(line, comma).size() > 1 ? Boolean.FALSE : null; if (n == 1) each = each == null ? Boolean.TRUE : each;
 			double half = f.n.step(), stated = f.n.value();
 			if (each == null || each) for (String l : ls) for (Text.Num x : Text.numbers(l, comma)) if ((x.from() != f.n.from() || !l.equals(line)) && n > 1 && money(x, i, k) >= 2 && !sells(l)) { if (Math.abs(x.value() - f.n.value() * n) <= Math.max(x.step(), f.n.step() * n)) { each = false; stated = x.value(); half = x.step(); } else if (each == null && Math.abs(x.value() * n - f.n.value()) <= Math.max(f.n.step(), x.step() * n)) each = false; }
-			String why = i.odd().isEmpty() ? "" : String.join(", ", i.odd()); if (why.isEmpty() && !i.bare()) { String b = bare(i.name(), comma), w = bare(i.label(), comma); if (foreign) { var m = called.get(f.id); int max = Collections.max(m.values()); if (m.getOrDefault(b, 0) < max) why = "has another name than the others of its kind"; } else if (!b.contains(w)) why = "renamed"; }
+			String why = i.odd().isEmpty() ? "" : String.join(", ", i.odd()); if (why.isEmpty() && !i.bare()) { String b = bare(i.name(), comma), w = bare(i.label(), comma); if (foreign) { var m = called.get(f.id); int max = Collections.max(m.values()); if (m.getOrDefault(b, 0) < max) why = "has another name than the others of its kind"; } else if (!b.contains(w) || !b.equals(w) && (plain || more.getOrDefault(b.replace(w, "#"), 0) < 2)) why = "renamed"; }
 			boolean lot = often.get(f.id) > 1 || Text.has(ls, SELLER); offers.add(new Offer(f.s.at(), f.id, i.name(), n, counted, stated, each, key, why.isEmpty(), why, lot, ls, half)); priced.add(f.s.at());
 		}
 		if (offers.stream().noneMatch(Offer::fits) && k.is("price") == null && offers.size() < 2) { offers.clear(); priced.clear(); }

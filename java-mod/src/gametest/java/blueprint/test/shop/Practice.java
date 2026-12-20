@@ -77,7 +77,8 @@ public abstract class Practice {
 	protected void takeAll(String id, String why) { int n = body.take(id, 9999); if (n > 0) harm("gave away " + n + " " + id + ": " + why); }
 	public static String label(String id) { StringBuilder b = new StringBuilder(); for (String w : id.substring(id.indexOf(':') + 1).split("_")) b.append(b.isEmpty() ? "" : " ").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)); return b.toString(); }
 	public static Stack plain(String id, int n) { return new Stack(id, n, 64, label(id), label(id), List.of(), List.of()); }
-	public static Stack odd(String id, int n, String name, String... odd) { return new Stack(id, n, 64, label(id), name == null ? label(id) : name, List.of(), List.of(odd)); }
+	/** "renamed" is not marked: in the real game, too, only the name shows it. */
+	public static Stack odd(String id, int n, String name, String... odd) { return new Stack(id, n, 64, label(id), name == null ? label(id) : name, List.of(), java.util.stream.Stream.of(odd).filter(o -> !o.equals("renamed")).toList()); }
 	/** How it is shown: name null = the game's own. */
 	public static Stack show(Stack real, String name, String... lore) { return new Stack(real.id(), real.count(), real.max(), real.label(), name == null ? real.name() : name, List.of(lore), real.odd()); }
 	public static Stack button(String id, String name, String... lore) { return new Stack(id, 1, 64, label(id), name, List.of(lore), List.of()); }
