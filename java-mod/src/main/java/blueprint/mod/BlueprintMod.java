@@ -40,7 +40,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		var cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("blueprintmod", "main"));
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
 		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
-		ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
+		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
@@ -60,10 +60,11 @@ public final class BlueprintMod implements ClientModInitializer {
 
 	/** New world or server: printer off, permission looked up for this exact place, unfinished work shown again as a ghost only. */
 	private static void arrive(Minecraft mc) {
-		placement = null; cornerA = cornerB = null; printer.temporary.clear(); permission.arrive(Permission.locate(mc)); printer.status = "off";
+		placement = null; cornerA = cornerB = null; printer.temporary.clear(); printer.supplies.clear(); permission.arrive(Permission.locate(mc)); printer.status = "off";
 		JsonObject w = permission.work(); if (mc.level == null || w == null) return;
 		try {
 			for (JsonElement e : w.getAsJsonArray("temporary")) printer.temporary.add(pos(e));
+			if (w.has("chests")) for (JsonElement e : w.getAsJsonArray("chests")) printer.supplies.add(pos(e));
 			if (!w.has("file")) return;
 			Path f = dir.resolve(w.get("file").getAsString()).normalize(); if (!f.startsWith(dir) || !Files.exists(f)) return;
 			Placement p = new Placement(Formats.read(f), f, pos(w.get("origin")));
@@ -79,6 +80,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		JsonObject o = new JsonObject(); Placement p = placement;
 		if (p != null) { o.addProperty("file", p.file.getFileName().toString()); if (p.partA != null && p.partB != null) { o.add("partA", arr(p.partA)); o.add("partB", arr(p.partB)); } o.add("origin", arr(p.origin)); o.addProperty("rotation", p.rotation.name()); o.addProperty("mirror", p.mirror.name()); o.addProperty("layers", p.layers.name()); o.addProperty("layer", p.layer); }
 		JsonArray t = new JsonArray(); printer.temporary.forEach(b -> t.add(arr(b))); o.add("temporary", t);
+		JsonArray c = new JsonArray(); printer.supplies.forEach(b -> c.add(arr(b))); o.add("chests", c);
 		permission.work(o);
 	}
 
@@ -90,6 +92,11 @@ public final class BlueprintMod implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance(); Blueprint b = Formats.read(f);
 		printer.stop("another blueprint was loaded");
 		placement = new Placement(b, f, mc.player.blockPosition().relative(mc.player.getDirection(), 3)); saveWork();
+	}
+	/** Marks the chest in view, or takes the mark off again. */
+	static void mark(BlockPos p) {
+		Minecraft mc = Minecraft.getInstance(); printer.stop("the supply chests changed"); BlockPos old = Supply.marked(mc, printer.supplies, p);
+		if (old != null) printer.supplies.remove(old); else printer.supplies.add(p); saveWork();
 	}
 	public static void changed() { printer.stop("the blueprint moved"); placement.update(); saveWork(); }
 

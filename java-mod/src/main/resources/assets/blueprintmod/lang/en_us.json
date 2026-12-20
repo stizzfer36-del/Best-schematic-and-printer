@@ -119,5 +119,12 @@
  "blueprintmod.bag.tip": "Rest before and after moving something in the inventory, in ticks (20 ticks are 1 second)",
  "blueprintmod.mistakes": "Small mistakes: %s",
  "blueprintmod.mistakes.tip": "Small harmless slips on purpose, such as a click that comes too early. Only counts in single player.",
- "blueprintmod.mistakes.not": "Does nothing here: %s. Small mistakes only count in single player."
+ "blueprintmod.mistakes.not": "Does nothing here: %s. Small mistakes only count in single player.",
+ "blueprintmod.g.chests": "Supply chests",
+ "blueprintmod.mark": "Mark chest",
+ "blueprintmod.unmark": "Unmark chest",
+ "blueprintmod.chests": "Chests: %s",
+ "blueprintmod.mark.tip": "The Printer may take materials from the chest you look at. Look at it, then open this menu.",
+ "blueprintmod.unmark.tip": "The Printer no longer takes anything from the chest you look at",
+ "blueprintmod.chests.tip": "Lists the marked chests"
 }

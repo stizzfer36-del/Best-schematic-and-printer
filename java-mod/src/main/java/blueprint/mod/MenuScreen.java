@@ -85,6 +85,8 @@ public final class MenuScreen extends Screen {
 			.row(slider(1, "vary", 0, 50, 1, q::vary, q::vary), slider(1, "bag", 1, 20, 1, q::bag, q::bag)).row(slips);
 		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
+		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
+		group("g.chests").row(b(1, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }), b(1, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size()));
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
 		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));
 		place();
@@ -124,7 +126,9 @@ public final class MenuScreen extends Screen {
 	/** Pictures for the lines of the material list. */
 	private static final Map<String, ItemStack> pictures = new HashMap<>();
 
-	private void importFile(Path f) {
+	private void chests() {
+		List<String> l = new ArrayList<>(); pictures.clear(); l.add("Supply chests: " + printer.supplies.size()); printer.supplies.forEach(c -> l.add("  " + c.toShortString() + (!minecraft.level.hasChunkAt(c) ? " (far away)" : Supply.chest(minecraft.level.getBlockState(c)) ? "" : " (no chest there now)"))); info = l;
+	}	private void importFile(Path f) {
 		try { load(f); List<String> l = new ArrayList<>(); l.add("Loaded " + placement.bp.cells.size() + " blocks"); l.addAll(placement.bp.warnings); info = l; }
 		catch (Exception e) { LOG.warn("import", e); info = List.of("Not loaded: " + e.getMessage()); }
 	}

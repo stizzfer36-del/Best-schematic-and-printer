@@ -50,7 +50,9 @@ final class Look {
 				if (a.getWidth() < 1 || a.getHeight() < 1) bad.add("no size: " + n);
 				for (AbstractWidget b : all) if (a != b && System.identityHashCode(a) <= System.identityHashCode(b) && in.get(a) == in.get(b) && a.getX() < b.getRight() && b.getX() < a.getRight() && a.getY() < b.getBottom() && b.getY() < a.getBottom()) bad.add("overlap: " + n + " / " + b.getMessage().getString());
 			}
-			if (all.isEmpty()) bad.add("no widgets"); return bad;
+			if (all.isEmpty()) bad.add("no widgets"); List<String> say = all.stream().map(a -> a.getMessage().getString()).toList();
+			if (s instanceof MenuScreen) { for (String g : List.of("Start Printer", "Stop")) if (!say.contains(g)) bad.add("not there: " + g); if (say.contains("Blueprint file") || !say.contains("Close list")) for (String g : List.of("Blueprint file", "Position", "Check", "Layers and area", "Speed profile", "Supply chests", "Save from world", "Market")) if (!say.contains(g)) bad.add("not there: " + g); }
+			return bad;
 		});
 	}
 	private void page(String name, Size s, List<String> bad) { size(s); for (String l : layout()) bad.add(name + " " + s + " " + l); ctx.waitTicks(2); ctx.takeScreenshot(name + "-" + s); }
@@ -68,6 +70,8 @@ final class Look {
 				size(normal());
 				t.menu(); everySize("menu-empty"); t.pick(LONG); t.press("Import"); everySize("menu-loaded"); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
 				t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
+				BlockPos c = ctx.computeOnClient(m -> m.player.blockPosition()).east(2); w.getServer().runCommand("setblock " + c.getX() + " " + c.getY() + " " + c.getZ() + " minecraft:chest"); ctx.waitTicks(5); float[] turn = ctx.computeOnClient(m -> new float[]{m.player.getYRot(), m.player.getXRot()});
+				ctx.runOnClient(m -> m.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, net.minecraft.world.phys.Vec3.atCenterOf(c))); ctx.waitTicks(5); t.menu(); t.press("Mark chest"); everySize("menu-chests"); t.press("Unmark chest"); t.closeMenu(); w.getServer().runCommand("setblock " + c.getX() + " " + c.getY() + " " + c.getZ() + " minecraft:air"); ctx.runOnClient(m -> { m.player.setYRot(turn[0]); m.player.setXRot(turn[1]); });
 				LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
 				LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
 				BlockPos o = BlueprintMod.placement.origin; ghosts(w); hud(w); w.getServer().runCommand("clear @a"); clean(w, o);
