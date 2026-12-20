@@ -602,8 +602,8 @@ public final class Printer {
 		boolean bridge(BlockPos t, BlockState w, ItemStack stack, Planner.Flood now, Planner.Flood safe) {
 			BlockPos from = null; net.minecraft.core.Direction out = null;
 			for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-				BlockPos c = t.relative(d.getOpposite()).above(); if (!now.contains(c) || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c) || !level.getBlockState(t.above()).isAir() || !level.getBlockState(t.above(2)).isAir()) continue;
-				Vec3 eye = new Vec3(c.getX() + .5 + d.getStepX() * LEAN, c.getY() + Planner.CROUCH_EYE, c.getZ() + .5 + d.getStepZ() * LEAN);
+				BlockPos c = t.relative(d.getOpposite()).above(); if (!now.contains(c) || !safe.contains(c) || !Planner.standable(level, c) || !level.getBlockState(t.above()).isAir() || !level.getBlockState(t.above(2)).isAir()) continue;
+				Vec3 eye = new Vec3(c.getX() + .5 + d.getStepX() * LEAN, Planner.floorY(level, c) + Planner.CROUCH_EYE, c.getZ() + .5 + d.getStepZ() * LEAN);
 				if ((from == null || now.cost.get(c) < now.cost.get(from)) && Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, false) != null) { from = c; out = d; }
 			}
 			if (from == null || !walk(from, now) || !select(w.getBlock().asItem())) return false;
@@ -615,7 +615,7 @@ public final class Printer {
 				if (a == null) { shot = null; look(yaw(-out.getStepX(), -out.getStepZ()), 78); } else { shot = new Shot(job, p, step, a, since, 0, false); look(a.yaw(), a.pitch()); }
 				if (shot == null || !onTarget()) { half(); tick(); continue; }
 				if (!fire()) break; any = true; last = p; p = p.relative(out); since = age; BlockState n = want.get(p); tick();
-				if (n == null || Placement.secondHalf(n) || Steps.unsupported(n) || n.getBlock() instanceof DoorBlock || !n.isCollisionShapeFullBlock(level, p) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir() || slotOf(n.getBlock().asItem()) < 0) break; step = n;
+				if (n == null || Placement.secondHalf(n) || Steps.unsupported(n) || n.getBlock() instanceof DoorBlock || !n.isCollisionShapeFullBlock(level, p) && !(n.getBlock() instanceof SlabBlock) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir() || slotOf(n.getBlock().asItem()) < 0) break; step = n;
 			}
 			halt(); aiming = false; shot = null; for (int i = 0; i < 30 && !Planner.standable(level, feet()); i++) { steer(-out.getStepX(), -out.getStepZ(), false); tick(); } halt(); ticks(2); return any;
 		}
@@ -908,7 +908,7 @@ public final class Printer {
 			return false;
 		}
 		/** What holds it up is there. Otherwise building over a gap would hide the gap. */
-		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
+		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || w.getBlock() instanceof DoorBlock || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
 		int inner(BlockPos p) { return Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ())); }
 		private Planner.Flood outer; private int outerAt = -1;
 		/** The inside is shut already and p would cover a missing block that can only still be reached past p. */
