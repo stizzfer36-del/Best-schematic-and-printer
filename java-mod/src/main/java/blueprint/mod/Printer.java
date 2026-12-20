@@ -98,7 +98,10 @@ public final class Printer {
 	// ---- game thread ----
 	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
 	public boolean guard() { return start(null, true); }
-	public boolean start(Placement pl) { return start(pl, false); }
+	public boolean start(Placement pl) { errand = null; return start(pl, false); }
+	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
+	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
+	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, false); if (!ok) errand = null; return ok; }
 	private boolean start(Placement pl, boolean guard) {
 		Minecraft mc = Minecraft.getInstance();
 		if (on() || pl == null && !guard || mc.level == null || mc.player == null) return false;
@@ -121,7 +124,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		job = null; j.dead = true; j.releaseAll(); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon();
+		job = null; j.dead = true; j.releaseAll(); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -131,11 +134,12 @@ public final class Printer {
 		if (!mc.isWindowActive()) return "the game lost focus";
 		if (mc.player == null || !mc.player.isAlive()) return "the character died";
 		if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen && j.signed > 0) return null; // opened by the sign it just placed, closed at once
+		if (j.shopping && shop.owns(mc.gui.screen())) return null;
 		return j.inventory && mc.gui.screen() instanceof InventoryScreen ? null : j.supply.check(mc.gui.screen());
 	}
 	/** A key or click of the player while a screen of the Printer is open. True: it stopped, and the key has done its work. */
 	boolean interrupt(net.minecraft.client.gui.screens.Screen s, String why) {
-		Job j = job; if (j == null) return false; boolean bag = j.inventory && s instanceof InventoryScreen; if (!bag && !j.supply.owns(s)) return false;
+		Job j = job; if (j == null) return false; boolean bag = j.inventory && s instanceof InventoryScreen; boolean store = j.shopping && shop.owns(s); if (!bag && !store && !j.supply.owns(s)) return false;
 		stop(why); if (bag) Minecraft.getInstance().player.closeContainer(); return true;
 	}
 
@@ -175,7 +179,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
+			try { waitTurn(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
 			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
@@ -580,7 +584,7 @@ public final class Printer {
 		}
 
 		// ---- looking after the character: only while the Printer is ON, each with its own switch ----
-		boolean caring; private long caredAt = -99, laidOut = -999; private final Set<String> told = new HashSet<>();
+		boolean caring, shopping; private long caredAt = -99, laidOut = -999; private final Set<String> told = new HashSet<>();
 		private static final net.minecraft.world.entity.EquipmentSlot[] BODY = {net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET};
 		List<ItemStack> bag() { return mc.player.getInventory().getNonEquipmentItems(); }
 		int find(java.util.function.Predicate<ItemStack> ok) { var l = bag(); for (int i = 0; i < l.size(); i++) if (!l.get(i).isEmpty() && ok.test(l.get(i))) return i; return -1; }
@@ -1037,7 +1041,7 @@ public final class Printer {
 			want.forEach((p, w) -> { if (Steps.unsupported(w) && !(w.getBlock() instanceof LiquidBlock) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
-			while (shortOf == null || supply.fetch()) {
+			while (shortOf == null || supply.fetch() || shop != null && shop.fetch(this)) {
 				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;

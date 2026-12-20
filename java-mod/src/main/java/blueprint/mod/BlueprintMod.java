@@ -24,7 +24,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	private static final HudPanel panel = new HudPanel();
 	public static Path dir;
 	public static Permission permission;
-	public static Printer printer; public static Care care;
+	public static Printer printer; public static Care care; public static Shop shop;
 	public static Placement placement;
 	public static KeyMapping menuKey, stopKey;
 	public static BlockPos cornerA, cornerB;
@@ -41,6 +41,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
 		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
 		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
+		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
