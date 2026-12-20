@@ -154,6 +154,8 @@
  "blueprintmod.shop.restock": "When it runs out: %s",
  "blueprintmod.shop.restock.tip": "On: when something runs out while building, it buys more of it by itself, inside the same limit.",
  "blueprintmod.shop.limit": "Limit for this build",
+ "blueprintmod.shop.highest": "Highest price for one",
+ "blueprintmod.shop.highest.tip": "The most it may pay for one piece of anything, for example 12 or 0.5. Empty means: the price on the shopping list + 25 %. When prices change between looking and buying, it buys at the new price only up to this.",
  "blueprintmod.shop.limit.tip": "The most it may spend for this blueprint in this place, for example 5000 or 20k. What it spends counts up, also after a restart. Empty means it buys nothing.",
  "blueprintmod.shop.again": "Spent: %s, count from 0",
  "blueprintmod.shop.again.tip": "Starts counting again for this build: the whole limit is free once more.",
