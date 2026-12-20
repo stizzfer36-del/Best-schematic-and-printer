@@ -34,9 +34,34 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
+			if (TEST.equals("wildfarm") || TEST.equals("minewild")) {
+				try(TestSingleplayerContext w=ctx.worldBuilder().adjustSettings(s->{
+					s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL);
+					s.setWorldType(s.getNormalPresetList().stream().filter(e->e.preset()!=null&&e.preset().is(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL)).findFirst().orElseThrow());
+					s.setSeed(env("BP_WORLD_SEED","821"));
+				}).create()){
+					w.getConnection().waitForChunksRender(); if(Speed.X>1)w.getServer().runCommand("tick rate "+Float.parseFloat(RATE)*Speed.X);
+					menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
+					if (TEST.equals("minewild")) new blueprint.mod.WildMine(ctx, w, this::check).run(); else new blueprint.mod.WildFarm(ctx,w,this::check).run();
+				}
+			} else if (TEST.equals("forage")) {
+				try (TestSingleplayerContext w = world()) {
+					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					new blueprint.mod.FoodHuntCheck(ctx, w, this::check).run();
+				}
+			} else if (TEST.equals("mine")) {
+				try (TestSingleplayerContext w = world()) {
+					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					new blueprint.mod.MineCheck(ctx, w, this::check).run();
+				}
+			} else if (TEST.equals("gather")) {
+				try (TestSingleplayerContext w=world()){
+					importIt("tiny.nbt",false); menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
+					new blueprint.mod.GatherCheck(ctx,w,this::check).run();
+				}
+			} else if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
-		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
+		result.addProperty("test", TEST); if (TEST.equals("wildfarm")) result.addProperty("worldSeed", env("BP_WORLD_SEED", "821")); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
 		try {
 			Files.writeString(run.resolve("result.json"), new GsonBuilder().setPrettyPrinting().create().toJson(result));
 			Path log = BlueprintMod.dir.resolve("logs").resolve("placements.jsonl"); if (Files.exists(log)) Files.copy(log, run.resolve("placements.jsonl"), StandardCopyOption.REPLACE_EXISTING); Path why = log.resolveSibling("decisions.jsonl"); if (Files.exists(why)) Files.copy(why, run.resolve("decisions.jsonl"), StandardCopyOption.REPLACE_EXISTING);

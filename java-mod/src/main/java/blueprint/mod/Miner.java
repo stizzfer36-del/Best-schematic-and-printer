@@ -1,0 +1,275 @@
+package blueprint.mod;
+
+import java.util.*;
+import java.util.function.*;
+import net.minecraft.core.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+
+/**
+ * Mines like somebody who knows how: down by stairs to the level where the ore is, long tunnels side by side with rock between them, every vein that shows up taken out completely,
+ * holes to lava, water and caves shut, torches on one side, and home again with what was found. Decides only from what was seen (Sight); presses keys only through Job.
+ */
+final class Miner {
+	enum Way { BEST, BRANCH, CAVE }
+	// what the player picked in the menu
+	static Ore target = Ore.DIAMOND; static Way method = Way.BEST; static int amount = 8; static boolean back = true, others = true;
+	/** Test only: another plan than the one from the lab. */ static MinePlan plan0;
+	/** Time to go home, and why. */
+	private static final class Home extends RuntimeException { Home(String why) { super(why, null, false, false); } }
+	/** A mob has seen the character, or the other way round. */
+	private static final class Alarm extends RuntimeException { final Mob mob; Alarm(Mob m) { super("", null, false, false); mob = m; } }
+
+	/** Lava has come next to the character. */
+	private static final class Hot extends RuntimeException { final BlockPos at; Hot(BlockPos p) { super("", null, false, false); at = p; } }
+	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>();
+	/** The latest trip. */ static Miner last;
+	boolean on, homing, busy; MinePlan plan; BlockPos home; long since; int caves, leaks, alarms, veins; double walked; final List<String> log = new ArrayList<>();
+	Miner(Printer.Job j) { this.j = j; s = j.sight; pick = new Pick(j); shaft = new Shaft(j, pick); shaft.avoid = this::keepOut; }
+
+	// ---- the whole trip ----
+	String run() {
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); String end;
+		try { ready(); lastHome = home; if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); }
+		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
+		on = false; return summary() + ": " + end;
+	}
+	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
+	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
+	String summary() { StringBuilder b = new StringBuilder("Mined"); boolean any = false; for (Ore o : Ore.values()) if (got(o) > 0) { b.append(any ? ", " : " ").append(got(o)).append(' ').append(new ItemStack(o.drop).getHoverName().getString().toLowerCase(Locale.ROOT)); any = true; } return any ? b.toString() : "Nothing found"; }
+	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
+	private void ready() {
+		BlockState ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
+		if (j.count(Items.TORCH) < 16) pick.craftTorches(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
+		if (pick.tool(ore) < 0) throw new Home("needs a pickaxe that can mine " + target.key() + " and is not worn out"); if (j.count(Items.TORCH) < 8) pick.craftTorches(); if (j.count(Items.TORCH) == 0) throw new Home("needs torches, or coal and sticks: without light nothing can be seen down there");
+	}
+
+	/** Where the last trip began, for the way back after a stop. */ static BlockPos lastHome;
+	String goHome() { on = homing = true; since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); boolean ok = back(lastHome); on = false; return ok ? "home again" : "could not get home, at " + j.feet().toShortString() + ": " + pick.why; }
+	/** For the panel. */
+	List<String> lines() { List<String> l = new ArrayList<>(); String n = new ItemStack(target.drop).getHoverName().getString(); l.add(String.format(Locale.ROOT, "Level %d, tunnel %d, %d blocks long", j.feet().getY(), rows + 1, length)); l.add(String.format(Locale.ROOT, "%s: %d of %d, %.0f an hour", n, got(target), amount, j.age - since < 1200 ? 0 : perHour(target))); if (plan != null && plan.perHour() > 0) l.add(String.format(Locale.ROOT, "The lab expects about %.0f an hour", plan.perHour())); StringBuilder b = new StringBuilder(); for (Ore o : Ore.values()) if (o != target && got(o) > 0) b.append(b.isEmpty() ? "Also " : ", ").append(got(o)).append(' ').append(o.key()); if (!b.isEmpty()) l.add(b.toString()); return l; }
+
+	// ---- looking after itself ----
+	/** Between two pieces of work: light, food, tool, bag. Says when it is time to go home. */
+	void chores() {
+		if (busy) return; busy = true; try {
+			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
+			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2) throw new Home("the pickaxe is worn out"); if (p.getFoodData().getFoodLevel() <= 6) throw new Home("hungry, and nothing to eat"); if (p.getHealth() <= 7) throw new Home("health is low");
+			if (j.count(Items.TORCH) == 0 && !pick.craftTorches()) throw new Home("out of torches"); if (j.bag().stream().filter(ItemStack::isEmpty).count() < 2 && !empty()) throw new Home("the bag is full");
+		} finally { busy = false; }
+	}
+	/** Throws out what the player marked as junk, nothing else, and keeps one stack to shut holes with. */
+	private boolean empty() {
+		var c = BlueprintMod.care; int keep = pick.plug(); List<Integer> out = new ArrayList<>(); var l = j.bag(); for (int i = 0; i < l.size(); i++) if (i != keep && c.isJunk(l.get(i))) out.add(i); if (out.isEmpty() || !j.openBag("throw out what is marked as junk")) return false;
+		for (int i : out) j.bagClick(Printer.Job.place(i), 1, net.minecraft.world.inventory.ContainerInput.THROW); j.closeBag(); return j.bag().stream().filter(ItemStack::isEmpty).count() >= 2;
+	}
+	int light(BlockPos p) { return Math.max(j.level.getBrightness(LightLayer.BLOCK, p), j.level.getBrightness(LightLayer.SKY, p) - (j.level.isDarkOutside() ? 11 : 0)); }
+	private Direction heading = Direction.NORTH;
+	/** A torch before the far end of the next piece would be black. */
+	void light() { if (light(j.feet().above()) <= 4 && j.count(Items.TORCH) > 0) { pick.torch(heading); j.ticks(2); } }
+	/** Every few ticks while it mines. Switched to fighting, the Printer's own defence does this. */
+	void watch() {
+		if (on && j.mc.player.onGround()) step();
+		if (on && !handling && !homing0()) { BlockPos f = j.feet(); for (BlockPos c : List.of(f, f.above())) for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.lava(q) || s.lava(c)) throw new Hot(s.lava(c) ? c : q); } }
+		if (!on || handling || j.age % 4 != 0 || j.inventory || j.mc.gui.screen() != null || !j.mc.player.onGround()) return; var p = j.mc.player; if (p.isOnFire() && p.isInLava()) throw new Printer.Halt("in lava");
+		if (BlueprintMod.care.fight()) return; Mob near = null; for (Mob m : j.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12), m -> m instanceof Enemy && m.isAlive() && !m.getType().toShortString().equals("enderman"))) { double d = m.distanceTo(p); if (!m.hasLineOfSight(p) || d > 5 && !Sight.onScreen(j.mc, m.getEyePosition().subtract(p.getEyePosition()))) continue; if (near == null || d < near.distanceTo(p)) near = m; }
+		if (near != null) throw new Alarm(near);
+	}
+	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
+	private boolean keepOut(BlockPos p) {
+		if (homing) return false; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
+		for (BlockPos q : sculk) if (q.distSqr(p) < 144) return true; return false;
+	}
+	/** Sculk means the warden: what lies near it is not entered. */
+	private boolean sculk() { if (sculkAt != s.changes) { sculkAt = s.changes; sculk = s.all(b -> b.is(Blocks.SCULK) || b.is(Blocks.SCULK_VEIN) || b.is(Blocks.SCULK_SENSOR) || b.is(Blocks.SCULK_SHRIEKER) || b.is(Blocks.SCULK_CATALYST)); if (sculk.size() > 40) { List<BlockPos> few = new ArrayList<>(); for (BlockPos q : sculk) if (few.stream().noneMatch(f -> f.distSqr(q) < 9)) few.add(q); sculk = few; } } for (BlockPos q : sculk) if (q.distSqr(j.feet()) < 196) return true; return false; }
+	/** A wall between the character and the mob, then the work goes on elsewhere. */
+	private void handle(Alarm a) {
+		handling = true; alarms++; j.releaseAll(); var p = j.mc.player; String what = a.mob.getType().toShortString(); j.say("shut out", what); log.add("alarm: " + what + " at " + a.mob.blockPosition().toShortString());
+		try {
+			danger.put(a.mob.blockPosition(), j.age + 1200); for (int n = 0; n < 3; n++) {
+				Vec3 d = a.mob.position().subtract(p.position()); Direction w = Direction.getNearest((int) Math.round(d.x * 8), 0, (int) Math.round(d.z * 8), heading); BlockPos c = j.feet().relative(w); boolean ok = true;
+				for (BlockPos q : List.of(c, c.above())) if (j.level.getBlockState(q).getCollisionShape(j.level, q).isEmpty()) { if (pick.put(q)) closed.add(q); else ok = false; }
+				if (!a.mob.isAlive() || !a.mob.hasLineOfSight(p)) return; if (!ok) break;
+			}
+			// open ground: back into its own tunnel, and the tunnel shut behind it
+			for (int n = 0; n < 3 && a.mob.isAlive() && a.mob.hasLineOfSight(p); n++) {
+				int at = trail.lastIndexOf(j.feet()); if (at < 0) at = trail.size() - 1; int k = at; while (k > 0 && (trail.get(k).distManhattan(j.feet()) < 3 || !narrow(trail.get(k)))) k--; if (k <= 0) break;
+				BlockPos t = trail.get(k), ahead = trail.get(Math.min(trail.size() - 1, k + 1)); j.say("back into the tunnel", what); walk(t); if (!j.feet().equals(t)) break;
+				for (BlockPos q : List.of(ahead.above(), ahead)) if (j.level.getBlockState(q).getCollisionShape(j.level, q).isEmpty() && pick.put(q)) closed.add(q);
+			}
+			if (!a.mob.isAlive() || !a.mob.hasLineOfSight(p)) return;
+			if (a.mob.distanceTo(p) < 6) throw new Printer.Halt("a " + what + " has seen the character and fighting is switched off: take control");
+		} finally { handling = false; }
+	}
+	/** One cell wide and two high, as its own tunnels are: shut with two blocks. */
+	private boolean narrow(BlockPos c) { int open = 0; for (Direction d : Direction.Plane.HORIZONTAL) if (j.level.getBlockState(c.relative(d)).getCollisionShape(j.level, c.relative(d)).isEmpty()) open++; return open <= 2 && !j.level.getBlockState(c.above(2)).getCollisionShape(j.level, c.above(2)).isEmpty(); }
+	/** Work that goes on after a mob was shut out. */
+	private boolean calmly(BooleanSupplier work) { for (int n = 0; n < 6; n++) try { return work.getAsBoolean(); } catch (Alarm a) { handle(a); } catch (Hot h) { cool(h.at); } return false; }
+	private boolean homing0() { return false; }
+	/** Lava beside the character: a block into it at once, or away from it. */
+	private void cool(BlockPos at) { handling = true; try { j.releaseAll(); j.say("lava beside", at.toShortString()); leaks++; if (!pick.put(at)) flee(at); else log.add("shut lava at " + at.toShortString()); } finally { handling = false; } }
+
+	// ---- moving ----
+	/** Goes this way, digging what is in it. False: something turned out different; what was learned is remembered, the next way is planned with it. */
+	boolean follow(List<BlockPos> path) {
+		int i = 0;
+		for (int guard = 0; i < path.size() - 1 && guard < path.size() * 3; guard++) {
+			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) return off("off the way at " + me.toShortString()); i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
+			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k)); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
+			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 2; light();
+			while (far < most && i + far + 1 < path.size() && Shaft.way(path.get(i + far), path.get(i + far + 1)) == d && path.get(i + far + 1).getY() - path.get(i + far).getY() == dy) far++;
+			LinkedHashSet<BlockPos> need = new LinkedHashSet<>(); for (int m = i; m < i + far; m++) { need.addAll(Shaft.cells(path.get(m), path.get(m + 1))); if (m + 2 < path.size() && path.get(m + 2).getY() > path.get(m + 1).getY()) need.add(path.get(m + 1).above(2)); }
+			if (!clear(need, Shaft.cells(path.get(i), path.get(i + 1)))) return false; BlockPos b = path.get(i + 1);
+			if (!shaft.floor(b)) { if (s.get(b.below()) == null) glance(b.below()); if (!shaft.floor(b) && s.get(b.below()) != null && (!pick.put(b.below()) || !shaft.floor(b))) { shaft.noFill.add(b.below()); return off("no floor at " + b.toShortString()); } }
+			if (!shaft.walks(path.get(i), b)) { if (s.get(b.below()) == null) { glance(b.below()); if (s.get(b.below()) == null && light(b.below()) < 2 && j.count(Items.TORCH) > 0) { pick.torch(heading); j.ticks(2); glance(b.below()); } if (s.get(b.below()) == null) return off("too dark to see the floor at " + b.below().toShortString() + ", light " + light(b.below()) + " " + light(b)); } for (BlockPos c : Shaft.cells(path.get(i), b)) if (!s.knows(c)) glance(c); if (!shaft.walks(path.get(i), b)) return off("cannot step to " + b.toShortString()); }
+		}
+		return j.feet().equals(path.getLast());
+	}
+	/** Notes why a way was given up. */
+	private boolean off(String why) { pick.no(why); return false; }
+	private void glance(BlockPos c) { Vec3 d = Vec3.atCenterOf(c).subtract(j.mc.player.getEyePosition()); j.turn((float) Printer.Job.yaw(d.x, d.z), (float) Printer.Job.pitch(d), 30, 3); j.tick(); s.into(j.mc, c); }
+	/** Opens these cells as far as they can be reached from here, the next one always the one that needs the least turning. True when those that matter now are open and dry. */
+	boolean clear(Collection<BlockPos> cells, Collection<BlockPos> must) {
+		List<BlockPos> left = new ArrayList<>(cells); boolean dry = true;
+		while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
+		for (BlockPos c : must) if (!shaft.open(c)) { if (pick.why.isEmpty()) pick.why = "could not open " + c.toShortString(); return false; } return dry;
+	}
+	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
+	/** To this cell, on known ways when there are any, through the rock when that is shorter. */
+	boolean go(BlockPos to) { return go(to::equals, Shaft.to(to), 1 << 20); }
+	boolean go(Predicate<BlockPos> goal, ToIntFunction<BlockPos> far, int limit) {
+		for (int n = 0; n < 40; n++) {
+			if (goal.test(j.feet())) return true; List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); List<BlockPos> path = dig != null ? dig : walk;
+			if (path == null) { pick.why = "no way"; return false; } int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(path)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.ticks(5); if (n > 8) return false; }
+		}
+		return false;
+	}
+
+	/** Every cell it stood on since it set out, in order: the way back is the way it came, in short hops, with shortcuts where it knows them. */
+	final List<BlockPos> trail = new ArrayList<>();
+	private void step() { BlockPos f = j.feet(); if (trail.isEmpty() || !trail.getLast().equals(f)) trail.add(f); if (trail.size() > 20000) trail.subList(0, 5000).clear(); }
+	/** Lava that could not be shut: back the way it came, a few steps away from it, at once. */
+	private void flee(BlockPos from) {
+		j.say("get away", "lava at " + from.toShortString()); danger.put(from, j.age + 6000); for (int i = trail.size() - 1; i >= 0; i--) { BlockPos t = trail.get(i); if (t.distManhattan(from) >= 5) { walk(t); return; } }
+	}
+	boolean back(BlockPos to) { pick.spend = true; try { return back1(to); } finally { pick.spend = false; } }
+	private boolean back1(BlockPos to) {
+		for (int n = 0; n < 400; n++) {
+			BlockPos me = j.feet(); if (me.equals(to)) return true; if (to.distManhattan(me) < 24 && go(to::equals, Shaft.to(to), 1 << 16)) return true;
+			int near = -1; for (int i = trail.size() - 1; i >= 0; i--) if (near < 0 || trail.get(i).distManhattan(me) < trail.get(near).distManhattan(me)) near = i; if (near < 0) return go(to);
+			int k = near; for (int i = 0; i < near; i++) if (trail.get(i).distManhattan(me) <= 12) { k = i; break; } if (k == near && k > 0) k--; /* the earliest point of the trail close by: loops are cut short */ BlockPos t = k == 0 ? to : trail.get(k); BlockPos was = me;
+			List<BlockPos> seg = new ArrayList<>(); for (int i = near; i >= k && near - k < 40; i--) if (seg.isEmpty() || !seg.getLast().equals(trail.get(i))) seg.add(trail.get(i)); boolean steps = seg.size() > 1 && seg.getFirst().equals(me); for (int i = 0; steps && i + 1 < seg.size(); i++) { BlockPos a = seg.get(i), b = seg.get(i + 1); steps = Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()) == 1 && Math.abs(a.getY() - b.getY()) <= 1; }
+			if (steps && calmly(() -> follow(seg))) continue;
+			if (!go(t::equals, Shaft.to(t), 1 << 16)) { if (!go(t::equals, Shaft.to(t), 1 << 18) && j.feet().equals(was)) { trail.subList(Math.max(0, k), trail.size()).clear(); if (trail.isEmpty()) return go(to); } }
+		}
+		return j.feet().equals(to);
+	}
+
+	// ---- ores ----
+	/** How many ticks one ore of this kind is worth: about what it takes to find the next one. */
+	int worth(Ore o) { if (o == target) return plan == null ? 800 : plan.followTicks(); if (o == Ore.COAL && j.count(Items.COAL) < 16 && j.count(Items.STICK) > 0) return 200; if (!others) return 0; return switch (o) { case DIAMOND -> 1500; case EMERALD -> 600; case GOLD, LAPIS -> 160; case IRON -> 140; case REDSTONE -> 100; case COAL -> 60; case COPPER -> 40; }; }
+	/** From this cell the block can be got at, and its drop lands within reach. */
+	private static boolean beside(BlockPos c, BlockPos p) { int side = Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()), y = p.getY() - c.getY(); return side == 1 && y >= -1 && y <= 2; }
+	/** Takes every ore that was seen and is worth the way, also what shows up behind it, round corners too. */
+	void veins() {
+		if (homing) return; for (int n = 0; n < 200; n++) {
+			chores(); BlockPos me = j.feet(), best = null; List<BlockPos> way = null; int cost = 1 << 20; List<BlockPos> l = new ArrayList<>(); for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); int w = worth(Ore.of(e.getValue())); if (w > 0 && !failed.contains(p) && !keepOut(p) && 4 * p.distManhattan(me) < w && pick.ticks(e.getValue()) < 1 << 20) l.add(p); }
+			l.sort(Comparator.comparingInt(p -> p.distManhattan(me))); int tried = 0; for (BlockPos p : l) { if (4 * (p.distManhattan(me) - 3) > cost || ++tried > 8) break; int limit = Math.min(cost, worth(Ore.of(s.get(p)))); if (beside(me, p)) { best = p; way = List.of(me); break; } List<BlockPos> q = shaft.find(me, c -> beside(c, p), c -> Math.max(0, 4 * (c.distManhattan(p) - 3)), true, 3000, limit); if (q != null && shaft.found < cost) { cost = shaft.found; best = p; way = q; } else if (q == null && tried > 1) failed.add(p); }
+			if (best == null) return; List<BlockPos> w = way; BlockPos p = best; j.say("go for", Printer.name(s.get(p)) + " at " + p.toShortString()); int changes = s.changes; if (w.size() > 1 && !calmly(() -> follow(w)) && !beside(j.feet(), p)) { if (changes == s.changes || n > 150) failed.add(p); tries.merge(p, 1, Integer::sum); if (tries.get(p) > 4) failed.add(p); continue; }
+			if (calmly(() -> take(p))) veins++; else failed.add(p);
+		}
+	}
+	private final Map<BlockPos, Integer> tries = new HashMap<>();
+	/** Breaks the ore, first what is in front of it, and picks up what falls out. */
+	private boolean take(BlockPos p) {
+		for (int n = 0; n < 6; n++) {
+			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) return false; if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) pickUp(p, drop); return true; }
+			Vec3 eye = j.mc.player.getEyePosition(); if (!(j.level.clip(new net.minecraft.world.level.ClipContext(eye, Vec3.atCenterOf(p), net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, j.mc.player)) instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return false;
+			BlockPos q = h.getBlockPos(); if (q.equals(p) || !pick.cut(q)) return false; if (pick.leak(q) != null) { leaks++; if (!pick.calm(q)) return false; }
+		}
+		return false;
+	}
+	private List<ItemEntity> lying(BlockPos p, Item it) { return j.level.getEntitiesOfClass(ItemEntity.class, new AABB(p).inflate(3, 4, 3), e -> e.isAlive() && e.getItem().is(it)); }
+	private void pickUp(BlockPos p, Item it) {
+		for (int n = 0; n < 12 && lying(p, it).isEmpty(); n++) j.tick(); int have = j.count(it);
+		for (int n = 0; n < 4; n++) {
+			for (int t = 0; t < 14 && !lying(p, it).isEmpty(); t++) j.tick(); var l = lying(p, it); if (l.isEmpty()) return; ItemEntity e = l.getFirst(); BlockPos at = e.blockPosition(); int near = n > 1 ? 0 : 1;
+			List<BlockPos> way = shaft.find(j.feet(), c -> Math.abs(c.getX() - at.getX()) + Math.abs(c.getZ() - at.getZ()) <= near && at.getY() - c.getY() >= 0 && at.getY() - c.getY() <= 2, Shaft.to(at), true, 1500, 250); if (way == null) return; if (way.size() > 1 && !follow(way)) return; j.ticks(4);
+		}
+	}
+
+	// ---- down, and the tunnels ----
+	void down() {
+		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0;
+		while (j.feet().getY() != y) {
+			chores(); BlockPos me = j.feet(); List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; } // in pieces: further down nothing is known yet
+			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (++tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
+			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
+		}
+	}
+	/** Nothing goes on here: some blocks to the side, then again. */
+	private void side(int n) { for (Direction d : Direction.Plane.HORIZONTAL) { BlockPos g = j.feet().relative(Direction.from2DDataValue(d.get2DDataValue() + n), 4 + n % 8); List<BlockPos> p = shaft.find(j.feet(), g::equals, Shaft.to(g), true, 2000, 2000); if (p != null && calmly(() -> follow(p))) return; } }
+
+	int rows, length;
+	/** One tunnel out, a short link, the next one back, and so on: no step is walked twice. */
+	private String rows(Direction d) {
+		Direction out = d; Direction on = d.getClockWise(); BlockPos at = j.feet(); int bad = 0, gap = plan.between() + 1; j.say("tunnels", plan.length() + " long, " + plan.between() + " blocks of rock between, level " + plan.level() + " (" + plan.from() + ")");
+		for (rows = 0; rows < 400; rows++) {
+			int n = tunnel(rows % 2 == 0 ? out : out.getOpposite(), plan.length()); length += n; bad = n < 8 ? bad + 1 : 0; if (bad > 6) return "no room for more tunnels here"; if (sculk()) { Direction t = on; on = on.getOpposite(); if (bad > 2) return "sculk seen: this is where the warden lives"; }
+			BlockPos me = j.feet(), next = null; for (int k = 0; k < 6 && next == null; k++) { BlockPos g = me.relative(on, gap * (1 + k / 3)).relative(rows % 2 == 0 ? out : out.getOpposite(), -6 * (k % 3)).atY(plan.level()); if (go(g::equals, Shaft.to(g), 4000)) next = g; veins(); } if (next == null) { on = on.getOpposite(); bad++; }
+		}
+		return "done";
+	}
+	/** Straight on at this level as far as it goes. Small things in the way are passed, caves and lava are shut off. Returns how many blocks it got. */
+	int tunnel(Direction d, int len) {
+		BlockPos from = j.feet(); int done = 0, fails = 0, open = 0;
+		while (done < len) {
+			chores(); BlockPos at = from.relative(d, done); if (!j.feet().equals(at) && !go(at::equals, Shaft.to(at), 1500)) return done; heading = d; List<BlockPos> path = new ArrayList<>(List.of(at)); for (int k = 1; k <= 4 && done + k <= len; k++) { BlockPos a = path.getLast(), b = from.relative(d, done + k); if (shaft.cost(a, b, true) < 0) break; path.add(b); }
+			if (path.size() == 1) { // round it, back to the line behind it
+				Set<BlockPos> line = new HashSet<>(); for (int k = 2; k <= 12 && done + k <= len; k++) line.add(from.relative(d, done + k)); BlockPos end = from.relative(d, Math.min(len, done + 12)); if (++fails > 4 || line.isEmpty()) return done; List<BlockPos> round = shaft.find(at, line::contains, p -> 0, true, 6000, 900); if (round == null) return done; calmly(() -> follow(round)); BlockPos me = j.feet(); if (!line.contains(me)) { if (!go(at::equals, Shaft.to(at), 1500)) return done; continue; } done = me.distManhattan(from); veins(); continue;
+			}
+			if (!calmly(() -> follow(path)) && ++fails > 6) return done; int now = -1; for (int k = 0; k <= 4 && done + k <= len; k++) if (j.feet().equals(from.relative(d, done + k))) now = done + k; if (now > done) { done = now; } else if (now < 0) fails++; veins(); if (sculk()) return done; if (openings() && ++open > 3) return done;
+		}
+		return done;
+	}
+
+	// ---- caves ----
+	/** Known open cells from here on that the character did not dig. */
+	private Set<BlockPos> hollow(BlockPos from, int most) { Set<BlockPos> l = new LinkedHashSet<>(List.of(from)); ArrayDeque<BlockPos> q = new ArrayDeque<>(l); while (!q.isEmpty() && l.size() < most) { BlockPos c = q.poll(); for (Direction d : Direction.values()) { BlockPos n = c.relative(d); if (s.open(n) && !pick.dug.contains(n) && l.add(n)) q.add(n); } } return l; }
+	/** The tunnel has broken into something hollow: a pocket is left open, a cave is looked at or shut off. True: there was a cave. */
+	boolean openings() {
+		boolean cave = false; BlockPos me = j.feet(); for (int n = 0; n < 12; n++) {
+			BlockPos hole = null; for (BlockPos c : pick.dug) { if (c.distManhattan(me) > 7) continue; for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.open(q) && !pick.dug.contains(q) && !pocket.contains(q) && !closed.contains(q) && (hole == null || q.distManhattan(me) < hole.distManhattan(me))) hole = q; } } if (hole == null) return cave;
+			Set<BlockPos> in = hollow(hole, 60); if (in.size() < 40) { pocket.addAll(in); continue; } if (!cave) { cave = true; caves++; log.add("cave at " + hole.toShortString()); if (method == Way.CAVE || method == Way.BEST && caveOre()) cave(); }
+			BlockPos h = hole; j.say("shut off", "the cave at " + h.toShortString()); if (calmly(() -> pick.put(h))) closed.add(h); else pocket.add(h);
+		}
+		return cave;
+	}
+	/** For these it pays to look through caves: the lab found only one diamond ore in fifty open to air, but much of the iron and coal. */
+	private boolean caveOre() { return target == Ore.IRON || target == Ore.COAL || target == Ore.COPPER; }
+	/** One turn on the spot, as far as something around is still unknown. */
+	private void around() { BlockPos h = j.feet().above(); float yaw = heading.toYRot(); for (int i = 0; i < 4; i++) { Direction d = Direction.fromYRot(yaw + 90 * i); boolean news = false; for (int k = 1; k < 9 && !news; k++) { BlockPos q = h.relative(d, k); if (s.solid(q)) break; news = !s.knows(q) || !s.knows(q.relative(d.getClockWise(), k / 2)) || !s.knows(q.relative(d.getCounterClockWise(), k / 2)) || !s.knows(q.below(2)); } if (news) { j.turn(yaw + 90 * i, 18, 40, 3); j.ticks(2); } } }
+	/** The edge of what is known: open ground here, unknown beside it. */
+	private boolean edge(BlockPos c) { if (spent.contains(c) || pick.dug.contains(c) || !shaft.open(c) || !shaft.open(c.above()) || !shaft.floor(c)) return false; for (Direction d : Direction.Plane.HORIZONTAL) if (!s.knows(c.relative(d)) || s.open(c.relative(d)) && !s.knows(c.relative(d).above())) return true; return false; }
+	private final Set<BlockPos> spent = new HashSet<>(); int explored;
+	/** Looks through a cave on foot, from the edge of what it knows to the next one, with torches on the way, and takes what it sees. Comes back to where it went in. False: it had to leave. */
+	boolean cave() {
+		BlockPos in = j.feet(); long until = j.age + 12000; j.say("look through the cave", "from " + in.toShortString()); boolean ok = true;
+		try { for (int n = 0; n < 400 && j.age < until; n++) {
+			chores(); light(); around(); veins(); if (sculk()) { ok = false; break; } BlockPos me = j.feet(); for (BlockPos c : BlockPos.betweenClosed(me.offset(-1, -1, -1), me.offset(1, 1, 1))) spent.add(c.immutable());
+			List<BlockPos> way = shaft.find(me, this::edge, c -> 0, true, 12000, 600); if (way == null) break; explored++; if (way.size() > 1 && !follow(way)) spent.add(way.getLast());
+		} } catch (Alarm a) { ok = false; leave(in, a); } catch (Hot h) { ok = false; cool(h.at); }
+		if (!j.feet().equals(in)) go(in); return ok;
+	}
+	/** Back to the tunnel ahead of the mob, then the hole is shut behind. */
+	private void leave(BlockPos in, Alarm a) {
+		if (a.mob.distanceTo(j.mc.player) < 4) { handle(a); return; } alarms++; String what = a.mob.getType().toShortString(); j.releaseAll(); j.say("leave the cave", what); log.add("left a cave: " + what); danger.put(a.mob.blockPosition(), j.age + 2400); handling = true; homing = true;
+		try { go(in); } finally { handling = homing = false; }
+	}
+}

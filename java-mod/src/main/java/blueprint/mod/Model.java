@@ -43,6 +43,35 @@ public final class Model {
 	/** Start from somewhere else, standing still: for planning a way that is still ahead. */
 	public Model at(Vec3 p, Vec3 v, boolean ground) { copy(mc.player, a); a.teleport(p, v, ground); if (ground && v == Vec3.ZERO) for (int i = 0; i < 2; i++) a.run(0, mc.player.getYRot(), mc.player.getXRot()); return this; } // two ticks of standing: the first gives it the pull downwards, the second the floor
 	public State state() { return of(a); }
+	/** Forecast from the loaded world only. Never advances the real level. */
+	public List<String> machine(BlockPos target) {
+		return Forecast.inspect(level,target,mc.player.getMainHandItem(),mc.player.getDirection());
+	}
+	public List<Forecast.Blast> explosions(){return Forecast.nearby(level,mc.player.position());}
+	public Forecast.Cart cart(BlockPos rail,net.minecraft.core.Direction direction,double speed,int ticks){
+		return Forecast.rail(level,rail,direction,speed,ticks);
+	}
+	String danger(int keys){
+		var player=mc.player;
+		if(player.isInLava())return "in lava";
+		if(!player.onGround()||keys==0)return "";
+		now();double start=player.getY();
+		for(int n=0;n<17;n++){
+			var state=step(n<4?keys:0,player.getYRot(),player.getXRot());
+			var p=BlockPos.containing(state.x,state.y+.05,state.z);
+			if(!level.hasChunkAt(p))return "unloaded terrain";
+			for(double x:new double[]{-.28,.28})for(double z:new double[]{-.28,.28}){
+				var q=BlockPos.containing(state.x+x,state.y+.05,state.z+z);
+				if(!level.hasChunkAt(q))return "unknown edge";
+				if(level.getFluidState(q).is(net.minecraft.tags.FluidTags.LAVA)||level.getFluidState(q.below()).is(net.minecraft.tags.FluidTags.LAVA))return "lava ahead";
+				if(Planner.harms(level.getBlockState(q),level.getBlockState(q.below())))return "hazard ahead";
+			}
+			if(state.water||state.climb)return "";
+			if(start-state.y>2.9)return "unsafe drop";
+			if(n>=4&&state.ground)return "";
+		}
+		return "";
+	}
 	/** One tick with these keys. */
 	public State step(int keys, float yaw, float pitch) { a.run(keys, yaw, pitch); return of(a); }
 	public State step(int keys, float yaw) { return step(keys, yaw, mc.player.getXRot()); }

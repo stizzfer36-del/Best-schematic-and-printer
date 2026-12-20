@@ -28,7 +28,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	public static KeyMapping menuKey, stopKey;
 	public static BlockPos cornerA, cornerB;
 	/** Start runs after the menu is really gone, because an open menu stops the printer. */
-	static boolean begin, watch;
+	static boolean begin, watch, quarry, survive, respawn, mine, mineHome;
 	private static Object level;
 
 	@Override public void onInitializeClient() {
@@ -45,10 +45,13 @@ public final class BlueprintMod implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
-			if (mc.level != level) { level = mc.level; printer.stop("the world changed"); begin = watch = false; arrive(mc); }
-			while (stopKey.consumeClick()) printer.stop("Stop key");
+			if (mc.level != level) { level = mc.level; printer.stop("the world changed"); begin = watch = quarry = survive = respawn = mine = mineHome = false; Gather.reset(); Sight.forget(); Miner.lastHome = null; arrive(mc); }
+			while (stopKey.consumeClick()) {respawn=survive=false;printer.stop("Stop key");}
+			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null){respawn=false;survive=true;}
+			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
-			if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
+			if (mine) { mine = false; if (mc.gui.screen() == null) printer.mine(); } if (mineHome) { mineHome = false; if (mc.gui.screen() == null) printer.mineHome(); }
+			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
 			Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});

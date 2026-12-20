@@ -36,6 +36,7 @@ final class Rig {
 	@SuppressWarnings("unchecked") static <T> T bare(Class<T> c) { try { return (T) U.allocateInstance(c); } catch (InstantiationException e) { throw new IllegalStateException(e); } }
 	static void put(Object o, Class<?> c, String n, Object v) { try { Field f = c.getDeclaredField(n); if (Modifier.isStatic(f.getModifiers())) { U.putObject(U.staticFieldBase(f), U.staticFieldOffset(f), v); return; } long at = U.objectFieldOffset(f); if (f.getType() == boolean.class) U.putBoolean(o, at, (Boolean) v); else if (f.getType() == int.class) U.putInt(o, at, (Integer) v); else U.putObject(o, at, v); } catch (ReflectiveOperationException e) { throw new IllegalStateException(c + "." + n, e); } }
 
+	/** Another level than the plain one. */ static java.util.function.BiFunction<ClientPacketListener, Holder<DimensionType>, World> made;
 	final Minecraft mc; final World level; static RegistryAccess.Frozen registries;
 	static void boot() throws Exception {
 		SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); var rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
@@ -45,7 +46,7 @@ final class Rig {
 		BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(registries).forEach(p -> p.apply());
 	}
 	/** A level whose chunks are made on demand and stay. Everything else is the client's own level. */
-	static final class World extends ClientLevel {
+	static class World extends ClientLevel {
 		final Map<Long, LevelChunk> chunks = new HashMap<>();
 		World(ClientPacketListener c, Holder<DimensionType> d) { super(c, new ClientLevelData(Difficulty.PEACEFUL, false, true), Level.OVERWORLD, d, 4, 4, null, 63); }
 		@Override public ChunkAccess getChunk(int x, int z, ChunkStatus s, boolean make) { return chunks.computeIfAbsent(ChunkPos.pack(x, z), k -> new LevelChunk(this, new ChunkPos(x, z))); }
@@ -68,7 +69,7 @@ final class Rig {
 		var window = bare(com.mojang.blaze3d.platform.Window.class); put(window, com.mojang.blaze3d.platform.Window.class, "focused", true); put(mc, Minecraft.class, "window", window); put(mc, Minecraft.class, "gui", bare(net.minecraft.client.gui.Gui.class));
 		put(mc, Minecraft.class, "options", new Options(mc, new File(System.getProperty("java.io.tmpdir"), "rig-options"))); put(mc, Minecraft.class, "tutorial", bare(net.minecraft.client.tutorial.Tutorial.class)); put(mc, Minecraft.class, "soundManager", bare(Quiet.class));
 		var con = bare(ClientPacketListener.class); put(con, ClientPacketListener.class, "registryAccess", registries); put(con, ClientPacketListener.class, "localGameProfile", new com.mojang.authlib.GameProfile(new UUID(1, 2), "Rig")); put(con, ClientPacketListener.class, "playerInfoMap", new HashMap<>()); put(con, ClientPacketListener.class, "clientLoaded", true); put(con, ClientPacketListener.class, "clockManager", new ClientClockManager()); put(con, ClientPacketListener.class, "enabledFeatures", net.minecraft.world.flag.FeatureFlags.VANILLA_SET);
-		level = new World(con, registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD)); mc.level = level;
+		Holder<DimensionType> dim = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD); level = made != null ? made.apply(con, dim) : new World(con, dim); mc.level = level;
 		mc.player = new LocalPlayer(mc, level, con, new net.minecraft.stats.StatsCounter(), new ClientRecipeBook(), Input.EMPTY, false, null, null); mc.player.input = new KeyboardInput(mc.options); mc.player.setId(1); var cam = bare(Camera.class); put(cam, Camera.class, "entity", mc.player); var gr = bare(net.minecraft.client.renderer.GameRenderer.class); put(gr, net.minecraft.client.renderer.GameRenderer.class, "mainCamera", cam); put(mc, Minecraft.class, "gameRenderer", gr);
 	}
 	void place(double x, double y, double z) { mc.player.setPos(x, y, z); mc.player.setOldPosAndRot(); mc.player.setDeltaMovement(Vec3.ZERO); mc.player.setOnGround(true); }

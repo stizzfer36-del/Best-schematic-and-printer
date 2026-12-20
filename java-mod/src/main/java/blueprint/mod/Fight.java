@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.monster.*;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -279,6 +280,49 @@ final class Fight {
 		while (p.getHealth() < Math.min(p.getMaxHealth(), 18) && j.age < until) {
 			j.say("rest", "got away from " + who); if (foes().stream().anyMatch(f -> f.e().distanceTo(p) < SAFE)) return; var f = p.getFoodData(); ItemStack s = f.getFoodLevel() < 18 ? Care.food(j.bag(), f.getFoodLevel(), f.getSaturationLevel(), j::needed) : null; int i = p.getHealth() < 10 ? healer() : -1;
 			if (i >= 0) use(i); else if (s != null) { j.bite(s.getItem()); j.release(mc.options.keyShift); } else if (f.getFoodLevel() < 18) return; j.tick();
+		}
+	}
+
+	/**
+	 * Harvest food from one explicitly selected, safe passive animal. This shares the
+	 * same cooldown-aware, visible mouse/key attack used by ordinary fights, but does
+	 * not change Combat.side() or make passive mobs general enemies.
+	 */
+	boolean forage(Animal target, int maxTicks) {
+		if (busy || !Survival.safeFoodAnimal(target) || target.distanceTo(mc.player) > 18) return false;
+		List<Weapon> weapons = Combat.weapons(mc.player).stream().filter(w -> !w.shoots()).toList();
+		Weapon best = weapons.stream()
+			.filter(w -> Combat.blow(mc.player, w, target, false) > 0)
+			.min(Comparator.comparingDouble(w ->
+				Math.ceil(target.getHealth() / Combat.blow(mc.player, w, target, false)) * w.delay()
+					+ (w.slot() > 8 ? 20 : 0)))
+			.orElse(null);
+		if (best == null) return false;
+		int oldSlot = mc.player.getInventory().getSelectedSlot();
+		ItemStack had = mc.player.getInventory().getItem(oldSlot).copy();
+		float yaw = mc.player.getYRot(), pitch = mc.player.getXRot(), toYaw = j.toYaw, toPitch = j.toPitch;
+		boolean aiming = j.aiming;
+		Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held);
+		busy = true;
+		try {
+			j.releaseAll();
+			if (!weapon(best)) return false;
+			j.say("hunt", "food: " + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath());
+			Plan plan = new Plan(Way.HIT, best, null);
+			for (int n = 0; n < maxTicks && target.isAlive() && !j.dead; n++)
+				beat(plan, List.of(Combat.foe(mc.player, target)));
+			return !target.isAlive();
+		} finally {
+			drop(); j.halt(); busy = false;
+			if (!j.dead) {
+				if (!had.isEmpty() && !ItemStack.isSameItemSameComponents(mc.player.getInventory().getItem(oldSlot), had)) {
+					int i = bag(s -> ItemStack.isSameItemSameComponents(s, had));
+					if (i >= 9 && j.openBag("the work tool back in its slot")) { j.bagClick(i, oldSlot, ContainerInput.SWAP); j.closeBag(); }
+				}
+				if (mc.player.getInventory().getSelectedSlot() != oldSlot) j.click(mc.options.keyHotbarSlots[oldSlot]);
+				j.turn(yaw, pitch, 40, .1); j.toYaw = toYaw; j.toPitch = toPitch; j.aiming = aiming;
+				for (var k : keys) if (k != mc.options.keyUse && k != mc.options.keyAttack) j.hold(k);
+			}
 		}
 	}
 

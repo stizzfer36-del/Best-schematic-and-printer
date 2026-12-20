@@ -10,6 +10,10 @@ public final class Speed {
 	public static void start(Minecraft mc) {
 		if (set) return; set = true; ClientTickEvents.START_CLIENT_TICK.register(c -> ticks++); if (X == 1) return;
 		try { var f = DeltaTracker.Timer.class.getDeclaredField("msPerTick"); f.setAccessible(true); f.setFloat(mc.getDeltaTracker(), 50 / X); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+		// Only the disposable game-test client. Long crop waits must not enter AFK throttling.
+		mc.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
+		mc.options.framerateLimit().set(260);
+		if("wildfarm".equals(System.getenv("BP_TEST"))||"minewild".equals(System.getenv("BP_TEST"))){mc.options.renderDistance().set(5);mc.options.simulationDistance().set(5);}
 		mc.options.enableVsync().set(false); Printer.byTick = true; Printer.clock = () -> now() / 1_000_000; // the camera turns by game time, not by the clock on the wall
 	}
 	/** Game time in nanoseconds. */

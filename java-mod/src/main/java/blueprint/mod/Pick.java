@@ -1,0 +1,156 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.*;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.enchantment.*;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.*;
+import net.minecraft.tags.ItemTags;
+
+/** The hands of the miner: take the right tool, break one block, shut a hole, set a torch. One block at a time, with the crosshair on it, as a player does. */
+final class Pick {
+	/** What grows or lies in the ground by itself. Anything else may belong to somebody and is left alone. */
+	static final Set<Block> NATURAL = new HashSet<>(List.of(Blocks.STONE, Blocks.DEEPSLATE, Blocks.COBBLESTONE, Blocks.COBBLED_DEEPSLATE, Blocks.ANDESITE, Blocks.DIORITE, Blocks.GRANITE, Blocks.TUFF, Blocks.CALCITE, Blocks.SMOOTH_BASALT, Blocks.BASALT, Blocks.DRIPSTONE_BLOCK, Blocks.POINTED_DRIPSTONE,
+		Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.MUD, Blocks.CLAY, Blocks.GRAVEL, Blocks.SAND, Blocks.RED_SAND, Blocks.SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.MOSS_BLOCK, Blocks.SNOW_BLOCK, Blocks.SNOW, Blocks.ICE, Blocks.PACKED_ICE,
+		Blocks.NETHERRACK, Blocks.BLACKSTONE, Blocks.INFESTED_STONE, Blocks.INFESTED_DEEPSLATE, Blocks.OBSIDIAN, Blocks.SHORT_GRASS, Blocks.TALL_GRASS, Blocks.FERN, Blocks.GLOW_LICHEN));
+	static { for (Ore o : Ore.values()) NATURAL.addAll(o.blocks); }
+	/** What a hole is shut with, the cheapest first. */
+	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
+
+	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
+	Pick(Printer.Job j) { this.j = j; s = j.sight; }
+	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
+
+	// ---- tools ----
+	static int level(ItemStack t, ResourceKey<Enchantment> of) { for (var e : t.getEnchantments().entrySet()) if (e.getKey().is(of)) return e.getIntValue(); return 0; }
+	/** Ticks to break this block with this tool, standing on the ground: the game's own formula, hardness times 30 (or 100 with the wrong tool) over the speed, and the 5 ticks it waits before the next one. */
+	int ticks(ItemStack t, BlockState b) {
+		float hard = b.getDestroySpeed(j.level, BlockPos.ZERO); if (hard < 0) return 1 << 20; if (hard == 0) return 1; float v = t.getDestroySpeed(b); int e = level(t, Enchantments.EFFICIENCY); if (v > 1 && e > 0) v += e * e + 1; var p = j.mc.player;
+		if (p.hasEffect(MobEffects.HASTE)) v *= 1 + .2f * (p.getEffect(MobEffects.HASTE).getAmplifier() + 1); if (p.hasEffect(MobEffects.MINING_FATIGUE)) v *= .3f; v *= (float) p.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
+		double step = v / hard / (!b.requiresCorrectToolForDrops() || t.isCorrectToolForDrops(b) ? 30 : 100); return step >= 1 ? 1 : (int) Math.ceil(1 / step) + 5;
+	}
+	/** Where in the bag the best tool for this block is. -1: none that gives the drop. For what drops more with Fortune the tool with the most of it, otherwise the fastest. */
+	int tool(BlockState b) {
+		var l = j.bag(); int best = -1; double top = 1e9; boolean rich = Ore.of(b) != null; 
+		for (int i = 0; i < l.size(); i++) {
+			ItemStack t = l.get(i); boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) && !(spend && t.getMaxDamage() - t.getDamageValue() > 2) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
+			double v = ticks(t, b) - (rich ? 1000 * level(t, Enchantments.FORTUNE) : 0) + (t.isDamageableItem() ? 0 : .5) + (i == j.mc.player.getInventory().getSelectedSlot() ? -.2 : 0); if (v < top) { top = v; best = i; }
+		}
+		return best;
+	}
+	/** Blocks of rock the pickaxes in the bag are still good for. Some are kept for the way home. */
+	int left() { int n = 0; BlockState d = Blocks.DEEPSLATE.defaultBlockState(); for (ItemStack t : j.bag()) if (t.is(ItemTags.PICKAXES) && !Care.worn(t) && t.isCorrectToolForDrops(d)) n += t.isDamageableItem() ? t.getMaxDamage() - t.getDamageValue() : 9999; return n; }
+	private final Map<Block, Integer> cost = new IdentityHashMap<>(); private long costAt = -999;
+	/** Ticks for this block with the best tool in the bag; a very large number when it cannot or may not be broken. */
+	int ticks(BlockState b) {
+		if (j.age - costAt > 600) { cost.clear(); costAt = j.age; }
+		return cost.computeIfAbsent(b.getBlock(), k -> { if (!NATURAL.contains(k)) return 1 << 20; int i = tool(b); return i < 0 ? 1 << 20 : ticks(j.bag().get(i), b); });
+	}
+	/** Into the hand, also from the bag. */
+	boolean take(int i) {
+		if (i < 0) return false; var inv = j.mc.player.getInventory(); if (i < 9) { if (inv.getSelectedSlot() != i) j.click(j.mc.options.keyHotbarSlots[i]); return true; }
+		int to = -1; double least = 1e9; for (int k = 0; k < 9; k++) { ItemStack t = inv.getItem(k); double v = t.isEmpty() ? -1 : t.is(ItemTags.PICKAXES) || t.is(ItemTags.SWORDS) ? 50 : t.is(Items.TORCH) ? 40 : Care.plain(t) ? 30 : PLUGS.contains(t.getItem()) ? 20 : 5; if (v < least) { least = v; to = k; } }
+		if (!j.openBag("a tool from the bag")) return false; j.bagClick(i, to, ContainerInput.SWAP); j.closeBag(); if (inv.getSelectedSlot() != to) j.click(j.mc.options.keyHotbarSlots[to]); return true;
+	}
+	int plug() { int best = -1, most = 0; for (Item it : PLUGS) { int n = j.count(it); if (n > most) { most = n; Item k = it; best = j.find(x -> x.is(k)); } } return best; }
+	int plugCount() { int n = 0; for (Item it : PLUGS) n += j.count(it); return n; }
+
+	// ---- aiming ----
+	record Aim(float yaw, float pitch, double far, double turn) { }
+	/** A point of this block in clear view and in reach, the one that needs the least turning. */
+	Aim see(BlockPos p) {
+		var shape = j.level.getBlockState(p).getShape(j.level, p); if (shape.isEmpty()) return null; AABB b = shape.bounds().move(p); Vec3 eye = j.mc.player.getEyePosition(); Aim best = null; float yaw = j.mc.player.getYRot(), pitch = j.mc.player.getXRot();
+		for (Direction f : Direction.values()) for (double u : new double[]{.5, .2, .8}) for (double v : new double[]{.5, .2, .8}) {
+			double x = b.minX + (b.maxX - b.minX) * u, y = b.minY + (b.maxY - b.minY) * v, z = b.minZ + (b.maxZ - b.minZ) * (f.getAxis() == Direction.Axis.X ? u : v);
+			switch (f) { case UP -> y = b.maxY; case DOWN -> y = b.minY; case EAST -> x = b.maxX; case WEST -> x = b.minX; case SOUTH -> z = b.maxZ; case NORTH -> z = b.minZ; }
+			Vec3 d = new Vec3(x, y, z).subtract(eye); if (d.x * f.getStepX() + d.y * f.getStepY() + d.z * f.getStepZ() >= -.02) continue; double far = d.length(); if (far > Planner.REACH || far < .05) continue;
+			float a = (float) Printer.Job.yaw(d.x, d.z), c = (float) Printer.Job.pitch(d); double turn = Math.hypot(Mth.wrapDegrees(a - yaw), c - pitch); if (best != null && turn >= best.turn) continue;
+			BlockHitResult h = j.level.clip(new ClipContext(eye, eye.add(d.scale((far + .05) / far)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, j.mc.player)); if (h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(p)) best = new Aim(a, c, far, turn);
+		}
+		return best;
+	}
+	boolean hit(BlockPos p) { return j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && p.equals(h.getBlockPos()); }
+	private boolean gone(BlockPos p) { BlockState b = j.level.getBlockState(p); return b.getCollisionShape(j.level, p).isEmpty() && (b.isAir() || !b.getFluidState().isEmpty() || b.getShape(j.level, p).isEmpty()); }
+	private boolean falling(BlockPos p) { return !j.level.getEntitiesOfClass(FallingBlockEntity.class, new AABB(p).expandTowards(0, 6, 0)).isEmpty(); }
+
+	// ---- breaking ----
+	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot; overhead only the one that is in the way of a step up, and no gravel. */
+	boolean cut(BlockPos p) {
+		BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column"); var attack = j.mc.options.keyAttack;
+		try {
+			for (int again = 0; again < 30; again++) {
+				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
+				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
+				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { j.release(attack); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
+				j.say("dig", Printer.name(b)); int limit = torch ? 20 : ticks(b) * 2 + 60;
+				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
+					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
+					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
+				}
+				if (j.level.getBlockState(p).getBlock() == b.getBlock()) return no(Printer.name(b) + " did not break");
+				brokeAt = j.age; broken++; dug.add(p.immutable()); s.touch(p); s.into(j.mc, p);
+				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; j.release(attack); j.tick(); s.touch(p); }
+			}
+			return no("it keeps falling in");
+		} finally { if (!j.dead) { j.release(attack); j.aiming = false; } }
+	}
+
+	// ---- shutting ----
+	/** Lava or water in this cell or beside it, as far as it was seen; sources first. */
+	BlockPos leak(BlockPos p) {
+		BlockPos best = null; for (Direction d : Direction.values()) { BlockPos n = p.relative(d); if (s.wet(n) && (best == null || s.get(n).getFluidState().isSource())) best = n; } return best != null ? best : s.wet(p) ? p : null;
+	}
+	/** Keeps what was just opened dry: puts a block into every lava and water cell beside it, or into the hole itself. False: the hole is shut again. */
+	boolean calm(BlockPos p) {
+		for (int n = 0; n < 8; n++) {
+			BlockPos l = leak(p); if (l == null) return true; boolean lava = s.lava(l); j.say(lava ? "shut out lava" : "shut out water", l.toShortString());
+			if (put(l)) { j.ticks(lava ? 2 : 8); s.into(j.mc, p); s.touch(p); continue; }
+			put(p); return no((lava ? "lava" : "water") + " at " + l.toShortString());
+		}
+		put(p); return no("too much lava or water");
+	}
+	/** One solid block into this cell, from where the character stands. */
+	boolean put(BlockPos c) { int i = plug(); if (i < 0) return no("nothing to shut it with"); Item it = j.bag().get(i).getItem(); if (!set(c, i, Block.byItem(it).defaultBlockState())) return false; plugs++; filled.add(c.immutable()); dug.remove(c); return true; }
+	private boolean set(BlockPos c, int slot, BlockState want) {
+		if (!want.getCollisionShape(j.level, c).isEmpty() && new AABB(c).intersects(j.mc.player.getBoundingBox())) return no("the character stands there"); BlockState was = j.level.getBlockState(c); if (!was.canBeReplaced()) return no("something is there");
+		for (int again = 0; again < 2; again++) {
+			Planner.Click a = Planner.aimFrom(j.level, j.mc.player, j.bag().get(slot), c, want, j.feet(), j.mc.player.getEyePosition(), Planner.REACH, false); if (a == null) return no("no place to click for " + c.toShortString());
+			j.release(j.mc.options.keyAttack); Item it = j.bag().get(slot).getItem(); if (!take(slot)) return false; ItemStack hand = j.mc.player.getMainHandItem(); if (!hand.is(it)) return no("not in hand"); slot = j.mc.player.getInventory().getSelectedSlot();
+			for (int n = 0; n < 30 && !j.hits(a, hand, want, c); n++) { j.look(a.yaw(), a.pitch()); j.tick(); }
+			j.aiming = false; if (!j.hits(a, hand, want, c)) continue; j.pr().clicks++; j.click(j.mc.options.keyUse);
+			for (int n = 0; n < 10 && j.level.getBlockState(c).getBlock() != want.getBlock(); n++) j.tick(); s.touch(c); if (j.level.getBlockState(c).getBlock() == want.getBlock()) return true;
+		}
+		return no("could not place at " + c.toShortString());
+	}
+	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
+	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
+	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
+	boolean torch(Direction going) {
+		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
+		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
+			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); torches++; return true; }
+		}
+		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
+			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); torches++; return true; }
+		}
+		return no("no place for a torch");
+	}
+	/** Torches from the coal and sticks in the bag. */
+	boolean craftTorches() {
+		int coal = j.find(x -> x.is(Items.COAL) || x.is(Items.CHARCOAL)), stick = j.find(x -> x.is(Items.STICK)); if (coal < 0 || stick < 0 || j.bag().stream().noneMatch(ItemStack::isEmpty) || !j.openBag("make torches")) return false; int had = j.count(Items.TORCH);
+		try { var m = j.mc.player.inventoryMenu; if (!m.getCarried().isEmpty()) return false; int a = Printer.Job.place(coal), b = Printer.Job.place(stick); j.bagClick(a, 0, ContainerInput.PICKUP); j.bagClick(1, 0, ContainerInput.PICKUP); j.bagClick(b, 0, ContainerInput.PICKUP); j.bagClick(3, 0, ContainerInput.PICKUP);
+			for (int t = 0; t < 20 && !m.getSlot(0).getItem().is(Items.TORCH); t++) j.tick(); if (m.getSlot(0).getItem().is(Items.TORCH)) j.bagClick(0, 0, ContainerInput.QUICK_MOVE); j.bagClick(1, 0, ContainerInput.QUICK_MOVE); j.bagClick(3, 0, ContainerInput.QUICK_MOVE);
+		} finally { if (!j.dead) j.closeBag(); }
+		j.ticks(3); return j.count(Items.TORCH) > had;
+	}
+}

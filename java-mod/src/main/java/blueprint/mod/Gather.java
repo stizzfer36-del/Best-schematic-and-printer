@@ -1,0 +1,387 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.*;
+import net.minecraft.tags.*;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+
+/** One job at a time. The marked volume is a hard limit for harvesting, never an implicit permission to dig elsewhere. */
+final class Gather {
+	static BlockPos a,b;
+	static boolean auto,patch,safety=true;
+	static void reset(){Survival.recover=false;a=b=null;auto=patch=false;safety=true;}
+	static void mark(Minecraft mc,boolean first){
+		if(mc.hitResult instanceof BlockHitResult h && h.getType()==HitResult.Type.BLOCK){
+			if(first)a=h.getBlockPos();else b=h.getBlockPos();
+			MenuScreen.say(List.of("A: "+a,"B: "+b,"Volume: "+volume()));
+		}
+	}
+	static int volume(){
+		if(a==null||b==null)return 0;
+		var d=BlockPos.max(a,b).subtract(BlockPos.min(a,b));
+		if(Math.max(d.getX(),Math.max(d.getY(),d.getZ()))>=32)return 0;
+		return (d.getX()+1)*(d.getY()+1)*(d.getZ()+1);
+	}
+	static boolean ready(){return volume()>0&&volume()<=4096;}
+	final Printer.Job j;
+	Gather(Printer.Job job){j=job;}
+	boolean busy;
+	final Set<BlockPos> failed=new HashSet<>();
+	final Set<BlockPos> patched=new HashSet<>();
+	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE,Items.REDSTONE_ORE,Items.DEEPSLATE_REDSTONE_ORE,Items.NETHER_QUARTZ_ORE,Items.OBSIDIAN,Items.GLOWSTONE,Items.BLACKSTONE);
+	static final Set<Item> soil=Set.of(Items.DIRT,Items.GRASS_BLOCK,Items.COARSE_DIRT,Items.GRAVEL,Items.SAND,Items.RED_SAND,Items.CLAY,Items.MUD,Items.SOUL_SAND,Items.SOUL_SOIL);
+	static Item drop(BlockState s){
+		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return Items.WHEAT_SEEDS;
+		if(s.is(Blocks.STONE))return Items.COBBLESTONE;
+		if(s.is(Blocks.GRASS_BLOCK))return Items.DIRT;
+		if(s.is(Blocks.DEEPSLATE))return Items.COBBLED_DEEPSLATE;
+		if(s.is(Blocks.DIAMOND_ORE)||s.is(Blocks.DEEPSLATE_DIAMOND_ORE))return Items.DIAMOND;
+		if(s.is(Blocks.COAL_ORE)||s.is(Blocks.DEEPSLATE_COAL_ORE))return Items.COAL;
+		if(s.is(Blocks.IRON_ORE)||s.is(Blocks.DEEPSLATE_IRON_ORE))return Items.RAW_IRON;
+		if(s.is(Blocks.COPPER_ORE))return Items.RAW_COPPER;
+		if(s.is(Blocks.REDSTONE_ORE)||s.is(Blocks.DEEPSLATE_REDSTONE_ORE))return Items.REDSTONE;
+		if(s.is(Blocks.NETHER_QUARTZ_ORE))return Items.QUARTZ;
+		if(s.is(Blocks.GLOWSTONE))return Items.GLOWSTONE_DUST;
+		if(s.is(Blocks.CLAY))return Items.CLAY_BALL;
+		if(s.is(Blocks.CARROTS))return Items.CARROT;
+		if(s.is(Blocks.POTATOES))return Items.POTATO;
+		if(s.is(Blocks.WHEAT))return Items.WHEAT;
+		return s.getBlock().asItem();
+	}
+	private BlockPos harvest;
+	boolean insideMarked(BlockPos p){
+		return ready()&&p.getX()>=Math.min(a.getX(),b.getX())&&p.getX()<=Math.max(a.getX(),b.getX())
+			&&p.getY()>=Math.min(a.getY(),b.getY())&&p.getY()<=Math.max(a.getY(),b.getY())
+			&&p.getZ()>=Math.min(a.getZ(),b.getZ())&&p.getZ()<=Math.max(a.getZ(),b.getZ());
+	}
+	boolean harvest(BlockPos p){
+		if(!insideMarked(p))return false;
+		var state=j.level.getBlockState(p);
+		if(!(state.getBlock() instanceof CropBlock crop)||!crop.isMaxAge(state))return false;
+		harvest=p;try{return dig(p,false);}finally{harvest=null;}
+	}
+	boolean safe(BlockPos p){
+		if(!j.level.hasChunkAt(p)||p.equals(j.feet().below())||j.want.containsKey(p)&&!p.equals(harvest)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
+		var s=j.level.getBlockState(p);
+		if(!s.getFluidState().isEmpty()||s.getDestroySpeed(j.level,p)<0)return false;
+		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return true;
+		if(s.getBlock() instanceof CropBlock crop){if(!crop.isMaxAge(s))return false;}
+		else if(!s.is(BlockTags.LOGS)&&!stone.contains(s.getBlock().asItem())&&!soil.contains(s.getBlock().asItem()))return false;
+		for(Direction d:Direction.values()){
+			var q=p.relative(d); if(!j.level.hasChunkAt(q))return false;
+			if(!j.sight.knows(q))continue; // what is behind a block shows when it is gone
+			var n=j.level.getBlockState(q);
+			if(!n.getFluidState().isEmpty()||n.is(Blocks.TNT)||n.getBlock() instanceof FallingBlock&&d==Direction.UP||j.level.getBlockEntity(q)!=null)return false;
+		}
+		return !j.mc.player.getBoundingBox().move(0,-.15,0).intersects(new AABB(p));
+	}
+	boolean ground(BlockPos p){
+		if(!j.level.hasChunkAt(p)||!j.level.getFluidState(p).isEmpty()||!j.level.getFluidState(p.above()).isEmpty()||Planner.harms(j.level.getBlockState(p),j.level.getBlockState(p.below()))||!Planner.standable(j.level,p)||j.edge(p))return false;
+		for(Direction d:Direction.Plane.HORIZONTAL){
+			var q=p.relative(d);
+			if(!j.level.hasChunkAt(q)||j.level.getFluidState(q).is(FluidTags.LAVA)||j.level.getFluidState(q.below()).is(FluidTags.LAVA))return false;
+		}
+		return true;
+	}
+	boolean routeSafe(BlockPos q){
+		return ground(q);
+	}
+	boolean walk(BlockPos p,Planner.Flood f){
+		var path=f.path(p);
+		if(path==null||path.size()>64||!ground(p)||path.stream().anyMatch(q->!routeSafe(q)))return false;
+		return p.equals(j.feet())||j.walk(p,f);
+	}
+	boolean aim(BlockPos p){
+		var c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
+		if(c==null){
+			int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
+			var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
+			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
+			if(k==null){j.say("cannot reach",p.toShortString()+" "+j.level.getBlockState(p).getBlock()+", "+f.prev.size()+" cells to stand");return false;}
+			if(!walk(k.stance(),f)){
+				var options=new ArrayList<BlockPos>();
+				for(var q:f.prev.keySet())if(q.distSqr(p)<20&&ground(q))options.add(q);
+				options.sort(Comparator.comparingInt(q->f.cost.get(q)));
+				boolean reached=false;
+				for(var q:options)if(Planner.line(j.level,j.mc.player,p,q,Vec3.atBottomCenterOf(q).add(0,1.62,0))!=null&&walk(q,f)){reached=true;break;}
+				if(!reached)return false;
+			}
+			c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
+		}
+		if(c==null)return false;
+		j.releaseAll(); j.turn(c.yaw(),c.pitch(),60,.12); j.tick();
+		if(hit(p))return true;
+		j.ticks(3);
+		c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
+		if(c==null)return false;
+		j.turn(c.yaw(),c.pitch(),60,.12);j.tick();return hit(p);
+	}
+	boolean approach(BlockPos p){
+		if(!j.level.hasChunkAt(p)||j.level.getBlockState(p).isAir())return false;
+		int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
+		var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
+		var near=new ArrayList<BlockPos>();
+		for(BlockPos q:f.prev.keySet())if(q.distSqr(p)<=6&&!q.equals(j.feet())&&ground(q))near.add(q);
+		near.sort(Comparator.comparingInt(q->f.cost.get(q)));
+		for(BlockPos q:near){
+			if(Planner.line(j.level,j.mc.player,p,q,Vec3.atBottomCenterOf(q).add(0,1.62,0))==null)continue;
+			if(walk(q,f)){j.releaseAll();j.ticks(5);return true;}
+		}
+		return false;
+	}
+	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
+	boolean dig(BlockPos p,boolean quarry){
+		int floor=j.feet().getY()-1;
+		if(p.equals(j.feet().below())){
+			var f=Planner.flood(j.level,j.feet(),j.feet(),4,null,1,j::breathe);
+			for(Direction d:Direction.Plane.HORIZONTAL){
+				var move=p.relative(d);
+				if(walk(move,f)||walk(move.above(),f))break;
+			}
+		}
+		if(!safe(p)||!j.bag().stream().anyMatch(ItemStack::isEmpty))return false;
+		var s=j.level.getBlockState(p);
+		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
+		int i=j.find(x->x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
+		if(i<0&&s.requiresCorrectToolForDrops())return false;
+		if(tag==ItemTags.AXES)for(Item axe:List.of(Items.NETHERITE_AXE,Items.DIAMOND_AXE,Items.IRON_AXE,Items.STONE_AXE,Items.GOLDEN_AXE,Items.WOODEN_AXE)){
+			int at=j.find(x->x.is(axe)&&!Care.worn(x));if(at>=0){i=at;break;}
+		}
+		if(tag==ItemTags.PICKAXES)for(Item pick:List.of(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE)){
+			int at=j.find(x->x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
+			if(at>=0){i=at;break;}
+		}
+		if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
+		j.tick();
+		if(!aim(p)||!safe(p)||!j.level.getBlockState(p).is(s.getBlock()))return false;
+		for(int n=0;n<12&&!j.mc.player.onGround();n++)j.tick();
+		if(!j.mc.player.onGround()||!hit(p))return false;
+		if(s.requiresCorrectToolForDrops()&&!j.mc.player.getMainHandItem().isCorrectToolForDrops(s))return false;
+		j.say(s.is(BlockTags.LOGS)?"chop":"mine",p.toShortString());
+		j.hold(j.mc.options.keyAttack);
+		try{for(int n=0;n<240&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
+		finally{if(!j.dead)j.release(j.mc.options.keyAttack);}
+		j.sight.touch(p);j.sight.into(j.mc,p); // lava that was behind it: shut at once, before it runs
+		for(Direction d:Direction.values())if(j.sight.lava(p.relative(d))){j.miner.pick.calm(p);break;}
+		j.ticks(5);
+		if(!j.level.getBlockState(p).isAir())return false;
+		if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}
+		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
+			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
+		}
+		return true;
+	}
+	void sweep(Item need){
+		var l=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(16));
+		l.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
+		for(var e:l){
+			if(!e.isAlive()||!e.getItem().is(need))continue;
+			var q=e.blockPosition();if(!ground(q))continue;
+			var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
+			if(walk(q,f))j.ticks(6);
+		}
+	}
+	boolean collect(BlockPos p){
+		var was=Planner.seen;if(was==null)return collect1(p);
+		// the few cells round the spot where it broke: the drop was seen falling there, the ground beside a trunk is walked round as anybody would
+		Planner.seen=q->was.test(q)||Math.abs(q.getX()-p.getX())<=2&&Math.abs(q.getZ()-p.getZ())<=2&&q.getY()<=p.getY()+1&&q.getY()>=p.getY()-6&&!j.level.getBlockState(q.below()).getFluidState().is(net.minecraft.tags.FluidTags.LAVA);
+		try{return collect1(p);}finally{Planner.seen=was;}
+	}
+	private boolean collect1(BlockPos p){
+		j.ticks(6);
+		AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);
+		for(int pass=0;pass<12;pass++){
+			var items=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive());
+			if(items.isEmpty())return true;
+			items.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
+			{var d=items.getFirst().position().subtract(j.mc.player.getEyePosition());j.turn((float)Printer.Job.yaw(d.x,d.z),(float)Printer.Job.pitch(d),30,3);j.ticks(2);} // where it fell: looked at, so that the ground there is known
+			boolean moved=false;var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
+			for(var e:items){
+				BlockPos q=e.blockPosition();
+				if(!ground(q)){
+					for(Direction d:Direction.Plane.HORIZONTAL)if(ground(q.relative(d))){q=q.relative(d);break;}
+					if(!ground(q))continue;
+				}
+				if(walk(q,f)){j.ticks(5);moved=true;break;}
+			}
+			if(!moved)break;
+		}
+		return j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty();
+	}
+	/** Blocks with this drop (or logs) that the character has seen. Only the quarry the owner marked is gone through cell by cell: there everything goes. */
+	List<BlockPos> candidates(Item need,boolean logs){
+		List<BlockPos> out=new ArrayList<>();
+		boolean local=(j.survival.active||roam)&&!ready();
+		if(!local&&!ready())return out;
+		var at=j.feet();
+		if(need==null&&!logs){
+			if(!ready())return out;
+			for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(!failed.contains(p)&&p.distManhattan(at)<=48&&safe(p))out.add(p.immutable());
+			out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));
+			return out;
+		}
+		for(var p:j.sight.all(s->logs?s.is(BlockTags.LOGS):drop(s)==need)){
+			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(at)>(local?64:48)||!safe(p))continue;
+			if(local?j.survival.stations.contains(p)||made(p):!insideMarked(p))continue;
+			if(local&&j.sight.get(p).is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
+			out.add(p);
+		}
+		out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
+		return out;
+	}
+	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
+	static final Set<BlockPos> ours=new HashSet<>();
+	/** Gathering for a build without a marked area: only what is wild. */
+	boolean roam;
+	/** Blocks that people make or put down. */
+	static boolean madeBlock(net.minecraft.world.level.block.state.BlockState b){
+		return b.is(BlockTags.PLANKS)||b.is(BlockTags.WOOL)||b.is(BlockTags.BEDS)||b.is(BlockTags.DOORS)||b.is(BlockTags.FENCES)||b.is(BlockTags.WALLS)||b.is(BlockTags.STAIRS)||b.is(BlockTags.SLABS)||b.is(BlockTags.SIGNS)||b.is(BlockTags.TRAPDOORS)
+			||b.is(Blocks.CHEST)||b.is(Blocks.BARREL)||b.is(Blocks.FURNACE)||b.is(Blocks.CRAFTING_TABLE)||b.is(Blocks.TORCH)||b.is(Blocks.WALL_TORCH)||b.is(Blocks.FARMLAND)||b.is(Blocks.BRICKS)||b.is(Blocks.STONE_BRICKS)||b.is(Blocks.GLASS)||b.is(Blocks.GLASS_PANE)||b.is(Blocks.LANTERN)||b.is(Blocks.LADDER)||b.is(Blocks.SMOOTH_STONE)||b.is(Blocks.DIRT_PATH)||b.is(Blocks.HAY_BLOCK);
+	}
+	/** Looks like somebody's work: touching a made block, or part of the owner's build. Left alone. */
+	boolean made(BlockPos p){
+		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
+		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
+		return false;
+	}
+	private BlockPos looked;private long lookedAt=-9999;
+	/** Turns once round on the spot, as anybody does who looks for something. False: did that here already. */
+	boolean lookAround(){
+		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
+		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
+		for(int pitch:new int[]{35,-30})for(int i=1;i<=4;i++){j.turn(yaw+90*i,pitch,60,2);j.ticks(3);} // the ground first, then what is above eye level
+		return true;
+	}
+	String clear(){
+		busy=true;int n=0;
+		try{
+			while(n<4096){
+				var todo=candidates(null,false);if(todo.isEmpty())break;
+				int before=n;
+				for(var p:todo){
+					if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8)return "Quarry paused: rest and eat";
+					if(j.bag().stream().noneMatch(ItemStack::isEmpty))return "Quarry paused: empty the inventory";
+					if(dig(p,true))n++;else failed.add(p);j.breathe();
+				}
+				if(n==before)break;
+			}
+			int left=0;
+			for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(!j.level.hasChunkAt(p)||!j.level.getBlockState(p).isAir())left++;
+			var lo=BlockPos.min(a,b);var hi=BlockPos.max(a,b);
+			var box=new AABB(lo.getX(),lo.getY()-5,lo.getZ(),hi.getX()+1,hi.getY()+2,hi.getZ()+1);
+			int drops=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,box,e->e.isAlive()).stream().mapToInt(e->e.getItem().getCount()).sum();
+			return "Quarry: "+n+" drops collected, "+left+" blocks remain, "+drops+" dropped items remain (protected, unreachable or unsupported)";
+		}finally{busy=false;}
+	}
+	boolean food(){
+		if((!auto&&!j.survival.active)||busy)return false;busy=true;
+		try{return j.survival.huntFood()||obtain(Items.CARROT,1,0)||obtain(Items.POTATO,1,0);}finally{busy=false;}
+	}
+	/** Something the build needs is in no chest and not in the bag. In survival it is got by itself, when the character is ready for the trip; otherwise it says what is missing and stops. */
+	boolean fetch(){
+		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers())return false;
+		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf);
+		if(!miss.isEmpty()){Ready.tell(j,"Needs "+Math.max(1,j.shortBy)+" more "+new ItemStack(j.shortOf).getHoverName().getString()+". To get it "+(trip==Ready.Trip.SURFACE?"near home":"under ground")+" it is missing: "+String.join(", ",miss));return false;}
+		if(ore!=null)return mine(ore);
+		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;roam=true;
+		try{
+			int minimum=Math.max(1,j.shortBy);
+			if(j.survival.active){
+				int batch=Math.max(minimum,Math.min(16,j.survival.missing(j.shortOf)));
+				j.survival.supply(j.shortOf,batch);
+			}
+			if(j.count(j.shortOf)<minimum&&!obtain(j.shortOf,minimum,0))return false;
+			j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));return true;
+		}finally{busy=false;Planner.seen=seen;roam=false;}
+	}
+	/** Ore for the build: the miner goes for it from here and comes back to this spot. */
+	private boolean mine(Ore ore){
+		busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
+		try{int need=Math.max(1,j.shortBy)-j.count(j.shortOf);Miner.target=ore;Miner.amount=Math.max(need,1);Miner.back=true;j.say("go mining",ore.key()+" for the build");String end=j.miner.run();j.say("back from mining",end);
+			if(j.count(j.shortOf)<Math.max(1,j.shortBy))return false;j.shortOf=null;j.shortBy=0;return true;}
+		finally{busy=false;j.home=home;Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
+	}
+	private static Item item(String name){
+		for(Item i:BuiltInRegistries.ITEM)if(BuiltInRegistries.ITEM.getKey(i).toString().equals("minecraft:"+name))return i;
+		return null;
+	}
+	boolean obtain(Item need,int amount,int depth){
+		if(depth>4||amount>64)return false;
+		if(depth==0)failed.clear();
+		if(j.count(need)>=amount)return true;
+		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
+		for(int pass=0;pass<4;pass++){
+			int before=j.count(need);
+			var targets=candidates(need,false);
+			if(targets.isEmpty()&&lookAround())targets=candidates(need,false);
+			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
+			for(BlockPos p:targets){
+				if(!dig(p,false)&&!(approach(p)&&dig(p,false))){
+
+					failed.add(p);
+					if(stone.contains(j.level.getBlockState(p).getBlock().asItem()))j.say("missed ore",p.toShortString()+" safe "+safe(p)+" hand "+j.mc.player.getMainHandItem());
+				}
+				if(j.count(need)>=amount)return true;
+			}
+			if(!targets.isEmpty()){j.ticks(8);sweep(need);}
+			if(j.count(need)>=amount)return true;
+			if(before==j.count(need)){
+				if(j.survival.active&&j.survival.exploreFor(need))continue;
+				break;
+			}
+			// Moving or removing a neighbour can expose a face which was previously blocked.
+			failed.removeAll(targets);
+		}
+		String name=BuiltInRegistries.ITEM.getKey(need).getPath();
+		for(int n=0;n<64&&j.count(need)<amount;n++){
+			Item in=null;int[] slots={1,2,3,4};
+			if(name.endsWith("_planks")){
+				String wood=name.substring(0,name.length()-7);
+				in=item(wood+"_log");if(in==null)in=item(wood+"_stem");slots=new int[]{1};
+			}else if(need==Items.STICK||need==Items.CRAFTING_TABLE){
+				if(need==Items.STICK)slots=new int[]{1,3};
+				for(var stack:j.bag())if(stack.is(ItemTags.PLANKS)&&stack.getCount()>=slots.length){in=stack.getItem();break;}
+				if(in==null){
+					for(var stack:j.bag())if(stack.is(ItemTags.LOGS)){in=planks(stack.getItem());if(in!=null)break;}
+					if(in==null){if(candidates(null,true).isEmpty())lookAround();for(var p:candidates(null,true)){in=planks(drop(j.level.getBlockState(p)));if(in!=null)break;}}
+				}
+			}else if(need==Items.STONE_BRICKS)in=Items.STONE;
+			else if(need==Items.SANDSTONE)in=Items.SAND;
+			else if(need==Items.POLISHED_ANDESITE)in=Items.ANDESITE;
+			else if(need==Items.POLISHED_DIORITE)in=Items.DIORITE;
+			else if(need==Items.POLISHED_GRANITE)in=Items.GRANITE;
+			else if(need==Items.CLAY)in=Items.CLAY_BALL;
+			else if(need==Items.SNOW_BLOCK)in=Items.SNOWBALL;
+			else if(need==Items.BRICKS)in=Items.BRICK;
+			else if(need==Items.GLOWSTONE)in=Items.GLOWSTONE_DUST;
+			else if(need==Items.QUARTZ_BLOCK)in=Items.QUARTZ;
+			if(in==null||!obtain(in,slots.length,depth+1)||!craft(in,need,slots))return false;
+		}
+		return j.count(need)>=amount;
+	}
+	Item planks(Item log){return item(BuiltInRegistries.ITEM.getKey(log).getPath().replaceFirst("_(log|stem)$","_planks"));}
+	boolean craft(Item in,Item out,int[] slots){
+		int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
+		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
+		var m=j.mc.player.inventoryMenu;
+		try{
+			if(!m.getCarried().isEmpty())return false;
+			for(int s=1;s<=4;s++)if(!m.getSlot(s).getItem().isEmpty())return false;
+			int src=Printer.Job.place(i);
+			if(!m.getSlot(src).getItem().is(in))return false;
+			j.bagClick(src,0,ContainerInput.PICKUP);
+			for(int s:slots)j.bagClick(s,1,ContainerInput.PICKUP);
+			if(!m.getCarried().isEmpty())j.bagClick(src,0,ContainerInput.PICKUP);
+			for(int t=0;t<20&&!m.getSlot(0).getItem().is(out);t++)j.tick();
+			if(!m.getSlot(0).getItem().is(out))return false;
+			j.bagClick(0,0,ContainerInput.QUICK_MOVE);
+		}finally{if(!j.dead)j.closeBag();}
+		j.ticks(3);return j.count(out)>before;
+	}
+}

@@ -172,6 +172,7 @@ final class Planner {
 	static Vec3 eye(Level l, BlockPos c, int up) { return new Vec3(c.getX() + .5, floorY(l, c) + up + (crouching ? CROUCH_EYE : 1.62), c.getZ() + .5); }
 	/** Good to walk over, not to work from. */
 	private static boolean walkable(Level l, BlockPos c) {
+		if (seen != null && !seen.test(c.below())) return false;
 		BlockState b = l.getBlockState(c.below());
 		return standable(l, c) || b.getBlock() instanceof net.minecraft.world.level.block.StairBlock && l.getBlockState(c).getCollisionShape(l, c).isEmpty() && l.getBlockState(c.above()).getCollisionShape(l, c.above()).isEmpty();
 	}
@@ -216,8 +217,10 @@ final class Planner {
 	static Set<BlockPos> flooded = Set.of();
 	/** On a long walk over open country: keep out of what burns, pricks or swallows. The build itself is never asked this. */
 	static boolean travel;
-	private static boolean harms(BlockState s, BlockState floor) { Block b = s.getBlock(), f = floor.getBlock(); return b instanceof BaseFireBlock || b instanceof SweetBerryBushBlock || b instanceof PowderSnowBlock || b instanceof WebBlock || b instanceof WitherRoseBlock || f instanceof MagmaBlock || f instanceof CampfireBlock || f instanceof PowderSnowBlock; }
-	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !flooded.contains(p) && !(travel && l.hasChunkAt(p) && harms(l.getBlockState(p), l.getBlockState(p.below()))) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
+	/** While gathering and mining: only cells the character has seen count as a way (Sight). null: everything loaded, for building. */
+	static java.util.function.Predicate<BlockPos> seen;
+	static boolean harms(BlockState s, BlockState floor) { Block b = s.getBlock(), f = floor.getBlock(); return b instanceof BaseFireBlock || b instanceof SweetBerryBushBlock || b instanceof PowderSnowBlock || b instanceof WebBlock || b instanceof WitherRoseBlock || f instanceof MagmaBlock || f instanceof CampfireBlock || f instanceof PowderSnowBlock; }
+	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return (seen == null || seen.test(p)) && !flooded.contains(p) && !(travel && l.hasChunkAt(p) && harms(l.getBlockState(p), l.getBlockState(p.below()))) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
 
 	/** Stance must be reachable now, and must still have a way home after the block is placed. */
 	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe) { return plan(l, p, stack, t, want, now, safe, planned, bad, breathe, 0, List::getFirst); }

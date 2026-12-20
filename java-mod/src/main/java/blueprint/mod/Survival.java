@@ -1,0 +1,371 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.inventory.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.tags.*;
+import net.minecraft.world.phys.*;
+import net.minecraft.world.entity.animal.*;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.monster.Monster;
+
+/** Survival coordinator. Uses the Printer's input thread, normal inventory clicks and permission gates. */
+final class Survival {
+	private static final Set<String> FOOD_ANIMALS=Set.of("cow","pig","sheep","rabbit");
+	static boolean recover;
+	final Printer.Job j;
+	final Gather g;
+	final Set<BlockPos> stations=new HashSet<>();
+	boolean active;
+	private BlockPos table,furnace;
+	private Class<?> opening;
+	private long lastSurvey=-100;
+	private Item wood;
+	Survival(Printer.Job j){this.j=j;g=j.gather;}
+	boolean owns(Screen s){
+		return opening!=null&&s instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> screen
+			&&screen.getMenu()==j.mc.player.containerMenu&&opening.isInstance(screen.getMenu());
+	}
+	void vitals(){
+		if(j.age-lastSurvey<10)return;
+		lastSurvey=j.age;
+		var player=j.mc.player;
+		if(player.getHealth()<=6||player.isOnFire())throw new Printer.Halt("unsafe health or fire: take control");
+		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight())
+			throw new Printer.Halt("hostile nearby: move to safety");
+		if(darkUnsafe())
+			throw new Printer.Halt("dark outside: find shelter or light");
+	}
+	private boolean darkUnsafe(){
+		BlockPos feet=j.feet();
+		return j.level.isDarkOutside()&&j.level.canSeeSky(feet)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,feet)<8;
+	}
+	final Set<BlockPos> trees=new HashSet<>();
+	boolean tree(BlockPos p){
+		if(trees.contains(p))return true;
+		if(!looksLikeTree(p))return false;
+		trees.add(p.immutable());return true;
+	}
+	boolean looksLikeTree(BlockPos p){
+		for(int y=0;y<12;y++){
+			BlockPos q=p.above(y);
+			var s=j.sight.get(q);if(s!=null&&s.is(BlockTags.LEAVES))return true;
+			if(!j.level.getBlockState(q).is(BlockTags.LOGS))break;
+			for(Direction d:Direction.Plane.HORIZONTAL){var n=j.sight.get(q.relative(d));if(n!=null&&n.is(BlockTags.LEAVES))return true;}
+		}
+		return false;
+	}
+	int missing(Item it){
+		int n=0;
+		for(var e:j.want.entrySet())if(Steps.item(e.getValue())==it&&!Placement.secondHalf(e.getValue())&&!Placement.done(j.level.getBlockState(e.getKey()),e.getValue()))n++;
+		return n;
+	}
+	final Set<BlockPos> visited=new HashSet<>();
+	static boolean safeFoodAnimal(Animal a) {
+		return a != null && a.isAlive() && !a.isBaby() && !a.hasCustomName() && !a.isLeashed()
+			&& (!(a instanceof TamableAnimal t) || !t.isTame())
+			&& FOOD_ANIMALS.contains(BuiltInRegistries.ENTITY_TYPE.getKey(a.getType()).getPath());
+	}
+	boolean huntFood() {
+		var player=j.mc.player;
+		if(j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
+		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),Survival::safeFoodAnimal);
+		animals.sort(Comparator.comparingDouble(a->a.distanceToSqr(player)));
+		for(Animal animal:animals){
+			if(Math.abs(animal.getY()-player.getY())>6)continue;
+			int before=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
+				+j.count(Items.COOKED_BEEF)+j.count(Items.COOKED_PORKCHOP)+j.count(Items.COOKED_MUTTON)+j.count(Items.COOKED_RABBIT);
+			if(!j.fight.forage(animal,240))continue;
+			g.collect(animal.blockPosition());
+			for(Item food:List.of(Items.BEEF,Items.PORKCHOP,Items.MUTTON,Items.RABBIT,Items.COOKED_BEEF,Items.COOKED_PORKCHOP,Items.COOKED_MUTTON,Items.COOKED_RABBIT))g.sweep(food);
+			int after=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
+				+j.count(Items.COOKED_BEEF)+j.count(Items.COOKED_PORKCHOP)+j.count(Items.COOKED_MUTTON)+j.count(Items.COOKED_RABBIT);
+			if(after>before){j.say("food collected",(after-before)+" meat from a "+animal.getType().toShortString());return true;}
+		}
+		if(harvestMarkedCrop())return j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0;
+		return false;
+	}
+	boolean harvestMarkedCrop(){
+		if(!Gather.ready())return false;
+		for(var p:BlockPos.betweenClosed(BlockPos.min(Gather.a,Gather.b),BlockPos.max(Gather.a,Gather.b))){
+			if(!j.level.hasChunkAt(p))continue;
+			var state=j.level.getBlockState(p);
+			if(state.getBlock() instanceof CropBlock crop&&crop.isMaxAge(state)&&g.insideMarked(p)&&harvestAndReplant(p.immutable()))return true;
+		}
+		return false;
+	}
+	boolean explore(boolean woodSearch){
+		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
+		g.lookAround();var at=j.feet();visited.add(at);
+		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
+		double best=-1;BlockPos goal=null;
+		for(var p:f.prev.keySet()){
+			if(f.cost.get(p)>38||p.distManhattan(at)<10||p.distManhattan(j.home)>60||!g.ground(p))continue;
+			double score=36;
+			for(var v:visited)score=Math.min(score,p.distManhattan(v));
+			if(score<8)continue;
+			for(Direction d:Direction.Plane.HORIZONTAL){
+				var q=p.relative(d);
+				var s=j.sight.get(q);if(s!=null&&(woodSearch?s.is(BlockTags.LOGS):s.is(Blocks.SHORT_GRASS)))score+=40;
+			}
+			score-=f.cost.get(p)*.18;
+			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+		}
+		if(goal==null)return false;
+		j.say("explore",goal.toShortString());return g.walk(goal,f);
+	}
+	boolean exploreFor(Item need){
+		if(need==null||!Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need))return false;
+		if(!j.survival.active||Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
+		g.lookAround();var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
+		for(var p:f.prev.keySet()){
+			if(p.getY()>=at.getY()-3||f.cost.get(p)>55||p.distManhattan(j.home)>80||visited.contains(p)||!g.ground(p))continue;
+			double score=(at.getY()-p.getY())*1.2+(j.level.canSeeSky(p)?0:20)-f.cost.get(p)*.45;
+			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+		}
+		if(goal==null)return false;
+		visited.add(goal.immutable());j.say("explore",BuiltInRegistries.ITEM.getKey(need).getPath()+" route via "+goal.toShortString());
+		return g.walk(goal,f);
+	}
+	boolean logs(int planks){
+		if(wood==null){
+			for(ItemStack s:j.bag())if(s.is(ItemTags.PLANKS)){wood=s.getItem();break;}
+			if(wood==null)for(ItemStack s:j.bag())if(s.is(ItemTags.LOGS)){wood=g.planks(s.getItem());if(wood!=null)break;}
+			if(wood==null&&g.candidates(null,true).isEmpty())g.lookAround();
+			if(wood==null)for(BlockPos p:g.candidates(null,true)){wood=g.planks(Gather.drop(j.level.getBlockState(p)));if(wood!=null)break;}
+		}
+		return wood!=null&&g.obtain(wood,planks,0);
+	}
+	boolean sticks(int n){
+		while(j.count(Items.STICK)<n)if(!logs(2)||!g.craft(wood,Items.STICK,new int[]{1,3}))return false;
+		return true;
+	}
+	BlockPos station(Block block){
+		var at=j.feet();
+		for(var p:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,2,4)))
+			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||stations.contains(p)))return p.immutable();
+		if(j.count(block.asItem())==0)return null;
+		for(Direction dir:Direction.Plane.HORIZONTAL){
+			var p=at.relative(dir,2);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir())continue;
+			if(j.place(p,block.defaultBlockState(),false)){stations.add(p);Gather.ours.add(p.immutable());return p;}
+		}
+		return null;
+	}
+	boolean bench(){
+		if(table!=null&&j.level.getBlockState(table).is(Blocks.CRAFTING_TABLE))return true;
+		table=station(Blocks.CRAFTING_TABLE);
+		if(table==null&&logs(4)&&g.craft(wood,Items.CRAFTING_TABLE,new int[]{1,2,3,4}))table=station(Blocks.CRAFTING_TABLE);
+		return table!=null;
+	}
+	boolean open(BlockPos p,Class<?> type){
+		if(p==null||!g.aim(p)||j.mc.player.isCrouching())return false;
+		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
+		for(int t=0;t<40&&!owns(j.mc.gui.screen());t++)j.tick();
+		if(!owns(j.mc.gui.screen())){opening=null;return false;}
+		j.ticks(3);return true;
+	}
+	void close(){
+		if(!j.dead&&owns(j.mc.gui.screen())){j.later(()->j.mc.player.closeContainer());j.ticks(2);}
+		opening=null;
+	}
+	void click(int slot,int button,ContainerInput action){
+		var m=j.mc.player.containerMenu;
+		if(!owns(j.mc.gui.screen()))throw new Printer.Halt("workstation closed");
+		j.input();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handleContainerInput(m.containerId,slot,button,action,j.mc.player);});j.ticks(2);
+	}
+	boolean put(Item it,int slot){
+		var m=j.mc.player.containerMenu;
+		if(!m.getCarried().isEmpty())return false;
+		for(int i=m.slots.size()-36;i<m.slots.size();i++){
+			if(!m.getSlot(i).getItem().is(it))continue;
+			click(i,0,ContainerInput.PICKUP);click(slot,1,ContainerInput.PICKUP);
+			if(!m.getCarried().isEmpty())click(i,0,ContainerInput.PICKUP);
+			return m.getSlot(slot).getItem().is(it)||opening==FurnaceMenu.class&&slot==1;
+		}
+		return false;
+	}
+	boolean recipe(Item result,Item... grid){
+		int initial=j.count(result);
+		for(int pass=0;pass<3;pass++){
+			if(attempt(result,grid))return true;
+			j.ticks(12);
+			if(j.count(result)>initial)return true;
+			if(j.mc.gui.screen()!=null||!j.mc.player.inventoryMenu.getCarried().isEmpty())break;
+		}
+		return false;
+	}
+	boolean attempt(Item result,Item... grid){
+		j.say("craft",result.toString());
+		if(!bench()||!open(table,CraftingMenu.class)){j.say("blocked","cannot open crafting table");return false;}
+		int before=j.count(result);
+		try{
+			var m=j.mc.player.containerMenu;
+			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
+			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!put(grid[i],i+1)){j.say("craft interrupted","slot "+(i+1)+" needs "+grid[i]+", cursor "+m.getCarried());return false;}
+			for(int k=0;k<25&&!m.getSlot(0).getItem().is(result);k++)j.tick();
+			if(!m.getSlot(0).getItem().is(result)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
+			click(0,0,ContainerInput.QUICK_MOVE);
+		}finally{close();}
+		j.ticks(3);return j.count(result)>before;
+	}
+	boolean tool(Item head,Item pick){
+		if(j.count(pick)>0)return true;
+		if(!bench()||!sticks(2))return false;
+		if(pick==Items.WOODEN_PICKAXE){if(!logs(3))return false;head=wood;}
+		else if(j.count(head)<3&&!g.obtain(head,3,0))return false;
+		return recipe(pick,head,head,head,null,Items.STICK,null,null,Items.STICK);
+	}
+	boolean axe(Item result){
+		if(j.find(i->i.is(result)&&!Care.worn(i))>=0)return true;
+		if(!bench()||!sticks(2))return false;
+		Item head;
+		if(result==Items.WOODEN_AXE){if(!logs(3))return false;head=wood;}
+		else {head=result==Items.STONE_AXE?Items.COBBLESTONE:Items.IRON_INGOT;if(!g.obtain(head,3,0))return false;}
+		return recipe(result,head,head,null,head,Items.STICK,null,null,Items.STICK);
+	}
+	boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
+	boolean smelt(Item raw,Item result,int n){
+		if(j.count(result)>=n)return true;
+		if(furnace==null||!j.level.getBlockState(furnace).is(Blocks.FURNACE)){
+			Item c=Items.COBBLESTONE;
+			if(j.count(Items.FURNACE)==0&&(!g.obtain(c,8,0)||!recipe(Items.FURNACE,c,c,c,c,null,c,c,c,c)))return false;
+			furnace=station(Blocks.FURNACE);
+		}
+		int need=n-j.count(result);
+		if(furnace==null||!supply(raw,need))return false;
+		Item fuel=Items.COAL;int pieces=(need+7)/8;
+		if(j.count(fuel)<pieces&&!g.obtain(fuel,pieces,0)){
+			pieces=(need*2+2)/3;if(!logs(pieces))return false;fuel=wood;
+		}
+		if(!open(furnace,FurnaceMenu.class))return false;
+		try{
+			var m=j.mc.player.containerMenu;
+			for(int i=0;i<3;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
+			for(int i=0;i<need;i++)if(!put(raw,0))return false;
+			for(int i=0;i<pieces;i++)if(!put(fuel,1))return false;
+			for(int t=0;t<need*200+100;t++){
+				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
+				if(m.getSlot(2).getItem().getCount()>=need)break;
+				j.tick();
+			}
+			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
+		}finally{close();}
+		return j.count(result)>=n;
+	}
+	boolean supply(Item it,int n){
+		if(j.count(it)>=n)return true;
+		if(it==Items.IRON_INGOT)return smelt(n);
+		if(it==Items.STONE)return smelt(Items.COBBLESTONE,it,n);
+		if(it==Items.SMOOTH_STONE)return smelt(Items.STONE,it,n);
+		if(it==Items.GLASS)return smelt(Items.SAND,it,n);
+		if(it==Items.BAKED_POTATO)return smelt(Items.POTATO,it,n);
+		if(it==Items.WATER_BUCKET&&j.count(Items.BUCKET)==0){
+			if(!smelt(3)||!recipe(Items.BUCKET,Items.IRON_INGOT,null,Items.IRON_INGOT,null,Items.IRON_INGOT))return false;
+		}
+		if(it==Items.STICK)return sticks(n);
+		var pattern=Recipes.book.get(it);
+		if(pattern!=null){
+			if(!bench())return false;
+			int attempts=0;
+			while(j.count(it)<n&&attempts++<16){
+				for(var e:pattern.ingredients().entrySet())if(!supply(e.getKey(),e.getValue()))return false;
+				if(!recipe(it,pattern.grid()))return false;
+			}
+			return j.count(it)>=n;
+		}
+		return g.obtain(it,n,0);
+	}
+	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
+	boolean wheatPlan(){return j.want.values().stream().anyMatch(s->s.is(Blocks.WHEAT));}
+	boolean harvestAndReplant(BlockPos p){
+		if(!g.insideMarked(p))return false;
+		BlockState state=j.level.getBlockState(p);
+		if(!(state.getBlock() instanceof CropBlock crop)||!crop.isMaxAge(state))return false;
+		Item seed=state.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:state.is(Blocks.CARROTS)?Items.CARROT:state.is(Blocks.POTATOES)?Items.POTATO:state.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
+		if(seed==null)return false;
+		if(!g.harvest(p)||j.count(seed)==0&&!g.obtain(seed,1,0)||!j.select(seed)||!g.aim(p.below()))return false;
+		j.click(j.mc.options.keyUse);j.ticks(8);
+		BlockState replanted=j.level.getBlockState(p);
+		return replanted.getBlock()==state.getBlock()&&replanted.getBlock() instanceof CropBlock replantedCrop&&replantedCrop.getAge(replanted)==0;
+	}
+	boolean wheatTools(){
+		if(j.find(i->i.is(ItemTags.HOES))>=0)return true;
+		return bench()&&sticks(2)&&logs(2)&&recipe(Items.WOODEN_HOE,wood,wood,null,null,Items.STICK,null,null,Items.STICK);
+	}
+	String wheatFarm(){
+		g.busy=true;
+		try{
+			if(j.find(i->Care.plain(i)&&Care.worth(i,j.mc.player.getFoodData().getFoodLevel(),j.mc.player.getFoodData().getSaturationLevel())>0)<0)huntFood();
+			boolean equipped=wheatTools();
+			if(equipped)axe(Items.WOODEN_AXE);
+			for(int pass=0;!equipped&&pass<5;pass++){
+				if(!explore(true))break;
+				if(j.count(Items.STICK)==0)wood=null;
+				equipped=wheatTools();
+			}
+			if(!equipped)return "Farm needs accessible wood or a hoe. Last action: "+j.pr().doing;
+			var beds=new ArrayList<BlockPos>();
+			for(var e:j.want.entrySet())if(e.getValue().is(Blocks.WHEAT))beds.add(e.getKey());
+			for(int scan=0;scan<3&&j.count(Items.WHEAT_SEEDS)<beds.size();scan++){int before=j.count(Items.WHEAT_SEEDS);g.obtain(Items.WHEAT_SEEDS,beds.size(),0);if(before==j.count(Items.WHEAT_SEEDS)&&!explore(false))break;}
+			if(j.count(Items.WHEAT_SEEDS)<beds.size())return "Farm short of seeds: "+j.count(Items.WHEAT_SEEDS)+"/"+beds.size();
+			if(j.feet().distManhattan(j.home)>14){var flood=Planner.flood(j.level,j.feet(),j.feet(),64,null,1,j::breathe);if(!g.walk(j.home,flood))return "No safe return to field";}
+			for(var bed:beds){
+				if(j.level.getBlockState(bed).is(Blocks.WHEAT))continue;
+				if(!j.level.getBlockState(bed).isAir())return "Planting space blocked";
+				var soil=bed.below();
+				if(!j.level.getBlockState(soil).is(Blocks.FARMLAND)){
+					if(!Steps.till(j.level.getBlockState(soil),Blocks.FARMLAND.defaultBlockState()))return "Unsuitable soil "+soil;
+					int hoe=j.find(i->i.is(ItemTags.HOES));
+					if(hoe<0||!j.select(j.bag().get(hoe).getItem())||!g.aim(soil))return "Could not reach soil "+soil;
+					j.click(j.mc.options.keyUse);j.ticks(7);
+					if(!j.level.getBlockState(soil).is(Blocks.FARMLAND))return "Could not till "+soil;
+				}
+				if(!j.select(Items.WHEAT_SEEDS)||!g.aim(soil))return "Could not aim at "+soil;
+				j.click(j.mc.options.keyUse);j.ticks(8);
+				if(!j.level.getBlockState(bed).is(Blocks.WHEAT))return "Could not plant "+bed;
+			}
+			return "Planted "+beds.size()+" wheat beds";
+		}finally{g.busy=false;}
+	}
+	String run(){
+		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
+		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
+		vitals();
+		int needs=0;
+		Map<Item,Integer> bill=j.pl==null?Map.of():j.pl.materials(j.level);
+		j.say("stock plan",Recipes.plan(bill,j.bag()).toString());
+		for(var entry:bill.entrySet())needs+=Math.max(0,entry.getValue()-j.count(entry.getKey()));
+		j.say("survival",j.level.getDefaultClockTime()%24000+" ticks, health "+j.mc.player.getHealth()+", food "+j.mc.player.getFoodData().getFoodLevel()+", missing "+needs+" across "+bill.size()+" materials");
+		j.eat();
+		if(wheatPlan()&&j.want.values().stream().allMatch(s->s.is(Blocks.WHEAT)||s.is(Blocks.FARMLAND)))return wheatFarm();
+		g.busy=true;
+		try{
+			if(j.find(x->Care.plain(x)&&Care.worth(x,16,0)>0)<0){
+				if(!huntFood()&&!g.obtain(Items.CARROT,3,0)&&!g.obtain(Items.POTATO,3,0)&&g.obtain(Items.WHEAT,3,0))
+					recipe(Items.BREAD,Items.WHEAT,Items.WHEAT,Items.WHEAT);
+			}
+			if(j.find(i->i.is(ItemTags.AXES)&&!Care.worn(i))<0)axe(Items.WOODEN_AXE);
+			if(!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE)){
+				boolean can=pick(Items.WOODEN_PICKAXE)||tool(null,Items.WOODEN_PICKAXE);
+				if(can)tool(Items.COBBLESTONE,Items.STONE_PICKAXE);
+			}
+			if(pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)
+				&&j.find(i->i.is(Items.STONE_AXE)&&!Care.worn(i))<0)axe(Items.STONE_AXE);
+			boolean iron=j.count(Items.IRON_INGOT)+j.count(Items.RAW_IRON)>=3;
+			if(!iron&&pick(Items.STONE_PICKAXE))iron=!g.candidates(Items.RAW_IRON,false).isEmpty()||g.lookAround()&&!g.candidates(Items.RAW_IRON,false).isEmpty()||exploreFor(Items.RAW_IRON);
+			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&iron&&smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
+			boolean diamond=j.count(Items.DIAMOND)>=3;
+			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround()&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
+			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&diamond)tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);
+		}finally{g.busy=false;}
+		j.eat();
+		j.say("stock remaining",j.bag().stream().filter(x->!x.isEmpty()).toList().toString());
+		if(j.pl==null)return "Local survey done. Best pick: "+(pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)?"diamond or better":pick(Items.IRON_PICKAXE)?"iron":pick(Items.STONE_PICKAXE)?"stone":pick(Items.WOODEN_PICKAXE)?"wood":"none")+"; load a blueprint or explore for exposed resources";
+		j.home=j.feet();j.sortOut();return j.build();
+	}
+}
