@@ -1,0 +1,6 @@
+0	0	1	lever[face=floor,facing=east,powered=false]
+1	0	1	redstone_wire[east=side,north=none,power=0,south=none,west=side]
+2	0	1	repeater[delay=4,facing=west,locked=false,powered=false]
+3	0	1	tnt[unstable=false]
+4	0	1	oak_planks
+3	0	0	oak_planks

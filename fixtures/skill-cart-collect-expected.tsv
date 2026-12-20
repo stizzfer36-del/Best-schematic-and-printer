@@ -1,0 +1,7 @@
+0	0	0	hopper[enabled=true,facing=east]
+1	0	0	chest[facing=south,type=single,waterlogged=false]
+0	1	0	rail[shape=north_south,waterlogged=false]
+0	0	1	quartz_block
+0	1	1	quartz_block
+0	2	1	quartz_block
+0	2	0	quartz_block
