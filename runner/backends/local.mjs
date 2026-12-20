@@ -28,7 +28,7 @@ const sha = (f, a = 'sha256') => createHash(a).update(readFileSync(f)).digest('h
 const atomic = (f, o) => { writeFileSync(f + '.tmp', JSON.stringify(o, null, 1)); renameSync(f + '.tmp', f); };
 
 /** Content of everything the build reads: the same stamp means the same classes, so Gradle need not run again. */
-function stamp(dir) { const h = createHash('sha256'); h.update(process.env.BP_MC ?? ''); const walk = d => { for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) { if (['build', 'run', 'bin', '.gradle'].includes(e.name)) continue; const p = join(d, e.name); if (e.isDirectory()) walk(p); else { h.update(p); h.update(readFileSync(p)); } } }; walk(dir); return h.digest('hex'); }
+function stamp(dir, mc) { const h = createHash('sha256'); h.update(mc); const walk = d => { for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) { if (['build', 'run', 'bin', '.gradle'].includes(e.name)) continue; const p = join(d, e.name); if (e.isDirectory()) walk(p); else { h.update(p); h.update(readFileSync(p)); } } }; walk(dir); return h.digest('hex'); }
 
 export function status() {
   const eula = join(ROOT, 'java-server/eula.txt'), jar = join(ROOT, 'downloads/minecraft-server-26.4.1.jar');
@@ -70,10 +70,10 @@ function run(a) {
   let r;
   if (process.env.BP_GRADLE === '1') r = gradle('runClientGameTest');
   else {
-    const file = join(ROOT, project, 'build/client-command.json'), stampFile = join(ROOT, project, 'build/client-command.stamp'), now = stamp(join(ROOT, project));
+    const file = join(ROOT, project, 'build/client-command.json'), stampFile = join(ROOT, project, 'build/client-command.stamp'), now = stamp(join(ROOT, project), mc);
     let same = false; try { same = existsSync(file) && readFileSync(stampFile, 'utf8') === now && JSON.parse(readFileSync(file, 'utf8')).classpath.every(p => existsSync(p)); } catch {}
     if (!same) for (const x of [file, stampFile]) if (existsSync(x)) unlinkSync(x);
-    const g = same ? { status: 0, stdout: 'build reused: not one source byte changed\n' } : gradle('--no-daemon', ...(lend ? ['-x', 'downloadAssets'] : []), 'clientCommand'); if (!same && g.status === 0 && existsSync(file) && stamp(join(ROOT, project)) === now) writeFileSync(stampFile, now);
+    const g = same ? { status: 0, stdout: 'build reused: not one source byte changed\n' } : gradle('--no-daemon', ...(lend ? ['-x', 'downloadAssets'] : []), 'clientCommand'); if (!same && g.status === 0 && existsSync(file) && stamp(join(ROOT, project), mc) === now) writeFileSync(stampFile, now);
     if (g.status !== 0 || !existsSync(file)) r = { ...g, status: g.status || 1 };
     else {
       if (lend) { const l = join(ROOT, project, '.gradle/loom-cache/launch.cfg'); writeFileSync(l, readFileSync(l, 'utf8').replace(/(--assetIndex\s+)\S+/, '$1' + lend)); }
