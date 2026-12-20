@@ -86,6 +86,12 @@ reach, walking speed, camera speed and ticks from choice to click.
 
 - A platform above reach: up once on one pillar, stays on top, places outward and backwards, comes down once, removes the pillar.
 - Scaffolds start small: a jump first, then the lowest pillar that may work, one block higher when the click fails, stairs last.
+- From up there it first does everything else in the same machine it can reach, grows the pillar for what is higher, and comes
+  down once.
+- Temporary blocks stay while anything within 4 blocks may still need them. They go in one round: before water or lava is poured,
+  before one is closed in, when the dirt runs short, or when nothing near needs them. Logged as "scaffold grows" and "scaffold goes".
+- A block that could not be planned is tried again only after something within 2 blocks of it changed.
+- Goes back to the cells of its route when it drifts off a straight line it cuts, and gives up a step after 20 ticks without getting nearer.
 - In reach of one spot it goes round one way instead of back and forth, and leaves the camera where it is when the work is in view.
 
 Left out: holding the button (slower, see above), and bridging or pillaring only as a way to travel.
@@ -132,5 +138,6 @@ expected against walked. Every choice is in `decisions.jsonl` ("choice"). 0 = al
 ## Mistakes on purpose (off unless switched on)
 Three kinds: looks a little past the block and comes back; holds a key a moment too long at a stop and steps back; clicks into
 the air a moment early. 12 to 24 s apart, never the same kind twice running, never on a platform, a pillar or at an edge. Only
-in a single-player world that is not open to others; everywhere else the switch does nothing; `printer.mistakesOff()` gives the reason for the menu (not shown there yet).
+in single player, in a LAN world you opened, or on a server where you are operator; everywhere else the switch does nothing and
+the menu says why.
 Logged in `decisions.jsonl` as "mistake on purpose".
