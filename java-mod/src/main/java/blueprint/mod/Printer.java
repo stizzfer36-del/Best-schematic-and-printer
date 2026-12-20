@@ -164,7 +164,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); finish(end); }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
@@ -301,9 +301,9 @@ public final class Printer {
 			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
 			long set = age; Vec3 from0 = mc.player.position();
-			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(); int again = 0; boolean hop = false, ok = false, told = false; double whole = -1; Model model = track.model(mc);
+			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false, told = false; double whole = -1; int again = 0; Model model = track.model(mc);
 			for (;;) {
-				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = 0; route = null; clear = -1; }
+				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = stuck = 0; nearest = 99; route = null; clear = -1; }
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
 				if (at + 1 < path.size() && !(route != null && route.keep().contains(at)) && mc.player.onGround() && Math.abs(Planner.floorY(level, path.get(at)) - mc.player.getY()) > .3 && Math.abs(Planner.floorY(level, path.get(at + 1)) - mc.player.getY()) < .1 && Math.hypot(path.get(at + 1).getX() + .5 - mc.player.getX(), path.get(at + 1).getZ() + .5 - mc.player.getZ()) < 1.3) { at++; spent = 0; } // landed on the next step already: not back down
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
@@ -311,16 +311,17 @@ public final class Printer {
 				Model.State lies = model.now().rest(0, p.getYRot(), 14); double rx = guess ? v.x * slide : lies.x() - p.getX(), rz = guess ? v.z * slide : lies.z() - p.getZ(), ex = dx - rx, ez = dz - rz; boolean ground = p.onGround() && Math.abs(dy) < .6;
 				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { ok = true; break; }
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
-				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
+				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
+				if (d < nearest - .05) { nearest = d; stuck = 0; } else if (p.onGround() && d > .6 && ++stuck > 20) break; // a second without getting nearer: something is in the way
 				if (spent++ > limit) break;
 				double rest = d; for (int i = at; i + 1 < path.size() && rest < 12; i++) rest += Math.sqrt(path.get(i).distSqr(path.get(i + 1)));
 				if (whole < 0) whole = rest; // a short trip needs no look at the way: the feet go sideways just as well
 				// where to look: the click that is lined up, the work ahead, or the way
 				if (shot != null && !track()) shot = null;
 				if (shot == null && age - rested > 4) {
-					if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); look(yaw(e.x, e.z), pitch(e)); }
-					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (!aiming || Math.abs(Mth.wrapDegrees(a - toYaw)) > 5 || Math.abs(toPitch - b) > 8) look(a, b); }
+					if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b); } // in view already: no swing to its middle and back
+					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (!aiming || Math.abs(Mth.wrapDegrees(a - toYaw)) > 12 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
 				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > 1.4);
@@ -400,13 +401,18 @@ public final class Printer {
 				if (solid && !given && (closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w))) { note("exit kept", p, "left out for now: it would shut in a place that is still needed"); continue; }
 				if (solid && !given && p.getY() > here.getY() && depth(p) < mine - 1 || count(item) == 0 || moving && slotOf(item) < 0) continue;
 				if (solid && new AABB(p).inflate(.02).intersects(mc.player.getBoundingBox()) || w.getBlock() instanceof BedBlock && new AABB(p.relative(w.getValue(BedBlock.FACING))).inflate(.02).intersects(mc.player.getBoundingBox())) continue;
-				if (solid && moving) { boolean cross = false; for (BlockPos c : path) cross |= c.equals(p) || c.above().equals(p) || path.size() > 1 && Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()) < 2 && (p.getY() == c.getY() || p.getY() == c.getY() + 1); if (cross) continue; }
+				if (solid && moving) { boolean cross = false; for (BlockPos c : path) cross |= c.equals(p) || c.above().equals(p) || path.size() > 1 && Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()) < 2 && (p.getY() == c.getY() || p.getY() == c.getY() + 1); cross |= bodyPasses(p, path.getFirst()); if (cross) continue; }
 				BlockState step = Steps.next(level, p, s, w); Planner.Click a = Planner.aimFrom(level, mc.player, new ItemStack(item), p, step, here, eye, Planner.REACH, false);
 				if (a == null || !low && Steps.opens(level.getBlockState(a.hit().getBlockPos()))) continue;
 				if (solid && !way(stance, home, p) || solid && moving && !way(here, stance, p)) { note("exit kept", p, "left out for now: it would shut the way out"); continue; }
 				return new Shot(job, p, step, a, age, k.turn, moving);
 			}
 			return null;
+		}
+		/** Would the body run into a block put at p on its straight line to c? The line cuts corners, so it also goes through cells the way does not list. */
+		boolean bodyPasses(BlockPos p, BlockPos c) {
+			Vec3 a = mc.player.position(), b = new Vec3(c.getX() + .5, a.y, c.getZ() + .5); int low = Math.min(feet().getY(), c.getY()), high = Math.max(feet().getY(), c.getY()) + 1; if (p.getY() < low || p.getY() > high) return false;
+			AABB box = new AABB(p.getX() - .35, a.y - 1, p.getZ() - .35, p.getX() + 1.35, a.y + 1, p.getZ() + 1.35); return box.contains(a) || box.contains(b) || box.clip(a, b).isPresent();
 		}
 		/** Follows the target with the camera as the character moves. False when it can no longer be clicked. */
 		boolean track() { Planner.crouching = crouched(); seeing(); try { return track1(); } finally { Planner.crouching = true; Planner.viewYaw = Double.NaN; } }
@@ -729,7 +735,7 @@ public final class Printer {
 			for (int more = 0; more < 2 && up > 0 && up < 8 && !ok && (last.equals("aim") || last.equals("reach")) && level.getBlockState(t).canBeReplaced() && feet().getY() - t.getY() < 3 && count(HELPER.asItem()) > 0 && level.getBlockState(feet().above(2)).isAir() && !t.equals(feet()); more++) { // not enough: one higher, instead of starting over
 				note("scaffold grows", t, "one block higher, because: " + why.get(t)); if (!raise(1)) break; up++; ok = use(t, w, plan.stance().above(up), counts);
 			}
-			if (up > 0) { if (ok && counts) alsoFromHere(t, plan.stance()); String l = last; lower(); last = l; }
+			if (up > 0) { if (ok && counts) { alsoFromHere(t, plan.stance()); if (deck == null) further(t, plan.stance(), up); } String l = last; lower(); last = l; }
 			return ok;
 		}
 		final Map<Things.Thing, Integer> climbs = new HashMap<>(); // pillars so far for this thing: after a few, stairs are worth it
@@ -748,6 +754,18 @@ public final class Printer {
 				if (!way) continue;
 				if (use(p, step, here, true)) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 			} }
+		}
+		/** The rest of the same column needs a pillar as well: stay up and grow it, instead of going down and starting a higher one. */
+		void further(BlockPos t, BlockPos base, int up) {
+			for (BlockPos p = t.above(); things != null && want.containsKey(p) && wall(p) && things.of.get(p) == things.of.get(t); p = p.above()) {
+				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || !ready(p) || !w.canSurvive(level, p) || count(w) == 0 || closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w)) return;
+				BlockState step = Steps.next(level, p, s, w); ItemStack stack = new ItemStack(w.getBlock().asItem()); breathe();
+				if (Planner.aimFrom(level, mc.player, stack, p, step, feet(), mc.player.getEyePosition(), Planner.PLAN_REACH, true) == null) {
+					if (up >= 8 || feet().getY() > p.getY() || count(HELPER.asItem()) == 0 || !level.getBlockState(feet().above(2)).isAir() || want.containsKey(feet())) return;
+					note("scaffold grows", p, "stays up: the next block of this column is above it"); if (!raise(1)) return; up++;
+				}
+				if (!use(p, step, feet(), true)) return; why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); alsoFromHere(p, base);
+			}
 		}
 		int count(Item it) { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(it)) n += s.getCount(); return n; }
 		boolean select(Item it) { int slot = hotbar(it); if (slot < 0) return false; if (mc.player.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]); return true; }
