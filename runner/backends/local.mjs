@@ -13,8 +13,13 @@ const TOOLS = process.env.BP_TOOLS ?? join(ROOT, 'tools'), JDK = join(TOOLS, 'jd
 /** At most N game clients at once over all worktrees (N is the number in slots/max). A slot of a process that is gone is free again. */
 function slot() {
   const dir = process.env.BP_SLOTS; if (!dir) return () => {};
+  // First come, first served: a ticket per waiting run; tickets of ended runs, or of runs that have a slot, do not count.
+  const mine = join(dir, 'wait-' + Date.now() + '-' + process.pid); writeFileSync(mine, ''); process.on('exit', () => { try { unlinkSync(mine); } catch {} });
+  const alive = p => { try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+  const first = () => { const has = [1, 2, 3].map(i => { try { return +readFileSync(join(dir, 'slot' + i), 'utf8'); } catch { return 0; } });
+    for (const t of readdirSync(dir).filter(f => f.startsWith('wait-')).sort()) { const p = +t.split('-')[2]; if (p === process.pid) return true; if (!alive(p)) { try { unlinkSync(join(dir, t)); } catch {} continue; } if (!has.includes(p)) return false; } return true; };
   for (let told = false; ; told = true) {
-    const max = +readFileSync(join(dir, 'max'), 'utf8');
+    const max = !first() ? 0 : +readFileSync(join(dir, 'max'), 'utf8');
     for (let i = 1; i <= max; i++) { if (i > 2 && freemem() < 1.7 * 2 ** 30) break; const f = join(dir, 'slot' + i); try { const p = +readFileSync(f, 'utf8'); try { process.kill(p, 0); } catch (e) { if (e.code === 'ESRCH') unlinkSync(f); } } catch {} try { writeFileSync(f, String(process.pid), { flag: 'wx' }); return () => { try { unlinkSync(f); } catch {} }; } catch {} }
     if (!told) console.error('waiting for a free client slot'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
   }
