@@ -9,7 +9,9 @@ New
 - It throws nothing away unless you listed it as junk. The list is empty.
 
 Good to know
-- Looking after the character is on. There are no buttons for it yet: the switches are in config/blueprint-care.json, made once a setting is changed. Servers often count automatic eating and totems as cheating.
+- Looking after the character is on. There are no buttons for it yet: to switch parts off, make the file `%APPDATA%\.minecraft\config\blueprint-care.json` with this line, change true to false where you want, and restart the game:
+  `{"eat":true,"rest":true,"totem":true,"armour":true,"sort":true,"restAt":8,"goOnAt":16,"junk":[]}`
+  Servers often count automatic eating and totems as cheating.
 - Carry 40 or more dirt, 64 for machines with water.
 
 Not in this version yet

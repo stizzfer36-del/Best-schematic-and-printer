@@ -244,7 +244,7 @@ public class ModTest implements FabricClientGameTest {
 			for (JsonElement line : JsonParser.parseString(Files.readString(Path.of(System.getenv("BP_FIXTURES")).resolve("living.json"))).getAsJsonArray()) {
 				JsonObject skill = line.getAsJsonObject(); String name = skill.get("name").getAsString(); if (!only.isEmpty() && !only.contains(name)) continue; n++; String row = name; int before = failed.size();
 				try {
-					srv.runCommand("gamerule random_tick_speed 3"); srv.runCommand("tick rate " + RATE); srv.runCommand("kill @e[type=!minecraft:player]"); srv.runCommand("clear @a"); srv.runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(48 * n, srv.computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender();
+					srv.runCommand("gamerule random_tick_speed 3"); srv.runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); srv.runCommand("kill @e[type=!minecraft:player]"); srv.runCommand("clear @a"); srv.runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(48 * n, srv.computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender();
 					ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve("skill-" + name + ".nbt")); } catch (Exception e) { throw new IllegalStateException(e); } }); give(w, 0); profile("fast"); if (n == 1) { menu(); press("I've confirmed"); closeMenu(); }
 					Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin; menu(); press("Start Printer"); long t = Speed.now(); waitPrinter(6000); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(5); long sec = (Speed.now() - t) / 1_000_000_000L;
 					List<String> bad = new ArrayList<>(); int aged = 0; for (var e : want.entrySet()) { BlockState s = server(w, e.getKey()); boolean ok = srv.computeOnServer(x -> Placement.diff(w.getConnection().getServerLevel(), e.getKey(), e.getValue()) == Placement.Diff.CORRECT); if (!ok) bad.add(e.getKey().subtract(o).toShortString() + " want " + e.getValue() + " got " + s); else if (!s.equals(e.getValue())) aged++; }
@@ -255,7 +255,7 @@ public class ModTest implements FabricClientGameTest {
 						else if (f.getAsJsonPrimitive().isNumber()) for (int i = 0; i < f.getAsInt(); i++) { ctx.waitTick(); srv.runOnServer(x -> look.tick()); at++; }
 						else srv.runCommand(SkillMeasure.put(f.getAsString(), o));
 					}
-					srv.runCommand("tick rate " + RATE); check(name + "_ran", all, "after " + at + " ticks: " + said); ctx.takeScreenshot("skill-" + name + "-ran"); row += " | " + (all ? "ran" : "DID NOT RUN") + " " + said;
+					srv.runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); check(name + "_ran", all, "after " + at + " ticks: " + said); ctx.takeScreenshot("skill-" + name + "-ran"); row += " | " + (all ? "ran" : "DID NOT RUN") + " " + said;
 				} catch (Throwable e) { check(name + "_error", false, e); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); row += " | " + e; }
 				table.add((failed.size() == before ? "pass " : "FAIL ") + row); System.out.println("BPSKILL " + table.getLast());
 			}
