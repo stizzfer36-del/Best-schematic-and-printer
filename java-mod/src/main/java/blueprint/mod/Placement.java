@@ -46,7 +46,6 @@ public final class Placement {
 	}
 	/** What the Printer leaves out on purpose, with the reason, or null. These cells are never counted as built. */
 	public static String leftOut(BlockState s) {
-		if (s.getBlock() instanceof TntBlock) return "TNT is never placed by the Printer: put it in yourself when everything else is checked";
 		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonHeadBlock || s.getBlock() instanceof net.minecraft.world.level.block.piston.MovingPistonBlock) return "comes out by itself when its piston gets power";
 		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock && s.getValue(BlockStateProperties.EXTENDED)) return "placed pulled in: it pushes out by itself when it gets power";
 		return null;

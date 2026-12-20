@@ -159,9 +159,9 @@ public class ModTest implements FabricClientGameTest {
 	}
 	private static String xyz(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
 	private void tp(TestSingleplayerContext w, BlockPos p) { w.getServer().runCommand("tp @a " + (p.getX() + .5) + " " + p.getY() + " " + (p.getZ() + .5)); ctx.waitTicks(10); }
-	/** The approved exceptions, judged here without the mod's own rule: no TNT, no loose piston head, and a piston stored pushed out stands there pulled in. */
+	/** The approved exceptions, judged here without the mod's own rule: no loose piston head, and a piston stored pushed out stands there pulled in. */
 	private static boolean skipped(BlockState s, String want) {
-		if (matches(s, want, false)) return false; if (want.startsWith("tnt[") || want.startsWith("piston_head[")) return s.isAir();
+		if (matches(s, want, false)) return false; if (want.startsWith("piston_head[")) return s.isAir();
 		return want.matches("(sticky_)?piston\\[.*extended=true.*") && matches(s, want.replace("extended=true", "extended=false"), false);
 	}
 	private static boolean matches(BlockState s, String want, boolean age) {

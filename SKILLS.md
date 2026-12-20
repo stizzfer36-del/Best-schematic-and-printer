@@ -2,7 +2,8 @@
 
 What the Printer must be able to build, and what the result must then do, to cover the farms people build.
 **Proven** = built from bare ground by the Printer in the real client, then it ran and did its job, measured, with normal updates.
-**Built only** = built right, not run. Anything else is written out. Nothing here is taken from memory: the result column is filled only from runs.
+**Built only** = built right, not run. Anything else is written out. The result column is filled only from runs.
+Dupers are the exception the owner asked for: the skill is to understand and build the design exactly. They are read back block for block and are **not run**; nothing here judges them.
 
 ## Farm types and what each needs
 | Farm | Mechanics it stands on | Skills |
@@ -30,10 +31,10 @@ Machines (stream B). "Run" is what is measured after building.
 |---|---|---|
 | tnt | TNT at the end of a repeater line with a lever | lever on: lit after the line's delay, blast breaks the marked blocks and nothing else of the line's start |
 | tnt-order | TNT beside a torch that is only dark when everything stands | stands unlit when the build is done |
-| tnt-duper | one duper: slime, piston, dead coral fan, TNT | each pulse drops a lit TNT, the block stays |
-| carpet-duper | slime row moved by pistons with carpet on it | more carpet than was placed |
-| rail-duper | the same with a rail | more rail than was placed |
-| sand-duper | sand falling into an end portal | more sand than was placed |
+| tnt-duper | the one in the owner's basalt farm, cut out of his file | not run: every block and state as designed, TNT last, nothing set off while building |
+| carpet-duper | slime moved by a sticky piston, carpet beside it on its own block | not run: as tnt-duper |
+| rail-duper | the same with a rail | not run: as tnt-duper |
+| sand-duper | sand pushed over the edge of an end portal (the portal itself is in the world already) | not run: as tnt-duper |
 | flying-machine | slime, observers, pistons, both ways | moves at least 8 blocks and keeps its shape |
 | flying-honey | a honey half beside a slime half that does not stick | only the meant half moves |
 | piston-door | 2x2 door, sticky pistons, hidden wires | opens and closes |
@@ -55,7 +56,6 @@ Machines (stream B). "Run" is what is measured after building.
 | ice | water with a roofless row and a piston | water freezes, ice is pushed |
 | dripstone-lava | lava, stone, pointed dripstone, cauldron | cauldron fills |
 | portal | obsidian frame, lit | portal blocks stand |
-| basalt-module | one repeat of the owner's basalt farm | integration check: built right, and it makes basalt |
 
 Living things (stream A takes these; add rows as needed).
 

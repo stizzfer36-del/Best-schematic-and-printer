@@ -269,7 +269,7 @@ public final class Printer {
 			for (BlockPos p : job.near) {
 				BlockState w = want.get(p), s = level.getBlockState(p); boolean given = p.equals(job.first); if (job.skip.contains(p) || sent.containsKey(p)) continue;
 				if (job.pour) { if (!Steps.wet(w) || Steps.wet(s) || s.getBlock() != w.getBlock()) continue; }
-				else if (!s.isAir() && !s.canBeReplaced() || s.getBlock() == w.getBlock() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock && !given || w.getBlock() instanceof SignBlock || plant(w) && !plant(job.w) || upward(w) && !given) continue;
+				else if (!s.isAir() && !s.canBeReplaced() || s.getBlock() == w.getBlock() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock && !given || w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock || plant(w) && !plant(job.w) || upward(w) && !given) continue;
 				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
 				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 30 * (6 - d) : -60 * depth(p) + 10 * (6 - d))), a));
@@ -458,10 +458,10 @@ public final class Printer {
 				if (tune && Steps.tune(s, w) == null) continue;
 				if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 				int n = tries.getOrDefault(p, 0);
-				if (n >= 12) continue;
+				if (n >= 12 || !tune && (shines(p, w) && !wide || w.getBlock() instanceof TntBlock && (!doors || lit(p) != null))) continue;
 				if (!changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue; // same surroundings as last time
 				int inner = Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ()));
-				long v = (w.getBlock() instanceof DoorBlock ? 1L << 50 : 0) + (tune ? 1L << 49 : 0) + ((long) (p.getY() + 2048) << 32) + ((long) (4095 - Math.min(inner, 4095)) << 16) + Math.min(p.distManhattan(me), 65535);
+				long v = (w.getBlock() instanceof TntBlock ? 1L << 52 : 0) + (w.getBlock() instanceof DoorBlock ? 1L << 50 : 0) + (tune ? 1L << 49 : 0) + ((long) (p.getY() + 2048) << 32) + ((long) (4095 - Math.min(inner, 4095)) << 16) + Math.min(p.distManhattan(me), 65535);
 				if (v < score) { score = v; best = p; }
 			}
 			return best;
@@ -508,7 +508,7 @@ public final class Printer {
 			}
 			if (plan == null) bad.remove(t); else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance());
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
-			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = fast && counts && up == 0 && !(w.getBlock() instanceof SignBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
+			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = fast && counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
 			if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
 			if (up > 0 && !raise(up)) { lower(); return fail(t, "walk", "could not climb"); }
 			if (work != null) { // the first block of a group is checked together with the rest
@@ -698,9 +698,15 @@ public final class Printer {
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
+				if (t == null && !lastly && want.entrySet().stream().anyMatch(e -> e.getValue().getBlock() instanceof TntBlock && level.getBlockState(e.getKey()).isAir())) {
+					long open = want.entrySet().stream().filter(e -> !(e.getValue().getBlock() instanceof TntBlock) && !Steps.unsupported(e.getValue()) && !Steps.same(level.getBlockState(e.getKey()), e.getValue())).count();
+					if (open == 0) { say("wait", "until every pulse is over, then the TNT"); cleanup(List.copyOf(temporary)); ticks(20); lastly = true; continue; }
+					want.forEach((p, s) -> { if (s.getBlock() instanceof TntBlock) why.put(p, "TNT waits: " + open + " other blocks are still missing"); });
+				}
 				if (t == null) break;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
+				else if (w.getBlock() instanceof TntBlock && !quiet(t)) ok = fail(t, "power", lit(t) == null ? "pulses beside this TNT do not stop" : lit(t));
 				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped); }
 				if (ok) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); }
 				if ((System.nanoTime() - started) / 1000000000 > 4) BlueprintMod.LOG.info("slow: {} {} {} s, {} {}", t.toShortString(), name(w), (System.nanoTime() - started) / 1000000000, helped ? "with help" : "", ok ? "ok" : last);
@@ -718,12 +724,13 @@ public final class Printer {
 			for (var row : rows.entrySet()) {
 				List<Map.Entry<Long, BlockPos>> order = new ArrayList<>(); breathe();
 				for (Iterator<BlockPos> it = row.getValue().iterator(); it.hasNext(); ) {
-					BlockPos p = it.next(); BlockState w = want.get(p), s = level.getBlockState(p);
+					BlockPos p = it.next(); BlockState w = want.get(p), s = level.getBlockState(p); if (w.getBlock() instanceof TntBlock && !lastly) continue;
 					if (Placement.done(s, w) || sent.containsKey(p) || Placement.secondHalf(w) || Steps.unsupported(w) || !doors && w.getBlock() instanceof DoorBlock) continue;
 					boolean tune = Steps.same(s, w); if (tune && Steps.tune(s, w) == null) continue;
 					if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 					if (tries.getOrDefault(p, 0) >= 12 || !changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue;
 					if (!tune && !(doors && wide) && !ready(p)) { why.put(p, "waits for the block below it"); continue; }
+					if (w.getBlock() instanceof TntBlock && !tune && lit(p) != null) { why.put(p, lit(p)); continue; }
 					if (!tune && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
 					if (!tune && s.canBeReplaced() && !w.canSurvive(level, p)) { why.put(p, "would not hold here yet" + (w.getBlock() instanceof SugarCaneBlock ? ": no water beside its soil" : "")); continue; }
 					if (!tune && !Steps.railSafe(level, p, w, want)) { why.put(p, "a rail here would bend towards the line beside it"); continue; }
@@ -809,7 +816,26 @@ public final class Printer {
 			return s;
 		}
 		/** What holds it up is there. Otherwise building over a gap would hide the gap. */
-		boolean ready(BlockPos p) { if (waitsForCalm(p) || inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
+		/** TNT goes in when nothing else is missing, and only while nothing gives it power: a wire or torch can be live until its last neighbour stands. */
+		boolean lastly; private String lit(BlockPos p) { return level.hasNeighborSignal(p) ? "TNT here would go off: there is power beside it" : null; }
+		/** Waits until all movement and all pulses near the TNT are over. */
+		boolean quiet(BlockPos p) { for (int calmFor = 0, i = 0; i < 100; i++) { if (lit(p) != null) calmFor = 0; else if (++calmFor >= 12) return true; tick(); } return false; }
+		/** A torch that is dark in the blueprint would shine, and set things off, until the block it sits on has power. */
+		boolean shines(BlockPos p, BlockState w) {
+			if (!(w.getBlock() instanceof RedstoneTorchBlock) || w.getValue(RedstoneTorchBlock.LIT)) return false; var on = w.getBlock() instanceof RedstoneWallTorchBlock ? w.getValue(RedstoneWallTorchBlock.FACING).getOpposite() : net.minecraft.core.Direction.DOWN;
+			return !level.hasSignal(p.relative(on), on);
+		}
+		/** Why this block had its turn now, for the log. */
+		String order(BlockPos p, BlockState w) {
+			if (w.getBlock() instanceof TntBlock) return "last of all: everything else stands and nothing beside it has power";
+			if (w.getBlock() instanceof DoorBlock) return "late: a door shuts the way in";
+			if (w.getBlock() instanceof RedstoneTorchBlock && !w.getValue(RedstoneTorchBlock.LIT)) return "after the power that keeps it dark, so it never shines";
+			Set<BlockPos> first = calm == null ? null : calm.get(p); if (first != null) return "after " + first.size() + " blocks that make an observer blink: the piston beside this would have moved it";
+			if (upward(w)) return "before its layer: it must be looked at from below"; if (plant(w)) return "after its soil and water";
+			if (w.getBlock() instanceof DirectionalBlock) return "early in its layer: needs room to stand on the side it is placed from";
+			return "layer by layer from below, beside what is there";
+		}
+		boolean ready(BlockPos p) { if (waitsForCalm(p) || shines(p, want.get(p)) || inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
 		int inner(BlockPos p) { return Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ())); }
 		private Planner.Flood outer; private int outerAt = -1;
 		/** The inside is shut already and p would cover a missing block that can only still be reached past p. */
@@ -1015,7 +1041,7 @@ public final class Printer {
 			o.addProperty("t", System.currentTimeMillis()); o.addProperty("pos", t.toShortString()); o.addProperty("intended", w.toString()); o.addProperty("observed", level.getBlockState(t).toString()); o.addProperty("chunkLoaded", loaded);
 			o.addProperty("stance", k.stance().toShortString()); o.addProperty("x", p.getX()); o.addProperty("y", p.getY()); o.addProperty("z", p.getZ()); o.addProperty("yaw", p.getYRot()); o.addProperty("pitch", p.getXRot()); o.addProperty("aimErrorDeg", err); o.addProperty("reach", k.reach());
 			if (h != null) { o.addProperty("clicked", h.getBlockPos().toShortString()); o.addProperty("face", h.getDirection().toString()); o.addProperty("hit", h.getLocation().toString()); }
-			o.addProperty("input", ms > 0 ? "use" : "none"); o.addProperty("ackMs", ms); o.addProperty("inputsSoFar", inputs); o.addProperty("retriesSoFar", retries); o.addProperty("helper", !want.containsKey(t));
+			o.addProperty("input", ms > 0 ? "use" : "none"); o.addProperty("ackMs", ms); o.addProperty("inputsSoFar", inputs); o.addProperty("retriesSoFar", retries); o.addProperty("helper", !want.containsKey(t)); o.addProperty("order", want.containsKey(t) ? order(t, want.get(t)) : "temporary: something to click on or stand on");
 			if (extra != null) extra.accept(o); if (fail != null) o.addProperty("failure", fail);
 			try { Files.createDirectories(log.getParent()); Files.writeString(log, new GsonBuilder().disableHtmlEscaping().create().toJson(o) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND); }
 			catch (java.io.IOException e) { BlueprintMod.LOG.warn("placement log", e); }
