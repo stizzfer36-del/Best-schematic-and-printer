@@ -284,10 +284,10 @@ public final class Printer {
 				BlockPos p = k.p; BlockState w = want.get(p), s = level.getBlockState(p); if (moving) { if (System.nanoTime() - began > 5_000_000 || ++looked > 30) return null; } else { breathe(); eye = eyes(low); }
 				if (job.pour) { if (!Steps.sealed(level, p, want)) { note("rim open", p, "not poured yet: water would run out"); continue; } if (slotOf(Items.WATER_BUCKET) < 0) continue; Planner.Click a = Planner.line(level, mc.player, p, here, eye); if (a != null) return new Shot(job, p, w, a, age, k.turn, moving); continue; }
 				boolean given = p.equals(job.first); if (!w.canSurvive(level, p) || Steps.falls(level, p, w) || !Steps.railSafe(level, p, w, want) || !given && (!ready(p) || !touches(p))) continue;
-				boolean solid = !w.getCollisionShape(level, p).isEmpty(); Item item = w.getBlock().asItem(); if (leaping && solid) continue;
+				boolean solid = !w.getCollisionShape(level, p).isEmpty(); Item item = w.getBlock().asItem(); if (w.is(Blocks.SCAFFOLDING) && inHand != item) { if (moving) continue; if (!select(item)) continue; } // its outline depends on the item in hand if (leaping && solid) continue;
 				if (solid && !given && (closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w))) { note("exit kept", p, "left out for now: it would shut in a place that is still needed"); continue; }
 				if (solid && !given && p.getY() > here.getY() && depth(p) < mine - 1 || count(item) == 0 || moving && slotOf(item) < 0) continue;
-				if (solid && new AABB(p).inflate(.02).intersects(mc.player.getBoundingBox())) continue;
+				if (solid && new AABB(p).inflate(.02).intersects(mc.player.getBoundingBox()) || w.getBlock() instanceof BedBlock && new AABB(p.relative(w.getValue(BedBlock.FACING))).inflate(.02).intersects(mc.player.getBoundingBox())) continue;
 				if (solid && moving) { boolean cross = false; for (BlockPos c : path) cross |= c.equals(p) || c.above().equals(p) || path.size() > 1 && Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()) < 2 && (p.getY() == c.getY() || p.getY() == c.getY() + 1); if (cross) continue; }
 				BlockState step = Steps.next(level, p, s, w); Planner.Click a = Planner.aimFrom(level, mc.player, new ItemStack(item), p, step, here, eye, Planner.REACH, false);
 				if (a == null || !low && Steps.opens(level.getBlockState(a.hit().getBlockPos()))) continue;
@@ -297,7 +297,8 @@ public final class Printer {
 			return null;
 		}
 		/** Follows the target with the camera as the character moves. False when it can no longer be clicked. */
-		boolean track() {
+		boolean track() { Planner.crouching = crouched(); try { return track1(); } finally { Planner.crouching = true; } }
+		boolean track1() {
 			Shot s = shot; if (age - s.since > 24) { miss(s); return false; } if (slotOf(s.item()) < 0) return false;
 			if (mc.player.getDeltaMovement().horizontalDistance() > .02 || !mc.player.onGround()) {
 				Vec3 eye = mc.player.getEyePosition(); Planner.Click a = s.job.pour ? Planner.line(level, mc.player, s.p, feet(), eye) : Planner.aimFrom(level, mc.player, new ItemStack(s.item()), s.p, s.w, feet(), eye, Planner.REACH, false);
@@ -441,7 +442,7 @@ public final class Printer {
 				BlockState s = level.getBlockState(e.getKey());
 				if (Placement.done(s, e.getValue())) { why.remove(e.getKey()); continue; }
 				left++;
-				if (Steps.same(s, e.getValue()) && !why.getOrDefault(e.getKey(), "").startsWith("cannot")) why.put(e.getKey(), "placed, but is " + s + " instead of " + e.getValue());
+				if (Steps.same(s, e.getValue()) && !why.getOrDefault(e.getKey(), "").startsWith("cannot")) why.put(e.getKey(), "placed, but is " + s + " instead of " + e.getValue() + (s.getBlock() instanceof LeavesBlock && s.getValue(LeavesBlock.PERSISTENT) && !e.getValue().getValue(LeavesBlock.PERSISTENT) ? ". Not possible by hand: placed leaves always stay, only leaves grown on a tree can decay" : ""));
 			}
 			return left == 0 ? clean ? "complete" : "built, but temporary blocks are left" : "incomplete: " + left + " of " + want.size() + " left";
 		}
@@ -503,6 +504,7 @@ public final class Printer {
 			}
 			Planner.Click plan = fast && counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
 			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe);
+			if (plan == null && Planner.scaffold(stack)) { Planner.crouching = false; try { plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe); } finally { Planner.crouching = true; } } // standing, a click anywhere on the side of a column goes on top of it
 			if (plan == null && fast && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && fast && counts && climb && inside != null && t.getY() > inside.getY() && !way(home, inside, null) && steps(t.getY() + 1, t.getY(), safe, true)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && climb) {
@@ -540,6 +542,7 @@ public final class Printer {
 		int count(Item it) { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(it)) n += s.getCount(); return n; }
 		boolean select(Item it) { int slot = hotbar(it); if (slot < 0) return false; if (mc.player.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]); return true; }
 
+		private Planner.Click upright(ItemStack stack, BlockPos t, BlockState w, BlockPos stance) { Planner.crouching = false; try { return Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.crouching = true; } }
 		/** From where the character stands now: aim, check the real crosshair, click once, wait for the server. */
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(w.getBlock().asItem())) return fail(t, "item", "the item is gone");
@@ -547,12 +550,14 @@ public final class Printer {
 			if (fast) for (int i = 0; i < 12; i++) { Vec3 was = mc.player.position(); tick(); if (was.distanceTo(mc.player.position()) < .002) break; } // still sliding up a step: the click would go elsewhere
 			ItemStack stack = mc.player.getMainHandItem().copy();
 			Planner.Click aim = Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false);
+			boolean standing = aim == null && Planner.scaffold(stack);
+			if (standing) { release(mc.options.keyShift); ticks(4); aim = upright(stack, t, w, stance); }
 			if (aim == null) { record(t, w, new Planner.Click(t, w, stance, 0, 0, null, 0), null, 0, 0, "no clear click from the spot"); return fail(t, "aim", "no clear click from the spot"); }
 			double err = turn(aim.yaw(), aim.pitch(), 60, .12); tick();
 			if (!(mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || !h.getBlockPos().equals(aim.hit().getBlockPos()) || h.getDirection() != aim.hit().getDirection()) {
 				retries++; record(t, w, aim, null, err, 0, "crosshair is on something else"); return fail(t, "aim", "the crosshair was blocked");
 			}
-			BlockState will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t);
+			if (standing) Planner.crouching = false; BlockState will; try { will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t); } finally { Planner.crouching = true; }
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
 			clicks++; long t0 = System.nanoTime();

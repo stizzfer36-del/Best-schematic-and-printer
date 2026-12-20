@@ -56,7 +56,16 @@ final class Planner {
 	}
 
 	/** Also null when the block would land in another cell than t: a click on the side of a half slab goes next door. */
-	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch, BlockPos t) { return new Ctx(l, p, s, h, yaw, pitch).getClickedPos().equals(t) ? predict(l, p, s, h, yaw, pitch) : null; }
+	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch, BlockPos t) {
+		if (scaffold(s)) { // its own item class moves the block on to the next free cell: along the clicked face when crouched, otherwise up, or ahead when clicked on top
+			Ctx c = new Ctx(l, p, s, h, yaw, pitch); BlockPlaceContext to = c.canPlace() ? ((BlockItem) s.getItem()).updatePlacementContext(c) : null; return to != null && to.getClickedPos().equals(t) ? state(s, to) : null;
+		}
+		return new Ctx(l, p, s, h, yaw, pitch).getClickedPos().equals(t) ? predict(l, p, s, h, yaw, pitch) : null;
+	}
+	static boolean scaffold(ItemStack s) { return s.is(net.minecraft.world.item.Items.SCAFFOLDING); }
+	private static BlockState state(ItemStack s, BlockPlaceContext c) { try { return (BlockState) PLACEMENT.invoke(s.getItem(), c); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
+	/** Outlines as they are with this item in hand: scaffolding is a full block for whoever holds scaffolding, and a lattice for everybody else. */
+	private static final class Holding extends net.minecraft.world.phys.shapes.EntityCollisionContext { Holding(Player p, ItemStack s) { super(p.isDescending(), false, p.getY(), s, false, p); } }
 	static BlockState predict(Level l, Player p, ItemStack s, BlockHitResult h, float yaw, float pitch) {
 		if (!(s.getItem() instanceof BlockItem item)) return null;
 		Ctx c = new Ctx(l, p, s, h, yaw, pitch);
@@ -76,10 +85,12 @@ final class Planner {
 	}
 
 	static Click aimFrom(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, BlockPos stance, Vec3 eye, double reach, boolean steadyOnly) {
-		Click best = null; double bestScore = 1e9;
+		Click best = null; double bestScore = 1e9; var held = new Holding(p, stack);
+		if (want.getBlock() instanceof net.minecraft.world.level.block.BedBlock) { BlockPos head = t.relative(want.getValue(net.minecraft.world.level.block.BedBlock.FACING)); if (head.equals(stance) || head.equals(stance.above())) return null; } // the other half would land on the character
 		List<BlockPos> bases = new ArrayList<>(); List<Direction> faces = new ArrayList<>();
 		if (!l.getBlockState(t).isAir()) for (Direction d : Direction.values()) { bases.add(t); faces.add(d); }
 		else for (Direction d : Direction.values()) { bases.add(t.relative(d)); faces.add(d.getOpposite()); }
+		if (scaffold(stack) && !crouching) for (BlockPos k = t.below(); l.getBlockState(k).is(net.minecraft.world.level.block.Blocks.SCAFFOLDING); k = k.below()) for (Direction d : Direction.Plane.HORIZONTAL) { bases.add(k); faces.add(d); }
 		for (int i = 0; i < bases.size(); i++) {
 			BlockPos n = bases.get(i);
 			BlockState ns = l.getBlockState(n);
@@ -94,7 +105,7 @@ final class Planner {
 				Vec3 to = new Vec3(x, y, z), dir = to.subtract(eye);
 				double dist = dir.length();
 				if (dist > reach || dist < .3) continue;
-				BlockHitResult hit = l.clip(new ClipContext(eye, eye.add(dir.scale((dist + .05) / dist)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+				BlockHitResult hit = l.clip(new ClipContext(eye, eye.add(dir.scale((dist + .05) / dist)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, held));
 				if (hit.getType() != HitResult.Type.BLOCK || hit.getDirection() != f || !hit.getBlockPos().equals(n)) continue;
 				float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), pitch = (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
 				if (!Steps.gives(predict(l, p, stack, hit, yaw, pitch, t), want)) continue;
@@ -108,12 +119,13 @@ final class Planner {
 
 	static boolean standable(Level l, BlockPos c) {
 		if (!l.getBlockState(c).getCollisionShape(l, c).isEmpty() || !l.getBlockState(c.above()).getCollisionShape(l, c.above()).isEmpty()) return false;
-		BlockState b = l.getBlockState(c.below()); return low(l, c) || b.isFaceSturdy(l, c.below(), Direction.UP) || b.isCollisionShapeFullBlock(l, c.below());
+		BlockState b = l.getBlockState(c.below()); if (b.is(net.minecraft.world.level.block.Blocks.SCAFFOLDING)) return false; // crouching on it goes down through it
+		return low(l, c) || b.isFaceSturdy(l, c.below(), Direction.UP) || b.isCollisionShapeFullBlock(l, c.below());
 	}
 	/** The floor of this cell is a bottom slab or the bowl of a hopper, so the feet are lower. */
 	static boolean low(Level l, BlockPos c) { BlockState b = l.getBlockState(c.below()); return b.getBlock() instanceof net.minecraft.world.level.block.HopperBlock || b.getBlock() instanceof net.minecraft.world.level.block.SlabBlock && b.getValue(net.minecraft.world.level.block.SlabBlock.TYPE) == net.minecraft.world.level.block.state.properties.SlabType.BOTTOM; }
 	static double floorY(Level l, BlockPos c) { return !low(l, c) ? c.getY() : l.getBlockState(c.below()).getBlock() instanceof net.minecraft.world.level.block.HopperBlock ? c.getY() - .3125 : c.getY() - .5; }
-	static Vec3 eye(Level l, BlockPos c, int up) { return new Vec3(c.getX() + .5, floorY(l, c) + up + CROUCH_EYE, c.getZ() + .5); }
+	static Vec3 eye(Level l, BlockPos c, int up) { return new Vec3(c.getX() + .5, floorY(l, c) + up + (crouching ? CROUCH_EYE : 1.62), c.getZ() + .5); }
 	/** Good to walk over, not to work from. */
 	private static boolean walkable(Level l, BlockPos c) {
 		BlockState b = l.getBlockState(c.below());

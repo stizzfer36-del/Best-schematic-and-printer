@@ -101,3 +101,30 @@ const stairs = (n, facing, half = 'bottom') => [n + '_stairs', { facing, half, s
   const w = (x, z, s) => b.set(x, 0, z, 'redstone_wire', { north: 'none', south: 'none', east: 'none', west: 'none', power: '0', ...s }); w(0, 8, { east: 'side', west: 'side' }); w(1, 8, { east: 'side', west: 'side' }); w(2, 8, { west: 'side', east: 'side' });
   b.set(5, 0, 8, 'oak_fence').set(6, 0, 8, 'oak_fence').set(6, 0, 7, 'oak_fence'); b.join().nbt('reactions.nbt');
 }
+
+// Furniture: beds in all four directions next to walls, scaffolding columns with a sideways overhang, double doors in all four directions and single ones with each hinge.
+{
+  const b = new Build(16, 5, 14), S = 'stone', dir = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+  const bed = (x, z, facing, colour) => { for (const part of ['foot', 'head']) b.set(x + (part === 'head' ? dir[facing][0] : 0), 0, z + (part === 'head' ? dir[facing][1] : 0), colour + '_bed', { facing, part, occupied: 'false' }); };
+  const scaf = (x, y, z, distance, bottom = false) => b.set(x, y, z, 'scaffolding', { distance, bottom, waterlogged: 'false' });
+  const door = (x, z, facing, hinge) => { for (const half of ['lower', 'upper']) b.set(x, half === 'upper' ? 1 : 0, z, 'oak_door', { facing, half, hinge, open: 'false', powered: 'false' }); };
+  for (const y of [0, 1]) b.set(1, y, 0, S).set(8, y, 1, S).set(5, y, 4, S).set(6, y, 4, S);
+  bed(1, 2, 'north', 'red'); bed(3, 1, 'south', 'blue'); bed(6, 1, 'east', 'green'); bed(6, 3, 'west', 'white'); bed(10, 2, 'north', 'red'); bed(11, 2, 'north', 'red');
+  for (let y = 0; y < 5; y++) scaf(1, y, 7, 0); for (const i of [1, 2, 3]) scaf(1 + i, 3, 7, i, true); scaf(2, 4, 7, 1); // the overhang, with one more on top of it
+  scaf(7, 0, 7, 0); scaf(7, 1, 7, 0); b.set(10, 0, 7, S); scaf(10, 1, 7, 0); scaf(10, 2, 7, 0);
+  door(1, 11, 'north', 'left'); door(2, 11, 'north', 'right'); door(5, 11, 'south', 'left'); door(4, 11, 'south', 'right'); door(8, 10, 'east', 'left'); door(8, 11, 'east', 'right'); door(11, 11, 'west', 'left'); door(11, 10, 'west', 'right');
+  door(14, 11, 'north', 'left'); door(14, 8, 'north', 'right'); b.nbt('furniture.nbt');
+}
+// Leaves: kept ones beside a log, and one that would decay, which nobody can place by hand.
+{
+  const b = new Build(4, 3, 1), leaf = (x, y, distance, persistent) => b.set(x, y, 0, 'oak_leaves', { distance, persistent, waterlogged: 'false' });
+  b.set(0, 0, 0, 'oak_log', { axis: 'y' }).set(0, 1, 0, 'oak_log', { axis: 'y' }); leaf(1, 1, 1, true); leaf(2, 1, 2, true); leaf(3, 1, 3, true); leaf(1, 0, 1, true); leaf(0, 2, 1, false); b.nbt('leaves.nbt');
+}
+// Bridge: steps of full blocks up to a deck that hangs free, 1 wide, 12 long, its top 9 above the ground, so nothing of it can be reached from below.
+{
+  const b = new Build(21, 9, 1); for (let x = 0; x < 9; x++) for (let y = 0; y <= x; y++) b.set(x, y, 0, 'stone'); for (let x = 9; x < 21; x++) b.set(x, 8, 0, 'oak_planks'); b.nbt('bridge.nbt');
+}
+// Hanging: lanterns under an arm, which only go in by clicking the underside of the block above.
+{
+  const b = new Build(5, 4, 1); for (let y = 0; y < 4; y++) b.set(0, y, 0, 'stone'); for (let x = 1; x < 5; x++) b.set(x, 3, 0, 'oak_planks').set(x, 2, 0, 'lantern', { hanging: 'true', waterlogged: 'false' }); b.nbt('hanging.nbt');
+}
