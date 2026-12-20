@@ -29,12 +29,12 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	@Override public void runTest(ClientGameTestContext c) {
-		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("blueprinttest", "frames"), g -> { Motion.frames++; Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("blueprinttest", "frames"), g -> { Motion.frames++; Look.frame(); Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
 		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -52,15 +52,15 @@ public class ModTest implements FabricClientGameTest {
 	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
 	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
 	private AbstractWidget find(String label) {
-		return ctx.computeOnClient(c -> { for (var w : c.gui.screen().children()) if (w instanceof AbstractWidget a && a.getMessage().getString().startsWith(label)) return a; return null; });
+		return ctx.computeOnClient(c -> { AbstractWidget no = null; for (AbstractWidget a : Look.widgets(c.gui.screen())) if (a.getMessage().getString().startsWith(label)) { if (a.active) return a; if (no == null) no = a; } return no; }); // a title may start with the same word
 	}
 	/** Real cursor move and real left click. */
 	void press(String label) {
-		AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
+		ctx.runOnClient(c -> Look.show(c.gui.screen(), label)); ctx.waitTick(); AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
 		double s = ctx.computeOnClient(c -> (double) c.getWindow().getGuiScale()); boolean box = label.startsWith("I've");
 		ctx.getInput().setCursorPos((w.getX() + (box ? 6 : w.getWidth() / 2.0)) * s, (w.getY() + w.getHeight() / 2.0) * s); ctx.waitTick(); ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); ctx.waitTicks(2);
 	}
-	private void pick(String file) { for (int i = 0; i < 200 && find(file) == null; i++) press(">"); if (find(file) == null) { debug(); throw new AssertionError("not listed: " + file); } }
+	void pick(String file) { for (int i = 0; i < 200 && find(file) == null; i++) press(">"); if (find(file) == null) { debug(); throw new AssertionError("not listed: " + file); } }
 	private void debug() { System.out.println("BPDEBUG " + ctx.computeOnClient(m -> m.gui.screen() + " mouse " + m.mouseHandler.getScaledXPos(m.getWindow()) + "," + m.mouseHandler.getScaledYPos(m.getWindow()) + " grabbed " + m.mouseHandler.isMouseGrabbed() + (m.gui.screen() == null ? "" : m.gui.screen().children().stream().map(x -> x instanceof AbstractWidget w ? w.getMessage().getString() + "@" + w.getX() + "," + w.getY() + (w.active ? "" : " off") : "?").toList()) + BlueprintMod.files())); ctx.takeScreenshot("failure"); }
 	BlockState server(TestSingleplayerContext w, BlockPos p) { return w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getBlockState(p)); }
 	/** Test set-up: exactly the listed materials plus dirt for temporary blocks, handed out before the printer starts. */
@@ -73,7 +73,7 @@ public class ModTest implements FabricClientGameTest {
 		menu(); pick(file); press("Import"); if (turn) { press("Rotate"); press("Mirror"); } closeMenu();
 	}
 	int waitPrinter(int ticks) { int n = 0; while (BlueprintMod.printer.on() && n < ticks) { ctx.waitTicks(5); n += 5; } return n; }
-	private void waitPlaced(int count) { for (int i = 0; i < 2000 && BlueprintMod.printer.placed < count && BlueprintMod.printer.on(); i++) ctx.waitTick(); }
+	void waitPlaced(int count) { for (int i = 0; i < 2000 && BlueprintMod.printer.placed < count && BlueprintMod.printer.on(); i++) ctx.waitTick(); }
 	double[] pose() { return ctx.computeOnClient(c -> new double[]{c.player.getX(), c.player.getY(), c.player.getZ(), c.player.getYRot(), c.player.getXRot()}); }
 	/** Nothing pressed, nothing turned, nothing counted, over a full second. */
 	boolean idle() {
@@ -197,7 +197,7 @@ public class ModTest implements FabricClientGameTest {
 			}
 		}
 	}
-	private void profile(String name) { ctx.runOnClient(c -> {
+	void profile(String name) { ctx.runOnClient(c -> {
 		Printer p = BlueprintMod.printer; if (!name.startsWith("own")) { p.pick(Feel.Profile.valueOf(name.toUpperCase(Locale.ROOT))); return; } // own2_900_40_0_0_4 = gait, turn, smooth, click, pause, ahead
 		int[] v = Arrays.stream(name.substring(3).split("_")).mapToInt(Integer::parseInt).toArray(); p.feel.gait(v[0]); p.feel.turn(v[1]); p.feel.smooth(v[2]); p.feel.click(v[3]); p.feel.pause(v[4]); p.feel.ahead(v[5]); p.pick(Feel.Profile.OWN);
 	}); }
@@ -372,7 +372,7 @@ public class ModTest implements FabricClientGameTest {
 			importIt("redstone.nbt", false); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin;
 			w.getServer().runOnServer(s -> want.entrySet().stream().sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10);
 			menu(); press("Verifier"); check("verifier_all_correct", MenuScreen.info().contains("correct: " + want.size()) && MenuScreen.info().contains("missing: 0") && MenuScreen.info().contains("wrong: 0"), MenuScreen.info());
-			ctx.runOnClient(c -> { BlueprintMod.cornerA = o; BlueprintMod.cornerB = o.offset(7, 2, 5); }); closeMenu(); menu(); press(".litematic"); String lm = MenuScreen.info().get(0); press("Save .nbt"); String nb = MenuScreen.info().get(0);
+			ctx.runOnClient(c -> { BlueprintMod.cornerA = o; BlueprintMod.cornerB = o.offset(7, 2, 5); }); closeMenu(); menu(); press("Save .litematic"); String lm = MenuScreen.info().get(0); press("Save .nbt"); String nb = MenuScreen.info().get(0);
 			check("capture_litematic_round_trip", same.of("redstone.nbt", lm.replace("Saved ", "")), lm); check("capture_nbt_round_trip", same.of("redstone.nbt", nb.replace("Saved ", "")), nb); closeMenu(); for (String s : List.of(lm, nb)) { String n = s.replace("Saved ", ""); Files.copy(BlueprintMod.dir.resolve(n), run.resolve(n)); } // the Bedrock tests read these
 			w.getServer().runOnServer(s -> { var l = w.getConnection().getServerLevel(); l.setBlock(o, net.minecraft.world.level.block.Blocks.BEDROCK.defaultBlockState(), 2 | 16); l.setBlock(o.offset(1, 0, 0), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2 | 16); l.setBlock(o.offset(3, 2, 3), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2 | 16); l.setBlock(o.offset(0, 1, 0), want.get(o.offset(0, 1, 0)).rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_180), 2 | 16); }); ctx.waitTicks(10);
 			menu(); press("Verifier"); check("verifier_finds_each_mistake", MenuScreen.info().containsAll(List.of("missing: 1", "wrong: 1", "state: 1")), MenuScreen.info()); closeMenu(); look(); ctx.waitTicks(10); ctx.takeScreenshot("mistakes");

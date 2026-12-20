@@ -34,6 +34,8 @@ public final class Printer {
 	public void pick(Feel.Profile p) { feel.profile(p); }
 	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in the player's own place. */
 	public String mistakesOff() { return feel.mistakes() ? OwnPlace.why() : "switched off"; }
+	/** The same, whatever the switch says: why this place does not allow them, or null. */
+	public String mistakesBlocked() { return OwnPlace.why(); }
 	public int mistakesMade;
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
