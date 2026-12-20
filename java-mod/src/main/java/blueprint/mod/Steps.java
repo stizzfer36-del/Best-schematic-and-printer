@@ -9,7 +9,7 @@ import net.minecraft.world.level.block.state.properties.*;
 final class Steps {
 	/** Set by neighbours or by power, never by the click itself. */
 	private static final Set<String> DERIVED = Set.of("north", "south", "east", "west", "up", "powered", "power", "lit", "triggered", "distance", "snowy", "instrument", "in_wall", "locked", "attached", "extended", "enabled", "occupied", "has_book", "age", "stage", "moisture", "persistent");
-	private static final Set<String> TUNED = Set.of("delay", "mode", "open");
+	private static final Set<String> TUNED = Set.of("delay", "mode", "open", "note");
 
 	private static boolean skip(BlockState s, Property<?> p) {
 		String n = p.getName(); if (s.getBlock() instanceof MultifaceBlock || s.getBlock() instanceof VineBlock) return false;

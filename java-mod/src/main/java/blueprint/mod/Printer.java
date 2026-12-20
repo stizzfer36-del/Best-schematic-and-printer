@@ -22,6 +22,8 @@ import net.minecraft.world.phys.*;
  */
 public final class Printer {
 	private static final class Stopped extends RuntimeException { Stopped() { super(null, null, false, false); } }
+	/** The Printer ends this run itself and says why. */
+	private static final class Halt extends RuntimeException { Halt(String why) { super(why, null, false, false); } }
 	public static final Block HELPER = Blocks.DIRT;
 	/** Camera limits: degrees per second and degrees per second squared. Measured in the test client, see MOTION.md. */
 	public double fastTurn = 900, fastPull = 9000, calmTurn = 360, calmPull = 2400;
@@ -37,7 +39,7 @@ public final class Printer {
 	private Job job;
 	private final List<Runnable> forGameThread = new ArrayList<>();
 	public String status = "off";
-	public int inputs, clicks, placed, helpers, filled;
+	public int inputs, clicks, placed, helpers, filled, eaten;
 	public final List<String> problems = new ArrayList<>();
 	public final LinkedHashSet<BlockPos> temporary = new LinkedHashSet<>();
 
@@ -60,7 +62,7 @@ public final class Printer {
 		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
-		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = 0; problems.clear(); status = "ON";
+		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = eaten = 0; problems.clear(); status = "ON";
 		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
 		return true;
 	}
@@ -77,6 +79,7 @@ public final class Printer {
 		if (mc.level != j.level) return "the world changed";
 		if (!mc.isWindowActive()) return "the game lost focus";
 		if (mc.player == null || !mc.player.isAlive()) return "the character died";
+		if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen && j.signed > 0) return null; // opened by the sign it just placed, closed at once
 		if (mc.gui.screen() != null && !(j.inventory && mc.gui.screen() instanceof InventoryScreen)) return "a menu opened (" + mc.gui.screen().getTitle().getString() + ")";
 		return null;
 	}
@@ -85,7 +88,7 @@ public final class Printer {
 		Job j = job; if (j == null) return;
 		String why = stopReason(mc, j);
 		if (why != null) { stop(why); return; }
-		if (start) frame(mc);
+		if (start) { frame(mc); if (j.signed > 0) j.signed--; } if (j.signed > 0 && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen s) { s.onClose(); for (KeyMapping k : j.held) k.setDown(true); j.signed = 0; }
 		j.turnStart = System.nanoTime(); j.start = start;
 		synchronized (lock) {
 			workerTurn = true; lock.notifyAll();
@@ -105,6 +108,7 @@ public final class Printer {
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
 		final List<BlockPos> built = new ArrayList<>();
+		int signed; // ticks in which the text screen of a sign it placed may still open
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
@@ -116,6 +120,7 @@ public final class Printer {
 		@Override public void run() {
 			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; String end = fast ? buildFast() : build(); releaseAll(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
+			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
 		}
 		private void finish(String end) {
@@ -130,7 +135,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if (start) half(); if (!start) half(); }
+		void tick() { if (start) half(); if (!start) half(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
@@ -315,7 +320,7 @@ public final class Printer {
 			Shot s = shot; int slot = slotOf(s.item()); KeyMapping num = null;
 			if (slot != mc.player.getInventory().getSelectedSlot()) press(num = mc.options.keyHotbarSlots[slot]);
 			double speed = Math.hypot(mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo) * 20, turning = Math.hypot(vx, vy);
-			press(mc.options.keyUse); clicks++; half(); release(mc.options.keyUse); if (num != null) release(num);
+			if (s.w.getBlock() instanceof SignBlock) signed = 40; press(mc.options.keyUse); clicks++; half(); release(mc.options.keyUse); if (num != null) release(num); while (signed > 0) tick();
 			boolean ok = s.job.pour || level.getBlockState(s.p).getBlock() == s.w.getBlock(); shot = null;
 			extra = o -> { o.addProperty("walkingBlocksPerS", Math.round(speed * 100) / 100.0); o.addProperty("cameraDegPerS", Math.round(turning)); o.addProperty("turnedDeg", Math.round(s.from)); o.addProperty("ticksFromChoice", age - s.since); };
 			record(s.p, s.w, s.aim, hit, 0, 1, ok ? null : "nothing appeared"); extra = null;
@@ -392,22 +397,99 @@ public final class Printer {
 			return inv.getItem(t).is(it) ? t : -1;
 		}
 
-		/** Plain food only. Below seven points the game does not let the character sprint. */
-		private static final Set<Item> FOOD = Set.of(Items.BREAD, Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_CHICKEN, Items.COOKED_MUTTON, Items.COOKED_RABBIT, Items.COOKED_COD, Items.COOKED_SALMON, Items.BAKED_POTATO, Items.CARROT, Items.APPLE, Items.GOLDEN_CARROT);
+		// ---- looking after the character: only while the Printer is ON, each with its own switch ----
+		boolean caring; private long caredAt = -99, laidOut = -999; private final Set<String> told = new HashSet<>();
+		private static final net.minecraft.world.entity.EquipmentSlot[] BODY = {net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET};
+		List<ItemStack> bag() { return mc.player.getInventory().getNonEquipmentItems(); }
+		int find(java.util.function.Predicate<ItemStack> ok) { var l = bag(); for (int i = 0; i < l.size(); i++) if (!l.get(i).isEmpty() && ok.test(l.get(i))) return i; return -1; }
+		void tell(String s) { if (told.add(s)) problems.add(s); }
+		/** A look every tick, and only where the character stands safely. Whatever was going on continues afterwards with the same keys, hand and view. */
+		void care() {
+			var p = mc.player; Care c = BlueprintMod.care; if (dead || p == null || inventory || leaping || signed > 0 || !p.onGround() || mc.gui.screen() != null) return;
+			boolean totem = c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) >= 0, low = c.rest() && p.getHealth() <= c.restAt(), look = false; if (age - caredAt > 20) { caredAt = age; look = c.armour() && piece() != null; }
+			if (!totem && !low && !look) return; caring = true; Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
+			try {
+				if (totem) totem(); if (look) armour(); if (low) rest(); releaseAll(); if (p.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]);
+				if (keys.contains(mc.options.keyShift)) hold(mc.options.keyShift); if (Math.abs(Mth.wrapDegrees(p.getYRot() - yaw)) + Math.abs(p.getXRot() - pitch) > .05) turn(yaw, pitch, 40, .1);
+			} finally { caring = false; }
+			for (KeyMapping k : keys) if (k != mc.options.keyUse) hold(k); toYaw = ty; toPitch = tp; aiming = was; doing = what;
+		}
+		// The same requests the game sends for clicks in the open inventory. Places: 5-8 armour, 9-35 bag, 36-44 hotbar.
+		boolean openBag(String why) {
+			say("backpack", why); releaseAll(); inventory = true; click(mc.options.keyInventory); for (int i = 0; i < 20 && !(mc.gui.screen() instanceof InventoryScreen); i++) tick();
+			if (mc.gui.screen() instanceof InventoryScreen) { tick(); return true; } inventory = false; return false;
+		}
+		void closeBag() { forGameThread.add(() -> mc.player.closeContainer()); ticks(fast ? 1 : 2); inventory = false; }
+		void bagClick(int at, int button, ContainerInput how) { input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, at, button, how, mc.player)); ticks(fast ? 1 : 3); }
+		static int place(int i) { return i < 9 ? 36 + i : i; }
+		/** As with the swap-hands key over the totem: what was in that hand goes where the totem came from. */
+		void totem() { int i = find(Care::saves); if (i < 0 || !openBag("a totem into the other hand")) return; bagClick(place(i), 40, ContainerInput.SWAP); closeBag(); for (int n = 0; n < 10 && !Care.saves(mc.player.getOffhandItem()); n++) tick(); }
+		/** The next piece to put on: where on the body, and which one from the bag. */
+		record Piece(int body, int from) {}
+		Piece piece() {
+			var l = bag(); for (int b = 0; b < 4; b++) {
+				ItemStack now = mc.player.getItemBySlot(BODY[b]); if (!now.isEmpty() && !(Care.worn(now) && Care.guard(now, BODY[b]) > 0)) continue; int best = -1; double top = 0;
+				for (int i = 0; i < l.size(); i++) { double v = l.get(i).isEmpty() || Care.worn(l.get(i)) ? 0 : Care.guard(l.get(i), BODY[b]); if (v > top) { top = v; best = i; } }
+				if (best >= 0) return new Piece(b, best); if (!now.isEmpty()) tell(now.getHoverName().getString() + " is about to break, and there is no other one in the bag");
+			}
+			return null;
+		}
+		void armour() {
+			if (!openBag("armour")) return;
+			for (int n = 0; n < 4; n++) { Piece q = piece(); if (q == null) break; boolean had = !mc.player.getItemBySlot(BODY[q.body]).isEmpty(); bagClick(place(q.from), 0, ContainerInput.PICKUP); bagClick(5 + q.body, 0, ContainerInput.PICKUP); if (had || !mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(q.from), 0, ContainerInput.PICKUP); }
+			closeBag();
+		}
+		/** Low health: stay put, eat, wait for it to come back. Goes back towards the start when it still falls, and ends the run when nothing helps. */
+		void rest() {
+			Care c = BlueprintMod.care; float was = mc.player.getHealth(); int still = 0, falls = 0; BlueprintMod.LOG.info("care: resting at {} health, {} food", was, mc.player.getFoodData().getFoodLevel()); releaseAll(); hold(mc.options.keyShift);
+			while (mc.player.getHealth() < Math.min(c.goOnAt(), mc.player.getMaxHealth())) {
+				say("rest", "health " + (int) Math.ceil(mc.player.getHealth()) + " of " + (int) mc.player.getMaxHealth()); var f = mc.player.getFoodData();
+				if (c.totem() && !Care.saves(mc.player.getOffhandItem()) && find(Care::saves) >= 0) { totem(); hold(mc.options.keyShift); }
+				if (c.eat() && f.getFoodLevel() < 20) { ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null && (f.getFoodLevel() < 18 || f.getSaturationLevel() < 1 && Care.worth(s, f.getFoodLevel(), f.getSaturationLevel()) > 0)) bite(s.getItem()); }
+				tick(); float now = mc.player.getHealth(); if (now > was) { still = 0; was = now; } else if (now < was) { was = now; still = 0; falls++; } else still++;
+				if (falls > 0 && now <= 4 && !Care.saves(mc.player.getOffhandItem()) || falls > 4) throw new Halt("health is down to " + (int) Math.ceil(now) + " and still falling");
+				if (falls == 2) { falls++; say("step back", "something here hurts"); Planner.Flood way = around(feet(), null, home); if (way.contains(home)) walk(home, way); hold(mc.options.keyShift); }
+				if (still > 200) throw new Halt("health is " + (int) Math.ceil(now) + " and does not come back: bring food");
+			}
+			BlueprintMod.LOG.info("care: going on at {} health", mc.player.getHealth());
+		}
+		/** Carrots and potatoes may be there to be planted. */
+		boolean needed(ItemStack s) { return s.getItem() instanceof BlockItem b && want.values().stream().anyMatch(w -> w.getBlock() == b.getBlock()); }
+		/** One of it, crouched and looking up, so that nothing around reacts. */
+		boolean bite(Item it) {
+			if (!select(it)) return false; var f = mc.player.getFoodData(); int had = count(it), food = f.getFoodLevel(); float sat = f.getSaturationLevel(); say("eat", new ItemStack(it).getHoverName().getString() + " at " + food + " food, " + Math.round(sat * 10) / 10.0 + " saturation"); hold(mc.options.keyShift); turn(mc.player.getYRot(), -25, 30, 3);
+			hold(mc.options.keyUse); for (int i = 0; i < 70 && count(it) == had; i++) tick(); release(mc.options.keyUse); ticks(2); if (count(it) == had) return false;
+			eaten++; BlueprintMod.LOG.info("care: ate {} at {} food {} saturation, now {} and {}", it, food, sat, f.getFoodLevel(), f.getSaturationLevel()); return true;
+		}
+		/** Before a layer: what it needs goes to the hotbar in one go, half stacks are joined, marked junk goes out. Opens the bag only when there is enough to do. */
+		void layOut() {
+			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200) return; var l = bag(); List<BlockPos> next = new ArrayList<>();
+			for (List<BlockPos> row : rows.values()) { for (BlockPos p : row) if (next.size() < 250 && level.getBlockState(p).getBlock() != want.get(p).getBlock() && !Placement.secondHalf(want.get(p))) next.add(p); if (next.size() >= 250) break; }
+			Map<Item, Integer> use = new HashMap<>(); for (BlockPos p : next) use.merge(want.get(p).getBlock().asItem(), 1, Integer::sum); use.remove(Items.AIR); List<Item> first = new ArrayList<>(use.keySet()); first.removeIf(i -> count(i) == 0); first.sort(Comparator.comparingInt(i -> -use.get(i))); if (first.size() > 8) first = new ArrayList<>(first.subList(0, 8)); if (count(HELPER.asItem()) > 0 && !first.contains(HELPER.asItem())) first.add(HELPER.asItem());
+			List<Item> bring = new ArrayList<>(); for (Item i : first) { boolean here = false; for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) bring.add(i); } int junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
+			if (bring.size() < 2 && junk == 0 && halves < 3 || !openBag("order for the coming layer")) return; laidOut = age;
+			for (int i = 0; i < l.size(); i++) if (c.isJunk(l.get(i))) bagClick(place(i), 1, ContainerInput.THROW);
+			for (int i = l.size() - 1; i > 0; i--) { ItemStack s = l.get(i); if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) continue; for (int j = 0; j < i; j++) { ItemStack t = l.get(j); if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue; bagClick(place(i), 0, ContainerInput.PICKUP); bagClick(place(j), 0, ContainerInput.PICKUP); if (!mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(i), 0, ContainerInput.PICKUP); break; } }
+			for (Item i : bring) { int from = -1, to = -1; for (int k = 9; k < 36 && from < 0; k++) if (l.get(k).is(i)) from = k; if (from < 0) continue; for (int k = 0; k < 9 && to < 0; k++) if (l.get(k).isEmpty()) to = k; for (int k = 8; k >= 0 && to < 0; k--) if (l.get(k).getItem() instanceof BlockItem && !first.contains(l.get(k).getItem())) to = k; if (to < 0) break; bagClick(from, to, ContainerInput.SWAP); } // tools and food stay where the player keeps them
+			closeBag(); BlueprintMod.LOG.info("care: laid out {} items, threw out {} junk stacks, {} half stacks before, {} now", bring.size(), junk, halves, halves());
+		}
+		int halves() { Map<Item, Integer> n = new HashMap<>(); int more = 0; for (ItemStack s : bag()) if (!s.isEmpty() && s.getCount() < s.getMaxStackSize() && n.merge(s.getItem(), 1, Integer::sum) > 1) more++; return more; }
+
+		/** Between two blocks. Below seven points the game does not let the character sprint, below 18 it does not heal. */
 		private boolean noFood;
 		void eat() {
-			var f = mc.player.getFoodData(); if (f.getFoodLevel() > 8 || noFood) return;
-			Item it = null; for (ItemStack i : mc.player.getInventory().getNonEquipmentItems()) if (FOOD.contains(i.getItem())) it = i.getItem();
-			if (it == null || !select(it)) { noFood = true; problems.add("too hungry to sprint: carry some bread or cooked meat"); return; }
-			say("eat", "too hungry to sprint soon"); hold(mc.options.keyShift); turn(mc.player.getYRot(), -25, 30, 3);
-			for (int n = 0; n < 6 && f.getFoodLevel() < 18 && count(it) > 0; n++) { if (!select(it)) break; int had = count(it); hold(mc.options.keyUse); for (int i = 0; i < 50 && count(it) == had; i++) tick(); release(mc.options.keyUse); tick(); if (count(it) == had) { noFood = true; break; } }
+			if (!BlueprintMod.care.eat() || noFood) return; var f = mc.player.getFoodData();
+			for (int n = 0; n < 6; n++) {
+				ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s == null) { if (f.getFoodLevel() <= 8) tell("too hungry to sprint: carry some bread or cooked meat"); return; }
+				if (!Care.hungry(s, f.getFoodLevel(), mc.player.getHealth(), mc.player.getMaxHealth())) return; if (!bite(s.getItem())) { noFood = true; return; }
+			}
 		}
 
 		// ---- building ----
 		String build() {
 			want.forEach((p, s) -> { if (Steps.unsupported(s) && !(s.getBlock() instanceof LiquidBlock) && !s.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			while (true) {
-				boolean helped = false; BlockPos t = null;
+				boolean helped = false; BlockPos t = null; eat();
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; t = pick(helped, round % 4 > 1, round > 3); } // doors only when nothing else can be done: they shut the way in
 				if (t == null) break;
 				if (Steps.source(want.get(t)) ? pour(t) : attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); }
@@ -551,9 +633,9 @@ public final class Printer {
 			BlockState will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t);
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
-			clicks++; long t0 = System.nanoTime();
+			clicks++; long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
 			click(mc.options.keyUse);
-			int n = settle(t); BlockState got = level.getBlockState(t);
+			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
 			if (w.is(HELPER) && !ok) { ticks(3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
 			if (ok && counts) { placed++; did(t); }
@@ -688,7 +770,7 @@ public final class Printer {
 				confirm(); eat(); say("choose", "the next block"); BlockPos t = null; boolean helped = false;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
-				if (t != null) floor = t.getY();
+				if (t != null && t.getY() != floor) layOut(); if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
 				if (t == null) break;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
@@ -949,7 +1031,7 @@ public final class Printer {
 		/** Settings made by right-clicking a placed block: repeater delay, comparator mode, open doors and gates. */
 		boolean tune(BlockPos t, BlockState w) {
 			try { if (Steps.tune(level.getBlockState(t), w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { rows.computeIfAbsent(t.getY(), k -> new ArrayList<>(List.of(t))); boolean ok = fill(t); shortOf = null; return ok; }
-				for (int i = 0; i < 9; i++) {
+				for (int i = 0; i < 30; i++) { // a note block goes round through 25 tones
 				BlockState s = level.getBlockState(t);
 				if (Steps.tune(s, w) == null) return true;
 				if (!goLook(t)) { if (i < 4) continue; return fail(t, "reach", "cannot reach it to set " + Steps.tune(s, w).getName() + ": " + lookWhy); }
