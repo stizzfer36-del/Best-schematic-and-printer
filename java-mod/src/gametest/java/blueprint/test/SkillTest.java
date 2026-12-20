@@ -16,7 +16,7 @@ final class SkillTest {
 	SkillTest(ModTest t) { this.t = t; }
 
 	void run() throws Exception {
-		Set<String> only = new HashSet<>(Arrays.asList(ModTest.env("BP_PART", "").split(","))); only.remove(""); JsonArray all = JsonParser.parseString(Files.readString(t.fixtures.resolve("skills.json"))).getAsJsonArray(), table = new JsonArray(); t.result.add("skills", table); int n = 0;
+		Set<String> only = new HashSet<>(Arrays.asList(ModTest.env("BP_SKILLS", ModTest.env("BP_PART", "")).split(","))); only.remove(""); JsonArray all = JsonParser.parseString(Files.readString(t.fixtures.resolve("skills.json"))).getAsJsonArray(), table = new JsonArray(); t.result.add("skills", table); int n = 0;
 		try (TestSingleplayerContext world = t.world()) {
 			w = world; for (String c : List.of("gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) w.getServer().runCommand(c);
 			BlockPos start = t.ctx.computeOnClient(c -> c.player.blockPosition());
@@ -34,13 +34,13 @@ final class SkillTest {
 		for (String l : Files.readAllLines(t.fixtures.resolve("skill-" + name + "-expected.tsv"))) { String[] c = l.split("\t"); int[] p = {Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2])}; for (int i = 0; i < 3; i++) hi[i] = Math.max(hi[i], p[i]); want.put(o.offset(p[0], p[1], p[2]), c[3]); }
 		BlockPos home = o.offset(-4, 0, 1); boolean wet = want.values().stream().anyMatch(v -> v.startsWith("water") || v.startsWith("bubble") || v.contains("waterlogged=true"));
 		if (wet) { BlockPos pool = home.offset(-4, -1, 0); w.getServer().runCommand("fill " + ModTest.xyz(pool) + " " + ModTest.xyz(pool.offset(1, 0, 1)) + " minecraft:water"); w.getServer().runCommand("give @a minecraft:bucket 4"); }
-		t.give(w, 0); w.getServer().runCommand("give @a minecraft:dirt 40"); t.tp(w, home); t.menu(); pr.pick(Feel.Profile.FAST); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("Start Printer"); long began = System.nanoTime();
+		t.give(w, 0); w.getServer().runCommand("give @a minecraft:dirt 40"); t.tp(w, home); t.menu(); pr.pick(Feel.Profile.FAST); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("Start Printer"); long began = Speed.now();
 		AABB box = new AABB(o).expandTowards(hi[0], hi[1], hi[2]).inflate(8); int moves = 0, primed = 0;
 		for (int i = 0; i < 4800 && pr.on(); i++) {
 			t.ctx.waitTick(); int[] v = w.getServer().computeOnServer(x -> { ServerLevel l = w.getConnection().getServerLevel(); int m = 0; for (var p : want.keySet()) { BlockState b = l.getBlockState(p); if (b.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON) || b.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED) && b.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED)) m++; } return new int[]{m, l.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, box).size()}; });
 			if (v[0] > 0) moves++; primed = Math.max(primed, v[1]);
 		}
-		if (pr.on()) { t.ctx.getInput().pressKey(BlueprintMod.stopKey); t.ctx.waitTicks(3); } t.ctx.waitTicks(20); double sec = Math.round((System.nanoTime() - began) / 1e8) / 10.0;
+		if (pr.on()) { t.ctx.getInput().pressKey(BlueprintMod.stopKey); t.ctx.waitTicks(3); } t.ctx.waitTicks(20); double sec = Math.round((Speed.now() - began) / 1e8) / 10.0;
 		List<String> bad = compare(want, hi); boolean right = bad.isEmpty(); t.look(); t.ctx.takeScreenshot("skill-" + name);
 		row.addProperty("built", want.size() - bad.stream().filter(x -> !x.startsWith("extra")).count() + "/" + want.size()); row.addProperty("seconds", sec); row.addProperty("printer", pr.status + " " + pr.problems.stream().limit(4).toList()); row.addProperty("ticksWithAPistonOutWhileBuilding", moves); row.addProperty("tntLitWhileBuilding", primed); if (!right) row.addProperty("wrong", bad.stream().limit(12).toList().toString());
 		if (s.has("run") && !s.get("run").getAsBoolean()) { // dupers: the owner wants them understood and built, not judged

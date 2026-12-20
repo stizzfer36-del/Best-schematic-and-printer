@@ -20,9 +20,24 @@ final class Steps {
 	/** Curves and slopes: the game bends a rail when its neighbours are there, never at the click. */
 	static boolean bent(BlockState w) { if (!(w.getBlock() instanceof BaseRailBlock b)) return false; RailShape s = w.getValue(b.getShapeProperty()); return s != RailShape.NORTH_SOUTH && s != RailShape.EAST_WEST; }
 	private static boolean pair(BlockState w) { return w.getBlock() instanceof ChestBlock && w.getValue(ChestBlock.TYPE) != ChestType.SINGLE; }
+	/** Ground worked with a tool: dirt is placed, then a hoe or a shovel does the rest. */
+	static boolean worked(BlockState w) { return w.is(Blocks.FARMLAND) || w.is(Blocks.DIRT_PATH); }
+	static boolean till(BlockState now, BlockState want) { return worked(want) && (now.is(Blocks.DIRT) || now.is(Blocks.GRASS_BLOCK)); }
+	/** Plants that change their block while they grow: the young one is what a hand can place. */
+	private static final Map<Block, Block> YOUNG = Map.of(Blocks.ATTACHED_MELON_STEM, Blocks.MELON_STEM, Blocks.ATTACHED_PUMPKIN_STEM, Blocks.PUMPKIN_STEM, Blocks.BAMBOO_SAPLING, Blocks.BAMBOO, Blocks.TWISTING_VINES_PLANT, Blocks.TWISTING_VINES, Blocks.WEEPING_VINES_PLANT, Blocks.WEEPING_VINES, Blocks.CAVE_VINES_PLANT, Blocks.CAVE_VINES);
+	static boolean kin(Block a, Block b) { return a == b || YOUNG.getOrDefault(a, a) == YOUNG.getOrDefault(b, b); }
+	static net.minecraft.world.item.Item item(BlockState w) { return worked(w) ? net.minecraft.world.item.Items.DIRT : YOUNG.getOrDefault(w.getBlock(), w.getBlock()).asItem(); }
+	private static boolean grows(Block b) { return YOUNG.containsKey(b) || YOUNG.containsValue(b) || b instanceof CropBlock || b instanceof StemBlock || b instanceof NetherWartBlock || b instanceof SweetBerryBushBlock || b instanceof CocoaBlock || b instanceof SaplingBlock || b instanceof BeehiveBlock || b instanceof FarmlandBlock || b instanceof SugarCaneBlock || b instanceof CactusBlock; }
+	private static final Set<String> GROWTH = Set.of("age", "moisture", "stage", "honey_level", "leaves");
+	/** The same but for what only time sets (age, moisture, honey): no hand can set it, so it is not a mistake. */
+	static boolean grown(BlockState a, BlockState b) {
+		if (!grows(b.getBlock()) || !kin(a.getBlock(), b.getBlock())) return false; if (a.getBlock() != b.getBlock()) return true;
+		for (Property<?> p : b.getProperties()) if (!GROWTH.contains(p.getName()) && !a.getValue(p).equals(b.getValue(p))) return false; return true;
+	}
 	/** What a click must give right now at this place: the first half of a double chest is still a single one. */
 	static BlockState next(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState now, BlockState want) {
 		if (pair(want)) { BlockState o = l.getBlockState(p.relative(ChestBlock.getConnectedDirection(want))); if (o.getBlock() != want.getBlock()) return want.setValue(ChestBlock.TYPE, ChestType.SINGLE); }
+		if (worked(want)) return Blocks.DIRT.defaultBlockState();
 		if (want.getBlock() instanceof MultifaceBlock) return side(l, p, now, want);
 		return next(now, want);
 	}
@@ -40,7 +55,7 @@ final class Steps {
 	static boolean falls(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState w) { return w.getBlock() instanceof FallingBlock && FallingBlock.isFree(l.getBlockState(p.below())); }
 	/** Same block and same click-decided properties (a = now or predicted, b = wanted). Water is added afterwards with a bucket. */
 	static boolean same(BlockState a, BlockState b) {
-		if (a == null || b == null || a.getBlock() != b.getBlock()) return false;
+		if (a == null || b == null) return false; if (a.getBlock() != b.getBlock()) return kin(a.getBlock(), b.getBlock());
 		for (Property<?> p : a.getProperties()) if (!(p == BlockStateProperties.WATERLOGGED && wet(b)) && !(p.getName().equals("shape") && bent(b)) && !(p == ChestBlock.TYPE && pair(b)) && !skip(a, p) && !a.getValue(p).equals(b.getValue(p))) return false;
 		return true;
 	}
@@ -67,9 +82,9 @@ final class Steps {
 		}
 		return null;
 	}
-	static boolean unsupported(BlockState s) { return s.getBlock().asItem() == net.minecraft.world.item.Items.AIR || s.getBlock() instanceof LiquidBlock || wet(s) && !pours(s); }
+	static boolean unsupported(BlockState s) { return item(s) == net.minecraft.world.item.Items.AIR || s.getBlock() instanceof LiquidBlock || wet(s) && !pours(s); }
 	/** A loose source: poured from a bucket. Flowing cells are never placed, the game makes them. */
-	static boolean source(BlockState s) { return s != null && s.getBlock() instanceof LiquidBlock && s.getFluidState().isSource(); }
+	static boolean source(BlockState s) { return s != null && (s.getBlock() instanceof LiquidBlock || s.is(Blocks.BUBBLE_COLUMN)) && s.getFluidState().isSource(); }
 	static net.minecraft.world.item.Item bucket(BlockState s) { return s.is(Blocks.LAVA) ? net.minecraft.world.item.Items.LAVA_BUCKET : net.minecraft.world.item.Items.WATER_BUCKET; }
 	private static final java.lang.reflect.Method HOLDS, PASSES, DROP, FIND;
 	static {

@@ -22,18 +22,19 @@ final class SkillMeasure {
 	}
 	/** One tick later: counts how often a thing started to be true, and when first. */
 	void tick() {
-		clock++; for (JsonElement e : watch) { JsonObject q = e.getAsJsonObject(); String id = q.get("id").getAsString(); boolean now = q.has("entity") ? entities(q) > 0 : ModTest.matches(level.getBlockState(at(q.get("block"))), q.get("is").getAsString(), false); if (now && !was.getOrDefault(id, false)) { int[] v = seen.computeIfAbsent(id, k -> new int[]{0, clock}); v[0]++; } was.put(id, now); }
+		clock++; for (JsonElement e : watch) { JsonObject q = e.getAsJsonObject(); String id = q.get("id").getAsString(); boolean now = q.has("entity") ? entities(q) > 0 : ModTest.matches(level.getBlockState(at(q.get("block"))), q.get("is").getAsString(), q.has("exact")); if (now && !was.getOrDefault(id, false)) { int[] v = seen.computeIfAbsent(id, k -> new int[]{0, clock}); v[0]++; } was.put(id, now); }
 	}
 	/** Moves a lever with the game's own code, so that everything round the block it sits on hears of it. */
 	String pull(JsonElement place) { BlockPos p = at(place); BlockState s = level.getBlockState(p); if (!(s.getBlock() instanceof net.minecraft.world.level.block.LeverBlock b)) return "NO lever at " + place; b.pull(s, level, p, null); return ""; }
 	/** The measured value in words; starts with "NO " when it is not what it should be. */
 	String test(JsonObject q) {
 		if (q.has("pull")) return pull(q.get("pull"));
+		if (q.has("any")) { String r = "NO "; for (JsonElement e : q.getAsJsonArray("any")) { String one = test(e.getAsJsonObject()); if (!one.startsWith("NO ")) return one; r += "[" + one + "] "; } return r; } // which of them comes first is chance
 		String what; int v; int min = q.has("min") ? q.get("min").getAsInt() : 1, max = q.has("max") ? q.get("max").getAsInt() : Integer.MAX_VALUE;
 		if (q.has("watch")) { int[] c = seen.getOrDefault(q.get("watch").getAsString(), new int[]{0, -1}); v = c[0]; what = q.get("watch").getAsString() + " " + v + " times, first at tick " + c[1]; if (q.has("after") && c[1] < q.get("after").getAsInt()) return "NO " + what; }
 		else if (q.has("entity")) { v = entities(q); what = v + " x " + (q.has("item") ? q.get("item") : q.get("entity")).getAsString() + " in the box"; }
 		else if (q.has("in")) { String k = q.get("item").getAsString(); v = 0; if (level.getBlockEntity(at(q.get("in"))) instanceof Container c) for (int i = 0; i < c.getContainerSize(); i++) if (k.equals("*") ? !c.getItem(i).isEmpty() : BuiltInRegistries.ITEM.getKey(c.getItem(i).getItem()).getPath().equals(k)) v += c.getItem(i).getCount(); what = v + " x " + k + " in the container at " + q.get("in"); }
-		else { BlockState b = level.getBlockState(at(q.get("block"))); boolean ok = ModTest.matches(b, q.get("is").getAsString(), false); return (ok ? "" : "NO ") + q.get("block") + (ok ? " is " + q.get("is").getAsString() : " should be " + q.get("is").getAsString() + ", is " + b); }
+		else { BlockState b = level.getBlockState(at(q.get("block"))); boolean ok = ModTest.matches(b, q.get("is").getAsString(), q.has("exact")); return (ok ? "" : "NO ") + q.get("block") + (ok ? " is " + q.get("is").getAsString() : " should be " + q.get("is").getAsString() + ", is " + b); }
 		return (v >= min && v <= max ? "" : "NO ") + what;
 	}
 }

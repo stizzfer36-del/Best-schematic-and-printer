@@ -80,15 +80,16 @@ final class Supply {
 	private static String name(Item i) { return new ItemStack(i).getHoverName().getString(); }
 
 	private interface Need { void at(BlockPos p, Item i, int n); }
-	/** When its turn comes in the order of work: thing by thing, each from the lowest layer up. Loose water and lava are poured after all blocks. */
-	private long turn(BlockPos p) { return Steps.source(j.want.get(p)) ? (1L << 62) + p.getY() : (j.things == null ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
+	/** When its turn comes in the order of work: thing by thing, each from the lowest layer up. Loose lava is poured after all blocks. */
+	private long turn(BlockPos p) { return (Steps.source(j.want.get(p)) && Steps.bucket(j.want.get(p)) == Items.LAVA_BUCKET ? 1L << 62 : j.things == null || !j.things.of.containsKey(p) ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
 	/** Everything still missing, in the order it gets built. Water counts as one water bucket. */
 	private void needs(Need f) {
 		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.removeIf(p -> Steps.unsupported(j.want.get(p)) && !Steps.source(j.want.get(p))); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
 		for (BlockPos p : order) {
-			if ((++k & 255) == 0) j.breathe(); BlockState w = j.want.get(p), s = j.level.getBlockState(p); if (Steps.source(w)) { if (!Steps.source(s)) f.at(p, Steps.bucket(w), 1); continue; } if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) || j.sent.containsKey(p) || j.tries.getOrDefault(p, 0) >= 12) continue;
+			if ((++k & 255) == 0) j.breathe(); BlockState w = j.want.get(p), s = j.level.getBlockState(p); if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w) || j.sent.containsKey(p) || j.tries.getOrDefault(p, 0) >= 12) continue;
 			boolean grow = Steps.canGrow(s, w);
-			if (!Steps.same(s, w) && (s.canBeReplaced() || grow)) f.at(p, w.getBlock().asItem(), Placement.count(w) - (grow ? Placement.count(s) : 0));
+			if (Steps.source(w)) { if (!Steps.source(s)) f.at(p, Steps.bucket(w), 1); continue; }
+			if (!Steps.same(s, w) && (s.canBeReplaced() || grow)) f.at(p, Steps.item(w), Placement.count(w) - (grow ? Placement.count(s) : 0));
 			if (Steps.wet(w) && !Steps.wet(s)) f.at(p, Items.WATER_BUCKET, 1);
 		}
 	}
@@ -133,6 +134,11 @@ final class Supply {
 
 	/** For other parts of the Printer (a totem, armour, better food): walk to a marked chest and come back with at least "amount" of it in the backpack. Worker thread, between two blocks, not on a pillar. False at once when no marked chest can have it. It is never put back as surplus. */
 	boolean bring(Item i, int amount) { if (j.count(i) >= amount) return true; Set<Item> one = Set.of(i); if (!any() || !mayHave(one)) return false; keep.add(i); trip(one, amount, false); return j.count(i) >= amount; }
+	/** What was seen in the marked chests that can still be reached. */
+	Set<Item> known() { Set<Item> r = new LinkedHashSet<>(); for (var e : seen.entrySet()) if (usable(e.getKey()) && marks.contains(e.getKey())) r.addAll(e.getValue().keySet()); return r; }
+	boolean knows(Item i) { return stock(i) > 0; }
+	/** Opens the chests nobody looked into yet, to see whether there is one more of it. */
+	void look(Item i) { if (any() && unseen()) bring(i, j.count(i) + 1); }
 	private final Set<Item> keep = new HashSet<>();
 
 	private boolean trip(Set<Item> ask, int least, boolean must) {
