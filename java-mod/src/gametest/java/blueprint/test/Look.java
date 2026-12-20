@@ -146,7 +146,7 @@ final class Look {
 			// The real Printer at work inside the whole ghost.
 			w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-4, 0, -4)); settled(1200); Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> { Map<net.minecraft.world.item.Item, Integer> r = new LinkedHashMap<>(); p.visible.entrySet().stream().filter(e -> e.getKey().getY() == o.getY()).forEach(e -> r.merge(e.getValue().getBlock().asItem(), 1, Integer::sum)); return r; });
 			m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + Math.min(n, 512))); w.getServer().runCommand("give @a minecraft:dirt 40"); ctx.waitTicks(5);
-			t.menu(); t.press("I've confirmed"); t.press("fast"); t.check("profile_button", BlueprintMod.printer.feel.profile() == Feel.Profile.FAST, BlueprintMod.printer.feel.profile()); t.press("Start Printer"); ctx.waitTicks(60); measure("printing", 1200); ctx.takeScreenshot("farm-printing"); t.check("printer_placed", BlueprintMod.printer.placed > 10, BlueprintMod.printer.placed + " " + BlueprintMod.printer.status + " " + BlueprintMod.printer.doing);
+			t.menu(); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("fast"); t.check("profile_button", BlueprintMod.printer.feel.profile() == Feel.Profile.FAST, BlueprintMod.printer.feel.profile()); t.press("Start Printer"); ctx.waitTicks(60); measure("printing", 1200); ctx.takeScreenshot("farm-printing"); t.check("printer_placed", BlueprintMod.printer.placed > 10, BlueprintMod.printer.placed + " " + BlueprintMod.printer.status + " " + BlueprintMod.printer.doing);
 			if (BlueprintMod.printer.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3);
 		}
 	}
