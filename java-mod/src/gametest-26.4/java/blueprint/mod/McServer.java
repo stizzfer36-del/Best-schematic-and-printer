@@ -20,4 +20,6 @@ final class McServer {
 	static void tell(Commands c, Commands told, Commands all, ServerPlayer p) { parts(c, parts(told)[0], parts(all)[1]); c.sendCommands(p); }
 	static List<String> sign(SignBlockEntity s) { return s.getText(SignTextSlot.FRONT).getMessages(false).stream().map(Component::getString).toList(); }
 	static void openSign(ServerPlayer p, SignBlockEntity s) { p.openTextEdit(s, SignTextSlot.FRONT); }
+	/** Everything that follows a command, as one text. */
+	static com.mojang.brigadier.arguments.ArgumentType<String> words() { return net.minecraft.commands.arguments.StringArgument.greedyString(); }
 }

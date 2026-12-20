@@ -25,6 +25,7 @@ public final class MenuScreen extends McScreen {
 	public MenuScreen() { super(BlueprintMod.t("title")); }
 	@Override public boolean isPauseScreen() { return false; }
 	public static List<String> info() { return info; }
+	/** For other parts of the mod: what they have to tell. */ static void say(List<String> l) { info = List.copyOf(l); }
 
 	// ---- building blocks ----
 	record Cell(double share, AbstractWidget w) {}

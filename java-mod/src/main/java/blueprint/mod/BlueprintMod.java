@@ -23,7 +23,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	private static final HudPanel panel = new HudPanel();
 	public static Path dir;
 	public static Permission permission;
-	public static Printer printer; public static Care care;
+	public static Printer printer; public static Care care; public static Shop shop;
 	public static Placement placement;
 	public static KeyMapping menuKey, stopKey;
 	public static BlockPos cornerA, cornerB;
@@ -40,6 +40,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
 		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
 		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
+		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
@@ -48,12 +49,12 @@ public final class BlueprintMod implements ClientModInitializer {
 			while (stopKey.consumeClick()) printer.stop("Stop key");
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
-			printer.tick(mc, true);
+			Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(mc -> { printer.tick(mc, false); Market.tick(mc); });
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); });
 		Mc.hud("blueprintmod", "status", g -> {
-			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); panel.draw(g, mc);
+			Minecraft mc = Minecraft.getInstance(); Heard.frame(); printer.frame(mc); panel.draw(g, mc);
 		});
 	}
 
