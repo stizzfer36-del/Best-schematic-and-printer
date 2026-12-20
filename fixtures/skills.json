@@ -1242,7 +1242,7 @@
   "name": "dripstone-lava",
   "feed": [
    "gamerule random_tick_speed 1000",
-   200,
+   800,
    "gamerule random_tick_speed 0",
    {
     "block": [
