@@ -1,12 +1,12 @@
 // node fixtures/make-skills.mjs : writes skill-<name>.litematic, skill-<name>-expected.tsv and skills.json (how each is started and what is measured).
-// Places are x,y,z from the lowest corner; y 0 stands on the ground. {x,y,z} in a command is such a place. A number in "feed" is ticks to wait.
+// Places are x,y,z from the lowest corner; y 0 stands on the ground. {x,y,z} in a command is such a place. A number in "feed" is ticks to wait, "pull" moves a lever.
 import { writeFileSync, readFileSync, unlinkSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const DIR = fileURLToPath(new URL('.', import.meta.url)), all = [];
 const Q = 'quartz_block', OB = 'obsidian', lever = (on = false, f = 'east') => `lever[face=floor,facing=${f},powered=${on}]`;
 const wire = (d, power = 0) => `redstone_wire[${['east', 'north'].map(s => `${s}=${d[s[0]] ?? 'none'}`).join()},power=${power},south=${d.s ?? 'none'},west=${d.w ?? 'none'}]`, S = 'side', EW = { e: S, w: S };
 const rep = (facing, delay = 1, powered = false) => `repeater[delay=${delay},facing=${facing},locked=false,powered=${powered}]`, obs = f => `observer[facing=${f},powered=false]`, hop = (f, on = true) => `hopper[enabled=${on},facing=${f}]`, chest = (f = 'south') => `chest[facing=${f},type=single,waterlogged=false]`, piston = (f, st = true) => `${st ? 'sticky_' : ''}piston[extended=false,facing=${f}]`;
 const rail = (s, k = 'rail', on) => k === 'rail' ? `rail[shape=${s},waterlogged=false]` : `${k}[powered=${!!on},shape=${s},waterlogged=false]`, lamp = 'redstone_lamp[lit=false]';
-const put = (p, s) => `setblock {${p}} minecraft:${s}`, on = (p, f) => put(p, lever(true, f)), off = (p, f) => put(p, lever(false, f)), item = (p, slot, what, n = 1) => `item replace block {${p}} container.${slot} with minecraft:${what} ${n}`;
+const put = (p, s) => `setblock {${p}} minecraft:${s}`, on = p => ({ pull: p }), off = on, item = (p, slot, what, n = 1) => `item replace block {${p}} container.${slot} with minecraft:${what} ${n}`;
 const is = (p, s) => ({ block: p, is: s }), inside = (p, i, min, max) => ({ in: p, item: i, min, ...(max === undefined ? {} : { max }) });
 function skill(name, cells, feed, more = {}) { all.push({ name, feed, ...more }); const f = DIR + name + '.tmp'; writeFileSync(f, (typeof cells === 'string' ? cells : cells.map(c => c.join('\t')).join('\n')) + '\n'); execFileSync(process.execPath, [DIR + 'cut.mjs', '--list', f, 'skill-' + name], { stdio: 'inherit' }); unlinkSync(f); }
 
@@ -41,7 +41,7 @@ skill('note-target', [[0, 0, 0, 'note_block[instrument=harp,note=0,powered=false
 
 const sort = [[0, 0, 0, chest('north')], [0, 0, 1, hop('north', false)], [0, 1, 1, hop('east')], [0, 2, 1, hop('south')], [0, 2, 2, chest()], [0, 3, 1, chest()], [1, 1, 1, 'comparator[facing=west,mode=compare,powered=false]'], [4, 0, 2, 'redstone_wall_torch[facing=south,lit=true]'], [0, 0, 2, rep('south', 1, true)], [4, 0, 3, wire({ n: S, w: S }, 15)], [0, 0, 3, wire({ n: S, e: S }, 11)]];
 for (const x of [1, 2, 3, 4]) sort.push([x, 0, 1, Q]); for (const x of [2, 3, 4]) sort.push([x, 1, 1, wire(EW)]); for (const x of [1, 2, 3]) sort.push([x, 0, 3, wire(EW, 11 + x)]);
-skill('sorter', sort, [item([0, 1, 1], 0, 'diamond', 41), ...[1, 2, 3, 4].map(i => item([0, 1, 1], i, 'stick')), 20, inside([0, 0, 0], '*', 0, 0), item([0, 3, 1], 0, 'diamond', 10), item([0, 3, 1], 1, 'dirt', 10), 320, inside([0, 0, 0], 'diamond', 7, 10), inside([0, 0, 0], 'dirt', 0, 0), inside([0, 0, 0], 'stick', 0, 0), inside([0, 2, 2], 'dirt', 10, 10), inside([0, 2, 2], 'diamond', 0, 0)]);
+skill('sorter', sort, [item([0, 1, 1], 0, 'diamond', 41), ...[1, 2, 3, 4].map(i => item([0, 1, 1], i, 'stick')), 20, inside([0, 0, 0], '*', 0, 0), ...Array.from({ length: 10 }, (_, i) => [item([0, 3, 1], 2 * i, 'diamond'), item([0, 3, 1], 2 * i + 1, 'dirt')]).flat(), 320, inside([0, 0, 0], 'diamond', 7, 10), inside([0, 0, 0], 'dirt', 0, 0), inside([0, 0, 0], 'stick', 0, 0), inside([0, 2, 2], 'dirt', 10, 10), inside([0, 2, 2], 'diamond', 0, 0)]);
 skill('hopper-line', [[0, 1, 0, chest()], [0, 0, 0, hop('east')], [1, 0, 0, hop('east')], [2, 0, 0, chest()]], [item([0, 1, 0], 0, 'cobblestone', 16), 220, inside([2, 0, 0], 'cobblestone', 16, 16)]);
 skill('cart-collect', [[0, 0, 0, hop('east')], [1, 0, 0, chest()], [0, 1, 0, rail('north_south')], [0, 0, 1, Q], [0, 1, 1, Q], [0, 2, 1, Q], [0, 2, 0, Q]],
   ['summon minecraft:hopper_minecart {0.5,1.1,0.5}', 10, 'summon minecraft:item {0.5,3.1,0.5} {Item:{id:"minecraft:emerald",count:5}}', 120, inside([1, 0, 0], 'emerald', 5, 5)]);
@@ -55,8 +55,8 @@ skill('furnace-array', [[0, 0, 0, hop('east')], [1, 0, 0, chest()], [0, 1, 0, 'f
 const frame = []; for (let x = 0; x < 4; x++) frame.push([x, 0, 0, OB], [x, 4, 0, OB]); for (const y of [1, 2, 3]) frame.push([0, y, 0, OB], [3, y, 0, OB]);
 skill('portal', frame, [put([1, 1, 0], 'fire'), 10, ...[1, 2].flatMap(x => [1, 2, 3].map(y => is([x, y, 0], 'nether_portal[axis=x]')))]);
 // Fluids. Both generators share one shape: a lava source runs into the cell in front of a piston.
-const gen = (floor, side, what) => { const c = [[1, 1, 1, 'lava[level=0]'], [2, 1, 1, what], [2, 1, 0, piston('south', false)], [3, 1, 0, lever()], [2, 0, 1, floor], ...side]; for (const p of [[1, 0, 1], [0, 1, 1], [1, 1, 0], [1, 1, 2], [0, 0, 1], [1, 0, 0], [1, 0, 2], [2, 0, 0], [3, 0, 0], [3, 0, 1], [2, 0, 2], [2, 0, 3], [2, 0, 4]]) c.push([...p, 'stone']); return c; };
-const push = []; for (let i = 0; i < 3; i++) push.push(on([3, 1, 0]), 8, off([3, 1, 0]), 60); const out = w => [...push, ...[1, 2, 3, 4].map(z => is([2, 1, z], w)), is([1, 1, 1], 'lava[level=0]')];
+const gen = (floor, side, what) => { const c = [[1, 1, 1, 'lava[level=0]'], [2, 1, 1, what], [2, 1, 0, piston('south', false)], [3, 1, 0, 'stone'], [3, 2, 0, lever()], [2, 0, 1, floor], ...side]; for (const p of [[1, 0, 1], [0, 1, 1], [1, 1, 0], [1, 1, 2], [0, 0, 1], [1, 0, 0], [1, 0, 2], [2, 0, 0], [3, 0, 0], [3, 0, 1], [2, 0, 2], [2, 0, 3], [2, 0, 4]]) c.push([...p, 'stone']); return c; };
+const push = []; for (let i = 0; i < 3; i++) push.push(on([3, 2, 0]), 8, off([3, 2, 0]), 60); const out = w => [...push, ...[1, 2, 3, 4].map(z => is([2, 1, z], w)), is([1, 1, 1], 'lava[level=0]')];
 skill('basalt-gen', gen('soul_soil', [[2, 2, 1, 'blue_ice'], [3, 1, 1, 'stone']], 'basalt[axis=y]'), out('basalt[axis=y]'));
 skill('cobble-gen', gen('stone', [[3, 1, 1, 'stone_stairs[facing=west,half=bottom,shape=straight,waterlogged=true]'], [4, 1, 1, 'stone'], [3, 1, 2, 'stone'], [4, 0, 1, 'stone'], [3, 0, 2, 'stone']], 'cobblestone'), out('cobblestone'));
 const basin = [[2, 0, 1, piston('up', false)], [2, 0, 2, lever()]]; for (const x of [1, 2, 3]) basin.push([x, 1, 1, 'water[level=0]'], [x, 1, 0, 'stone'], [x, 1, 2, 'stone']); basin.push([1, 0, 1, 'stone'], [3, 0, 1, 'stone'], [0, 1, 1, 'stone'], [4, 1, 1, 'stone'], [1, 2, 1, 'stone'], [3, 2, 1, 'stone']);

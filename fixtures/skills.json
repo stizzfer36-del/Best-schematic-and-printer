@@ -16,7 +16,13 @@
     "min": 0,
     "max": 0
    },
-   "setblock {0,0,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     0,
+     1
+    ]
+   },
    30,
    {
     "watch": "lit",
@@ -210,7 +216,13 @@
  {
   "name": "flying-honey",
   "feed": [
-   "setblock {0,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     1,
+     1
+    ]
+   },
    12,
    {
     "block": [
@@ -244,7 +256,13 @@
     ],
     "is": "quartz_block"
    },
-   "setblock {0,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     0,
+     1,
+     1
+    ]
+   },
    12,
    {
     "block": [
@@ -275,7 +293,13 @@
  {
   "name": "piston-door",
   "feed": [
-   "setblock {0,3,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     3,
+     0
+    ]
+   },
    15,
    {
     "block": [
@@ -309,7 +333,13 @@
     ],
     "is": "iron_block"
    },
-   "setblock {0,3,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     0,
+     3,
+     0
+    ]
+   },
    15,
    {
     "block": [
@@ -364,9 +394,21 @@
  {
   "name": "extender",
   "feed": [
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    10,
-   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     4,
+     1,
+     1
+    ]
+   },
    10,
    {
     "block": [
@@ -376,13 +418,37 @@
     ],
     "is": "iron_block"
    },
-   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     4,
+     1,
+     1
+    ]
+   },
    10,
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    10,
-   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     4,
+     1,
+     1
+    ]
+   },
    10,
-   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     4,
+     1,
+     1
+    ]
+   },
    10,
    {
     "block": [
@@ -450,13 +516,25 @@
     "min": 0,
     "max": 0
    },
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    100,
    {
     "watch": "pulse",
     "min": 15
    },
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    20,
    {
     "block": [
@@ -535,8 +613,26 @@
     "min": 0,
     "max": 0
    },
-   "item replace block {0,3,1} container.0 with minecraft:diamond 10",
-   "item replace block {0,3,1} container.1 with minecraft:dirt 10",
+   "item replace block {0,3,1} container.0 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.1 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.2 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.3 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.4 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.5 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.6 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.7 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.8 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.9 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.10 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.11 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.12 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.13 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.14 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.15 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.16 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.17 with minecraft:dirt 1",
+   "item replace block {0,3,1} container.18 with minecraft:diamond 1",
+   "item replace block {0,3,1} container.19 with minecraft:dirt 1",
    320,
    {
     "in": [
@@ -652,7 +748,13 @@
   "name": "dispenser",
   "feed": [
    "item replace block {1,0,0} container.0 with minecraft:water_bucket 1",
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    12,
    {
     "block": [
@@ -662,9 +764,21 @@
     ],
     "is": "water[level=0]"
    },
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    10,
-   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     0,
+     0,
+     0
+    ]
+   },
    40,
    {
     "block": [
@@ -690,25 +804,85 @@
   "name": "dropper-line",
   "feed": [
    "item replace block {0,0,0} container.0 with minecraft:apple 3",
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
-   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     1,
+     1,
+     0
+    ]
+   },
    10,
    {
     "in": [
@@ -728,7 +902,13 @@
    "item replace block {0,0,1} container.0 with minecraft:oak_planks 1",
    "item replace block {0,0,1} container.3 with minecraft:oak_planks 1",
    5,
-   "setblock {1,0,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     1,
+     0,
+     1
+    ]
+   },
    20,
    {
     "in": [
@@ -818,17 +998,53 @@
  {
   "name": "basalt-gen",
   "feed": [
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
    {
     "block": [
@@ -875,17 +1091,53 @@
  {
   "name": "cobble-gen",
   "feed": [
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    8,
-   "setblock {3,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     3,
+     2,
+     0
+    ]
+   },
    60,
    {
     "block": [
@@ -952,9 +1204,21 @@
     ],
     "is": "water[level=0]"
    },
-   "setblock {2,0,2} minecraft:lever[face=floor,facing=east,powered=true]",
+   {
+    "pull": [
+     2,
+     0,
+     2
+    ]
+   },
    10,
-   "setblock {2,0,2} minecraft:lever[face=floor,facing=east,powered=false]",
+   {
+    "pull": [
+     2,
+     0,
+     2
+    ]
+   },
    40,
    {
     "block": [
