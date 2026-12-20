@@ -715,7 +715,7 @@ public final class Printer {
 			float face = mc.player.getYRot(); java.util.function.ToDoubleFunction<BlockPos> side = p -> Mth.wrapDegrees(yaw(p.getX() - here.getX(), p.getZ() - here.getZ()) - face); double left = more.stream().mapToDouble(side).min().orElse(0), right = more.stream().mapToDouble(side).max().orElse(0); int dir = -left < right ? 1 : -1;
 			more.sort(Comparator.<BlockPos>comparingDouble(p -> dir * Math.rint(side.applyAsDouble(p) / 20)).thenComparingDouble(p -> -p.distSqr(here))); // once round from the nearer end; in each direction the far ones first, so near ones do not hide them
 			for (int pass = 0, n = -1; pass < 4 && n != built.size(); pass++) { n = built.size(); for (BlockPos p : more) {
-				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
+				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || covers(p) || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
 				breathe(); Item item = Steps.item(w); if (count(item) == 0) continue;
 				BlockState step = Steps.next(level, p, s, w); if (Planner.aimFrom(level, mc.player, new ItemStack(item), p, step, here, mc.player.getEyePosition(), Planner.PLAN_REACH, true) == null) continue;
 				Planner.Flood out = around(home, p, p); boolean way = false; // the pillar stands on its own base, so ask for the cells beside it
@@ -980,7 +980,7 @@ public final class Printer {
 					boolean till = Steps.till(s, w), tune = till || Steps.same(s, w); if (tune && !till && Steps.tune(s, w) == null) continue;
 					if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 					if (tries.getOrDefault(p, 0) >= 12 || !changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue;
-					if (!tune && covers(p) && !gaveUp(p)) { why.put(p, "waits until the water or lava below it is poured"); continue; }
+					if (!tune && covers(p)) { why.put(p, "waits until the water or lava below it is poured"); continue; }
 					if (!tune && !(doors && wide) && !ready(p)) { why.put(p, "waits for the block below it"); continue; }
 					if (!tune && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
 					if (!tune && s.canBeReplaced() && !w.canSurvive(level, p)) { why.put(p, "would not hold here yet" + (w.getBlock() instanceof SugarCaneBlock ? ": no water beside its soil" : "")); continue; }
@@ -1119,10 +1119,10 @@ public final class Printer {
 		}
 
 		// ---- loose water and lava ----
-		/** A source that still has to be poured is right below, or under a little air: closed in, no bucket could reach it. */
-		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return Steps.source(w) && !Steps.source(level.getBlockState(q)); } return false; }
-		/** The pouring below was tried after the last block was placed, and failed: then the rest is built all the same. */
-		boolean gaveUp(BlockPos p) { for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); if (want.containsKey(q)) return triedAt.getOrDefault(q, -1) >= built.size() || tries.getOrDefault(q, 0) >= 12; } return true; }
+		/** Water or lava still has to come right below, or under a little air: the roof over a whole channel waits, not only the block over the source, or no bucket could reach it. */
+		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return (Steps.source(w) && !Steps.source(level.getBlockState(q)) || w.getBlock() instanceof LiquidBlock && level.getBlockState(q).getBlock() != w.getBlock()) && !gaveUp(); } return false; }
+		/** Every pouring that is left was tried after the last block was placed, and failed: then the rest is built all the same. */
+		boolean gaveUp() { if (pools == null) return false; for (BlockPos q : pools) if (!Steps.source(level.getBlockState(q)) && triedAt.getOrDefault(q, -1) < built.size() && tries.getOrDefault(q, 0) < 12) return false; return true; }
 		/** May it go in now? Only when it stays where the blueprint wants it. */
 		boolean pourable(BlockPos p, boolean wide) {
 			BlockState s = level.getBlockState(p); if (!s.isAir() && !s.canBeReplaced()) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
