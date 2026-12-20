@@ -1,10 +1,25 @@
 # Versions
 
-## 0.8.3 (not released yet)
+## 0.8.3 (2026-12-20) for Minecraft 26.4.1, 26.4, 26.3 and 26.2
 
-- Creative: the Printer takes every block it needs from the creative inventory by itself. Start with an empty bag.
+New
+- Creative: the Printer takes every block it needs from the creative inventory by itself. Start with an empty bag; no bag screen, eating or sorting while flying is off during the work.
 - The "allowed here" box is ticked already in your own single-player worlds. Servers, Realms and LAN worlds still start unticked.
 - Paste (under Check): in Creative in your own single-player world the whole blueprint appears at once, lowest layer first.
+- Mining: safe way down, only blocks really seen are remembered, veins and tunnels, caves, a way home, lava handling, dropped items, worn pickaxes and follow ticks from `mining-plan.json`.
+- Survival: one readiness check for tools, armour, totem, food and health before gathering or mining; tells you when something is missing. It gathers missing materials, makes its own crafting table and furnace, retries clicks the server undid, and harvests and replants ripe crops.
+- Shop: repairs from the eight practice exam faults (changed or vanished listings, next best inside the price bound, sellers seen once, leaving non-purchase pages, ordering at a known price, asking with stock). Twenty practice shop cases passed.
+- Fighting and hunting never hit bystanders or protected animals; a turning view cannot sweep a bystander; lower damage is preferred over speed against heavy melee hits.
+- Stay-up scaffolding finishes what is reachable from on top before coming down once; crouch at unsafe drop edges; jump out of one-block pits.
+- Use the jar matching your exact game version and its Fabric API.
+
+Fixed
+- Test-only fixes: the allowed box is checked only when unticked in own worlds; first rendered ghost is waited for; practice shop inventory resets before recording costs.
+- Four builds: 26.4.1, 26.4, 26.3 and 26.2.
+
+Known
+- Intermittent crop placement: in one run the Printer placed soil, then found extra dirt above it and correctly left it alone; 33/35 crop blocks were built and the crop did not mature. An immediate repeat passed 35/35. Not changed in 0.8.3.
+- Not tested: a real multiplayer server, Realm or signed-in launcher. Bedrock is unchanged and was only simulated.
 
 ## 0.8.1 (2026-12-20) for Minecraft 26.2, 26.3, 26.4 and 26.4.1
 
