@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: logs/release.sh <name>   everything a commit must pass, on a copy of the code: small builds, trips, then gates, supply chests and tools in one client
+# usage: [BP_SPEED=10] logs/release.sh <name>   everything a commit must pass, on a copy of the code: small builds, trips, then gates, supply chests and tools in one client
 cd "$(dirname "$0")/.."; N=$1
 W=420 bash logs/snap.sh $N "house.litematic:fast house.litematic:fast house.litematic:fast house.litematic:fast:fault redstone.nbt:fast reactions.nbt:fast staircase.schem:fast furniture.nbt:fast things.nbt:fast bridge.nbt:fast hanging.nbt:fast water.nbt:fast things.nbt:fast:slips redstone.nbt:fast:slips" --minutes 25
 cd snap-$N; . ./env.sh; cd "$BP"
