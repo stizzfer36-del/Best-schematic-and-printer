@@ -6,3 +6,5 @@ logs/last-*
 snap-*/
 logs/compile.txt
 build-side.log
+logs/*.log.gz
+logs/latest.log

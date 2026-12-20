@@ -1,0 +1,4 @@
+// Each trip: expected and walked seconds, jumps, and where time was lost. usage: node logs/trips.mjs <folder of one set of trips>
+import fs from 'node:fs';const d=process.argv[2].replace(/[\/\\]+$/,'')+'/';const L=fs.readFileSync(d+'decisions.jsonl','utf8').trim().split('\n').map(x=>JSON.parse(x));const T=fs.readFileSync(d+'ticks.tsv','utf8').trim().split('\n').map(l=>l.split('\t'));
+let c=null,n=0;for(const o of L){if(o.choice==='route')c=o;if(o.failed)console.log('   failed',o.failed,'stuck',o.stuck);if(o.walked!==undefined&&c){let slow=0;for(let i=c.tick+12;i<o.tick-8&&i<T.length;i++){const v=Math.hypot(T[i][1]-T[i-1][1],T[i][3]-T[i-1][3])*20;if(v<2)slow++}
+console.log(String(++n).padStart(2),'expected',o.expected,'walked',o.walked,'| ticks under 2 b/s',slow,'|',c.jumps,'|',c.corners)}}

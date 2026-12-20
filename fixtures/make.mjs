@@ -150,3 +150,8 @@ const stairs = (n, facing, half = 'bottom') => [n + '_stairs', { facing, half, s
   for (let x = 11; x < 18; x++) for (let z = 1; z < 8; z++) b.set(x, 0, z, 'spruce_planks'); // the other platform
   b.nbt('things.nbt');
 }
+// Water: a row of waterlogged slabs sunk into a stone rim. Nothing may be poured before the rim is shut.
+{
+  const b = new Build(8, 1, 3); for (let x = 0; x < 8; x++) for (let z = 0; z < 3; z++) if (z === 1 && x > 0 && x < 7) b.set(x, 0, z, 'spruce_slab', { type: 'bottom', waterlogged: 'true' }); else b.set(x, 0, z, 'stone');
+  b.nbt('water.nbt');
+}
