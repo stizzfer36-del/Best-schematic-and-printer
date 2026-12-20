@@ -1,0 +1,29 @@
+package blueprint.mod.shop;
+
+import java.util.*;
+
+/** All that the learner can do: what a player does with mouse and keyboard, one thing at a time. The same learner runs in the game and against the practice shops without a game. */
+public interface Hands {
+	View look();
+	/** The 36 places of the bag, null where empty. */
+	List<View.Stack> bag();
+	/** How many lines of chat, action bar and title came so far, and those after the given number. */
+	int heard();
+	List<String> heard(int from);
+	/** The commands the server offers this player: name, and the fixed words that may follow ("<...>" for free text). */
+	Map<String, List<String>> commands();
+	void command(String line);
+	/** 0 = left, 1 = right button. Only slots of the server's side; the caller makes sure of that. */
+	void click(int slot, int button);
+	/** Chooses a trade and takes it once. */
+	void trade(int at);
+	/** Into the open sign or anvil (which is then finished), or into chat when nothing is open. */
+	void type(String text);
+	void close();
+	/** The use key on whoever stands in front of the player. False when nobody does. */
+	boolean use();
+	/** Waits game ticks. */
+	void rest(int ticks);
+	/** Into the decisions log. */
+	void note(String what, String why);
+}
