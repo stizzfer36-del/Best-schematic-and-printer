@@ -797,7 +797,7 @@ public final class Printer {
 		/** One of our own blocks stands there the wrong way round and no click can set it right: take it out, so that it is placed again. Blocks that were there before, or of another kind, are left alone. */
 		boolean mend() {
 			for (BlockPos p : List.copyOf(clicked)) {
-				BlockState w = want.get(p), s = level.getBlockState(p); if (w == null || s.getBlock() != w.getBlock() || Steps.same(s, w) || Steps.canGrow(s, w) || Steps.tune(s, w) != null || w.getBlock() instanceof LeavesBlock || s.hasBlockEntity() || mended.getOrDefault(p, 0) > 1) continue;
+				BlockState w = want.get(p), s = level.getBlockState(p); if (w == null || s.getBlock() != w.getBlock() || Steps.same(s, w) || Steps.grown(s, w) || Steps.canGrow(s, w) || Steps.tune(s, w) != null || w.getBlock() instanceof LeavesBlock || s.hasBlockEntity() || mended.getOrDefault(p, 0) > 1) continue;
 				boolean back = !s.requiresCorrectToolForDrops() && (s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) || s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL)); if (count(w) == 0 && !back) { why.put(p, "stands the wrong way round, and there is no spare one to put in its place"); continue; }
 				mended.merge(p, 1, Integer::sum); say("repair", name(s) + " at " + p.toShortString() + " is " + s + " instead of " + w); boolean seen = false; for (int i = 0; i < 4 && !seen; i++) seen = goLook(p);
 				if (seen) { hold(mc.options.keyAttack); for (int n = 0; n < 300 && level.getBlockState(p).getBlock() == s.getBlock() && mc.hitResult instanceof BlockHitResult h && h.getBlockPos().equals(p); n++) tick(); release(mc.options.keyAttack); settle(p); } lower();
