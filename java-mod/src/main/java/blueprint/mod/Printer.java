@@ -327,8 +327,9 @@ public final class Printer {
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
 			long set = age; Vec3 from0 = mc.player.position();
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false, told = false; double whole = -1, sprintFrom = 1.4; int again = 0, touch = 0; Model model = track.model(mc);
+			double anchorX = mc.player.getX(), anchorZ = mc.player.getZ(); int still = 0;
 			for (;;) {
-				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = stuck = 0; nearest = 99; route = null; clear = -1; }
+				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = stuck = 0; nearest = 99; route = null; clear = -1; anchorX = mc.player.getX(); anchorZ = mc.player.getZ(); still = 0; }
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
 				if (at > 0 && mc.player.onGround() && path.get(at).getY() == feet().getY() && !straight(path.get(at), now)) { // drifted off the line it wanted to cut: back to the cells of the way
 					int near = at; for (int i = 0; i < at; i++) if (path.get(i).getY() == feet().getY() && flat(path.get(i)) < flat(path.get(near))) near = i;
@@ -343,7 +344,8 @@ public final class Printer {
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
 				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; sprintFrom = rhythm.sprintFrom(age); nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
-				if (d < nearest - (d < .6 ? .01 : .05)) { nearest = d; stuck = 0; } else if (p.onGround() && (d > .6 ? ++stuck > 20 : ++stuck > 150)) break; // no nearer for a second (longer, close to the spot where it steps slowly): something is in the way
+				if (d < nearest - .05) { nearest = d; stuck = 0; } else if (p.onGround() && d > .6 && ++stuck > 20) break; // a second without getting nearer: something is in the way
+				if (p.onGround() && Math.hypot(p.getX() - anchorX, p.getZ() - anchorZ) > .3) { anchorX = p.getX(); anchorZ = p.getZ(); still = 0; } else if (p.onGround() && ++still > 80) break; // four seconds inside the same quarter block: pacing (left, right, left), not getting anywhere
 				if (spent++ > limit) break;
 				double rest = d; for (int i = at; i + 1 < path.size() && rest < 12; i++) rest += Math.sqrt(path.get(i).distSqr(path.get(i + 1)));
 				if (whole < 0) whole = rest; // a short trip needs no look at the way: the feet go sideways just as well
