@@ -29,7 +29,7 @@ public final class ShopCheck {
 
 	// ---- set-up ----
 	private Practice open(Supplier<Practice> make, boolean secret) {
-		Practice p = make.get(); w.getServer().runOnServer(x -> { s = new ShopServer(x, p); s.listen(); s.open(secret); }); ctx.waitTicks(5);
+		Practice p = make.get(); w.getServer().runOnServer(x -> { s = new ShopServer(x, p); s.listen(); s.open(secret); }); ctx.waitTicks(5 + slow * 4);
 		if (p.name().startsWith("5 ")) {
 			w.getServer().runOnServer(x -> { var q = x.getPlayerList().getPlayers().get(0); var v = net.minecraft.world.entity.EntityTypes.VILLAGER.create(q.level(), EntitySpawnReason.COMMAND); v.setNoAi(true); v.snapTo(q.getX() + 2, q.getY(), q.getZ(), 90, 0); q.level().addFreshEntity(v); s.villager = v; });
 			ctx.waitTicks(5); ctx.runOnClient(c -> c.player.lookAt(EntityAnchorArgument.Anchor.EYES, c.player.getEyePosition().add(2, -.3, 0))); ctx.waitTicks(3);

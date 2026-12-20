@@ -115,11 +115,11 @@ public final class ShopServer implements Practice.Body {
 		if (want instanceof Practice.Box b) {
 			box = new SimpleContainer(b.item.length); for (int i = 0; i < b.item.length; i++) box.setItem(i, item(b.item[i])); int rows = b.item.length / 9; MenuType<?> t = List.of(MenuType.GENERIC_9x1, MenuType.GENERIC_9x2, MenuType.GENERIC_9x3, MenuType.GENERIC_9x4, MenuType.GENERIC_9x5, MenuType.GENERIC_9x6).get(rows - 1); SimpleContainer c = box;
 			menu(new SimpleMenuProvider((id, inv, who) -> new ChestMenu(t, id, inv, c, rows) {
-				@Override public void clicked(int at, int button, ContainerInput how, Player by) { if (at >= 0 && at < c.getContainerSize()) { p.click(at, button); sync(); } }
+				@Override public void clicked(int at, int button, ContainerInput how, Player by) { if (at >= 0 && at < c.getContainerSize()) { trace("click " + at + " button " + button); p.click(at, button); sync(); } }
 				@Override public void removed(Player by) { super.removed(by); closed(); } @Override public boolean stillValid(Player by) { return true; }
 			}, Component.literal(b.title)));
 		}
-		else if ("sign".equals(want)) { sign = me.blockPosition().above(3); me.level().setBlock(sign, Blocks.OAK_SIGN.defaultBlockState(), 2 | 16); me.connection.send(new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(me.level(), sign)); me.openTextEdit((SignBlockEntity) me.level().getBlockEntity(sign), SignTextSlot.FRONT); }
+		else if ("sign".equals(want)) { sign = me.blockPosition().above(3); me.level().setBlock(sign, Blocks.OAK_SIGN.defaultBlockState(), 2 | 16); me.connection.send(new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(me.level(), sign)); SignBlockEntity e = (SignBlockEntity) me.level().getBlockEntity(sign); e.setAllowedPlayerEditor(me.getUUID()); me.openTextEdit(e, SignTextSlot.FRONT); }
 		else if ("anvil".equals(want)) menu(new SimpleMenuProvider((id, inv, who) -> {
 			AnvilMenu a = new AnvilMenu(id, inv) {
 				private String text = ""; @Override public boolean setItemName(String s) { text = s; return super.setItemName(s); }
@@ -128,7 +128,7 @@ public final class ShopServer implements Practice.Body {
 				@Override public void removed(Player by) { getSlot(0).set(ItemStack.EMPTY); super.removed(by); closed(); } @Override public boolean stillValid(Player by) { return true; }
 			}; a.getSlot(0).set(item(Practice.button("minecraft:paper", "..."))); return a;
 		}, Component.literal("Search")));
-		else if ("trades".equals(want)) new Seller().openTradingScreen(me, Component.literal("Trader"), 1);
+		else if ("trades".equals(want)) { Seller s = new Seller(); s.setTradingPlayer(me); s.openTradingScreen(me, Component.literal("Trader"), 1); }
 		else if (want instanceof Practice.Dlg g) me.openDialog(Holder.direct(dialog(g)));
 	}
 	private final class Seller implements Merchant {

@@ -132,7 +132,7 @@ public final class Shop {
 		ClientSendMessageEvents.COMMAND.register(c -> { if (teacher != null) teacher.command(c); }); ClientSendMessageEvents.CHAT.register(c -> { if (teacher != null) teacher.type(c); });
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !printer.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while the shop was open"));
-			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button()); } } return true; });
+			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT ? 1 : 2); } } return true; });
 			if (screen instanceof AbstractSignEditScreen g) ScreenEvents.remove(screen).register(s -> { if (teacher != null) teacher.type(hands.sign(g)); });
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {

@@ -115,7 +115,7 @@ final class ShopHands implements Hands {
 	}
 	private static String slider(AbstractWidget w) { try { var m = w.getClass().getDeclaredMethod("stringValueToSend"); m.setAccessible(true); return (String) m.invoke(w); } catch (ReflectiveOperationException e) { return ""; } }
 	/** A click of the left button on this spot of the widget, as from the mouse. */
-	private static void mouse(AbstractWidget w, double across) { var e = new MouseButtonEvent(w.getX() + across, w.getY() + w.getHeight() / 2.0, new MouseButtonInfo(0, 0)); w.mouseClicked(e, false); w.mouseReleased(e); }
+	private static void mouse(AbstractWidget w, double across) { var e = new MouseButtonEvent(w.getX() + across, w.getY() + w.getHeight() / 2.0, new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0)); w.mouseClicked(e, false); w.mouseReleased(e); }
 
 	// ---- doing: each on the game thread in this very tick ----
 	/** A link or button with a command that the server did not announce: the game asks once more whether to run it. That belongs to the same click. Commands that need an operator are never confirmed. */
@@ -169,7 +169,7 @@ final class ShopHands implements Hands {
 	}
 	@Override public void close() { run(this::shut); }
 	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.ticks(3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }
-	void shut() { Screen s = mc.gui.screen(); if (s == null) return; if (s instanceof AbstractContainerScreen<?>) mc.player.closeContainer(); else s.onClose(); }
+	void shut() { Screen s = mc.gui.screen(); if (s == null) return; if (s instanceof AbstractContainerScreen<?>) mc.player.closeContainer(); else if (s instanceof DialogScreen<?> || s instanceof ConfirmScreen) mc.gui.setScreen(null); /* Escape would press one of the buttons of a dialog, and that may be "Pay" */ else s.onClose(); }
 	@Override public boolean use() { if (!(mc.hitResult instanceof EntityHitResult)) return false; j.click(mc.options.keyUse); return true; }
 	@Override public void note(String what, String why) { log.accept(what, why); if (j != null) j.say("shop " + what, why); }
 

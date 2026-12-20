@@ -75,7 +75,7 @@ public final class Shopper {
 	}
 	/** Types into what asks for it. Into the chat only right after the server itself asked there, for others read it too. Null when nothing asks. */
 	View enter(View v, List<String> news, String text, String why) {
-		boolean sign = v.kind().equals(View.SIGN) || v.kind().equals(View.ANVIL), chat = !v.open() && Text.has(news, ASK); Danger.Score d = Danger.type(text, sign || chat, false); if (!sign && !chat || !d.safe()) { note("not typed", text + ", danger " + d); return null; } note("type", text + (chat ? " into the chat" : "") + ", danger " + d + ", " + why); return act(() -> { if (sign) h.type(text); else h.say(text); });
+		boolean sign = v.kind().equals(View.SIGN) || v.kind().equals(View.ANVIL), chat = !v.open() && news.stream().anyMatch(l -> Text.has(l, ASK) && (Text.has(l, CHAT) || Text.has(l, AMOUNT) || Text.has(l, YES) || Text.has(l, SEARCH))); Danger.Score d = Danger.type(text, sign || chat, false); if (!sign && !chat || !d.safe()) { note("not typed", text + ", danger " + d); return null; } note("type", text + (chat ? " into the chat" : "") + ", danger " + d + ", " + why); return act(() -> { if (sign) h.type(text); else h.say(text); });
 	}
 	/** Follows a way. {q} stands for what is looked for. Null when it is not there any more. */
 	View go(List<String> way, String q) {
