@@ -473,7 +473,8 @@ public final class Printer {
 			while (true) {
 				BlockPos t = finish(() -> pick(false, false, false), () -> pick(true, false, false)); boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; t = pick(helped, round % 4 > 1, round > 3); } // doors only when nothing else can be done: they shut the way in
-				if (t == null) break;
+				if (deck != null && (t == null || things.of.get(t) != deck)) { comeDown(); continue; }
+				if (t == null) break; if (climbOn(t)) continue;
 				if (attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause()); }
 				else { tries.merge(t, last.equals("reach") || last.equals("item") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : placed; triedAt.put(t, at); if (helped) helpedAt.put(t, at); } // another spot is worth trying at once
 			}
@@ -686,7 +687,7 @@ public final class Printer {
 			for (BlockPos p : g.cells) if (safe.contains(p.above())) return false; // it can be walked onto
 			for (BlockPos c : now.prev.keySet()) {
 				int up = y + 1 - c.getY(); if (up < 4 || up > dirt || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue; boolean free = true, beside = false, held = false; for (int i = 0; i < up + 2 && free; i++) free = level.getBlockState(c.above(i)).isAir() && !want.containsKey(c.above(i)); if (!free) continue;
-				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos p = c.atY(y).relative(d); if (!in.contains(p) || !want.get(p).isCollisionShapeFullBlock(level, p) || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir()) continue; beside = true; held |= !level.getBlockState(p).canBeReplaced() || !level.getBlockState(p.below()).canBeReplaced(); }
+				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos p = c.atY(y).relative(d); if (!in.contains(p) || !want.get(p).isCollisionShapeFullBlock(level, p) && !(want.get(p).getBlock() instanceof SlabBlock) || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir()) continue; beside = true; held |= !level.getBlockState(p).canBeReplaced() || !level.getBlockState(p.below()).canBeReplaced(); }
 				int v = now.cost.get(c) + (held ? 0 : 12); if (beside && v < cost) { best = c; cost = v; }
 			}
 			if (best == null) return false; decked.add(g); int up = y + 1 - best.getY(); settleSent(); note("way up", best, "one pillar, " + up + " high, for " + left + " blocks of " + g);
