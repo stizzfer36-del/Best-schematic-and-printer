@@ -4,3 +4,5 @@ run/
 runs/
 logs/last-*
 snap-*/
+logs/*.log.gz
+logs/latest.log
