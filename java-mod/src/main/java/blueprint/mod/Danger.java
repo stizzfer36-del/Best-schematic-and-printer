@@ -12,7 +12,7 @@ public final class Danger {
 	private Danger() { }
 	/** The limits, all in one place. Below CALM: fight on. Above NEVER: do not start it. Above LEAVE: run at once and stop building. Health below LOW counts as a danger of its own. */
 	public static final int CALM = 20, NEVER = 50, LEAVE = 80; public static final double LOW = 8;
-	static final int TICKS = 300, ROUNDS = 240, FIRST = 48;
+	static final int TICKS = 300, ROUNDS = 200, FIRST = 32;
 
 	/**
 	 * One that can hurt. away: blocks. damage, shot, blast: health lost per hit, armour already counted. every, shotEvery: ticks between two. pace: blocks per tick.
@@ -37,7 +37,7 @@ public final class Danger {
 
 	static Result play(Scene s, Arm a, Choice what, int rounds, long seed) {
 		mix = seed * 0x9E3779B97F4A7C15L | 1; int n = s.foes.size(), low = 0, die = 0, ended = 0; double[] lost = new double[rounds], at = new double[n], hp = new double[n], pace = new double[n]; double time = 0; int[] cool = new int[n], shoot = new int[n], back = new int[n], wait = new int[n];
-		boolean tower = a != null && a.way.equals("tower"), narrow = a != null && a.way.equals("narrow"), still = tower || narrow || a != null && a.way.equals("shield"), crit = a != null && a.way.equals("crit"), away = what == Choice.RUN; double open = away ? .5 : a == null ? 1 : open(a.way, s.shield); Foe[] f = s.foes.toArray(new Foe[0]);
+		boolean sprint = a != null && a.way.equals("sprint"), tower = a != null && a.way.equals("tower"), narrow = a != null && a.way.equals("narrow"), still = tower || narrow || a != null && a.way.equals("shield"), crit = a != null && a.way.equals("crit"), away = what == Choice.RUN; double open = away ? .5 : a == null ? 1 : open(a.way, s.shield); Foe[] f = s.foes.toArray(new Foe[0]);
 		for (int r = 0; r < rounds; r++) {
 			double h = s.health, gone = 0, total = 0, dealt = 0, room = s.room, ran = 0, last = 0, ready = (a == null ? 0 : a.late) + dice() * 8, draw = 0; int safe = -99, left = 0, t = 0, heal = what == Choice.HEAL ? s.healTicks + 6 + (int) (dice() * 6) : 0; boolean totem = s.totem, dead = false, under = false;
 			for (int i = 0; i < n; i++) { boolean here = dice() < f[i].here; at[i] = f[i].away; hp[i] = here ? f[i].health : 0; if (here) { left++; total += hp[i]; } pace[i] = f[i].pace * (.8 + .35 * dice()); cool[i] = (int) (dice() * 6); shoot[i] = f[i].shotEvery == 0 ? 0 : (int) (f[i].shotEvery * (.2 + .8 * dice())); back[i] = 0; wait[i] = (int) (dice() * (f[i].here < 1 ? 160 : 12)); }
@@ -47,7 +47,7 @@ public final class Danger {
 				else if (heal > 0) { step = room > 0 ? s.walk * .2 : 0; room -= step; if (--heal == 0) h = Math.min(h + s.heal, s.max + 8); }
 				else if (a == null) { }
 				else if (a.bow != null && at[near] > 5.5) { if (++draw >= a.bowDelay + 4) { draw = 0; if (dice() < (k.shotEvery > 0 ? .5 : .85)) { hp[near] -= a.bow[near]; dealt += a.bow[near]; back[near] = 4; } } }
-				else if (at[near] <= 3.1 && ready <= 0 && !(k.swoops && t % 120 > 10)) { ready = Math.max(a.delay, crit ? 12 : 10) + dice() * 5; if (dice() < .92) { hp[near] -= a.hit[near]; dealt += a.hit[near]; back[near] = a.way.equals("sprint") ? 7 : 4; if (a.sweep != null) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.2) { hp[i] -= a.sweep[i]; dealt += a.sweep[i]; back[i] = 4; } } }
+				else if (at[near] <= 3.1 && ready <= 0 && !(k.swoops && t % 120 > 10)) { ready = Math.max(a.delay, crit ? 12 : 10) + dice() * 5; if (dice() < .92) { hp[near] -= a.hit[near]; dealt += a.hit[near]; back[near] = sprint ? 7 : 4; if (a.sweep != null) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.2) { hp[i] -= a.sweep[i]; dealt += a.sweep[i]; back[i] = 4; } } }
 				else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.9) { step = -s.walk * .6; room += s.walk * .3; } }
 				else if (!still && at[near] < (k.blast > 0 ? 3.8 : 2.7) && room > 0) { step = s.walk * .6; room -= step; }
 				left = 0; double hit = 0;
