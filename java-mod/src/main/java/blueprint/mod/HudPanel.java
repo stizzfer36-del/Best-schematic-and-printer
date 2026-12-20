@@ -12,8 +12,6 @@ final class HudPanel {
 	private static final int PAD = 4, LINE = 10, WHITE = 0xFFFFFFFF, GREY = 0xFFB8C0CC, AMBER = 0xFFFFC91F;
 	private record Text(String s, int color) {}
 	private record Need(ItemStack item, String n) {}
-	/** What is being built now, such as "object 3 of 9: wall"; empty when the order of work gives nothing. Read twice a second while ON. */
-	static java.util.function.Supplier<String> object = () -> "";
 	private int wait, changes = -1, done, all; private boolean known, on; private String head = "", right = "", bar = "", needs = ""; private final List<Text> lines = new ArrayList<>(); private final List<Need> icons = new ArrayList<>();
 	private int food, totems; private float health; // how the player is, shown while ON
 	private Placement of; private int version; private int[] left = {}; private int bottom;
@@ -39,7 +37,7 @@ final class HudPanel {
 			changes = ghost.changes; done = ghost.count(Placement.Diff.CORRECT); all = p.visible.size(); bottom = p.minY; left = new int[Math.max(0, p.maxY - p.minY + 1)]; for (int i = 0; i < left.length; i++) left[i] = ghost.missingAt(bottom + i);
 		}
 		head = on ? "Printer ON" : p.file.getFileName().toString(); right = on ? "Stop: " + stopKey.getTranslatedKeyMessage().getString() : ""; bar = n(done) + " / " + n(all) + "  " + (all == 0 ? 0 : done == all ? 100 : Math.min(99, (int) (100L * done / all))) + "%";
-		if (on) { String o = object.get(); if (o != null && !o.isEmpty()) lines.add(new Text(Character.toUpperCase(o.charAt(0)) + o.substring(1), 0xFF8FDCFF)); String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), WHITE)); }
+		if (on) { if (things()) lines.add(new Text("Object " + printer.thing, 0xFF8FDCFF)); String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), WHITE)); }
 		else if (!printer.status.equals("off")) lines.add(new Text("Printer " + printer.status, printer.status.equals("complete") ? 0xFF8FE08F : AMBER));
 		int wrong = ghost.count(Placement.Diff.WRONG), turned = ghost.count(Placement.Diff.STATE), extra = ghost.count(Placement.Diff.EXTRA), far = ghost.count(Placement.Diff.UNVERIFIED);
 		if (!on && wrong + turned + extra > 0) lines.add(new Text((wrong > 0 ? n(wrong) + " wrong  " : "") + (turned > 0 ? n(turned) + " turned  " : "") + (extra > 0 ? n(extra) + " extra" : ""), AMBER));
@@ -50,16 +48,19 @@ final class HudPanel {
 		}
 		needs(mc);
 	}
+	private static boolean things() { String t = printer.thing; return on() && t != null && !t.isEmpty(); }
+	private static boolean on() { return printer.on() && printer.byThing; }
 	private static String time(double s) { long m = Math.round(s / 60); return m < 1 ? "1 min" : m < 90 ? m + " min" : m < 48 * 60 ? m / 60 + " h " + m % 60 + " min" : m / 1440 + " days"; }
 	/** Goes up layer by layer from the one being built until something runs out. */
 	private void needs(Minecraft mc) {
 		icons.clear(); needs = ""; int low = 0; while (low < left.length && left[low] == 0) low++; if (low == left.length) return;
 		int at = on && ghost.lastDone >= bottom + low && ghost.lastDone < bottom + left.length && left[ghost.lastDone - bottom] > 0 ? ghost.lastDone - bottom : low;
+		boolean whole = things(); if (whole) at = left.length - 1; // objects go across layers: then what all the rest needs
 		Map<Item, Integer> have = new HashMap<>(), sum = new LinkedHashMap<>(); for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (!s.isEmpty()) have.merge(s.getItem(), s.getCount(), Integer::sum);
-		for (int y = at; y < left.length; y++) {
+		for (int y = whole ? 0 : at; y < left.length; y++) {
 			ghost.needAt(bottom + y).forEach((i, c) -> { if (i != Items.WATER_BUCKET) sum.merge(i, c, Integer::sum); }); List<Map.Entry<Item, Integer>> l = new ArrayList<>(); sum.forEach((i, c) -> { int m = c - have.getOrDefault(i, 0); if (m > 0) l.add(Map.entry(i, m)); });
-			if (l.isEmpty()) continue; l.sort((a, b) -> b.getValue() - a.getValue()); for (var e : l) icons.add(new Need(new ItemStack(e.getKey()), small(e.getValue())));
-			needs = (y == at ? "Layer " + (at + 1) : "Up to layer " + (y + 1)) + " of " + left.length + ", still needs:"; return;
+			if (l.isEmpty() || whole && y < at) continue; l.sort((a, b) -> b.getValue() - a.getValue()); for (var e : l) icons.add(new Need(new ItemStack(e.getKey()), small(e.getValue())));
+			needs = whole ? "All the rest still needs:" : (y == at ? "Layer " + (at + 1) : "Up to layer " + (y + 1)) + " of " + left.length + ", still needs:"; return;
 		}
 		needs = "You carry all that is left to place";
 	}

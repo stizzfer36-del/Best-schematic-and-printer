@@ -1,0 +1,6 @@
+// Long empty walks: between one click and the next, how far the character went, and what it went for. usage: node logs/hauls.mjs <run> [min blocks] [rows]
+import fs from 'node:fs';const R=process.argv[2],min=+process.argv[3]||12,p=fs.readFileSync(R+'/placements.jsonl','utf8').trim().split('\n').map(JSON.parse).filter(x=>!x.failure);
+const xyz=s=>s.split(', ').map(Number),n=x=>x.intended.slice(16).split('}')[0],kind=x=>('rimClosed'in x||/waterlogged=true/.test(x.observed)&&/type=bottom,waterlogged=true/.test(x.intended)&&x.clicked===x.pos?'water ':'')+n(x),by={},rows=[];let tot=0,time=0;
+for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i],d=Math.hypot(b.x-a.x,b.z-a.z),dt=(b.t-a.t)/1000;if(dt>120)continue;if(d>=min){const k='y'+xyz(b.pos)[1]+' '+kind(a)+' -> '+kind(b);(by[k]??=[0,0,0]);by[k][0]++;by[k][1]+=d;by[k][2]+=dt;tot+=d;time+=dt;rows.push([i,a.pos,kind(a),b.pos,kind(b),d.toFixed(0),dt.toFixed(1)])}}
+console.log('walks over',min,'blocks:',rows.length,'blocks',tot.toFixed(0),'seconds',time.toFixed(0));console.log(Object.entries(by).sort((a,b)=>b[1][2]-a[1][2]).slice(0,25).map(([k,v])=>`${v[2].toFixed(0)} s ${v[0]}x ${v[1].toFixed(0)} blocks  ${k}`).join('\n'));
+if(process.argv[4])console.log(rows.slice(0,+process.argv[4]).map(r=>r.join(' | ')).join('\n'));

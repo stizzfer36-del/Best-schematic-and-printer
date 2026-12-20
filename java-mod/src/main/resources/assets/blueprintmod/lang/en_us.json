@@ -93,5 +93,22 @@
  "blueprintmod.mh.median": "The middle price of the offers now",
  "blueprintmod.mh.change": "Middle price compared with before",
  "blueprintmod.mh.gone": "Offers that disappeared: sold, cancelled or removed",
- "blueprintmod.mh.hours": "Middle time until an offer was gone"
+ "blueprintmod.mh.hours": "Middle time until an offer was gone",
+ "blueprintmod.g.speed": "Speed profile",
+ "blueprintmod.profile": "Profile: %s",
+ "blueprintmod.profile.tip": "Calm, normal, fast, or your own values. Changing a value below makes it your own.",
+ "blueprintmod.onebyone": "One by one: %s",
+ "blueprintmod.onebyone.tip": "On: waits for the answer after every block. Off: places several blocks in a flow.",
+ "blueprintmod.gait": "Go: %s",
+ "blueprintmod.gait.tip": "How it gets around: walk, also sprint, or also jump while sprinting",
+ "blueprintmod.turn": "Turn: %s°/s",
+ "blueprintmod.turn.tip": "Highest speed of turning the head, in degrees per second",
+ "blueprintmod.smooth": "Smooth: %s ms",
+ "blueprintmod.smooth.tip": "More: softer start and stop of every turn",
+ "blueprintmod.click": "Click gap: %s",
+ "blueprintmod.click.tip": "Least time between two clicks, in ticks (20 ticks are 1 second)",
+ "blueprintmod.pause": "Rest: %s",
+ "blueprintmod.pause.tip": "Rest after each spot, in ticks (20 ticks are 1 second)",
+ "blueprintmod.ahead": "Look ahead: %s",
+ "blueprintmod.ahead.tip": "From how many blocks away it already looks at the work. 0: only once it stands there."
 }

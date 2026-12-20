@@ -41,15 +41,16 @@ public final class MenuScreen extends Screen {
 	/** An on/off button: the text "blueprintmod.KEY" has one %s for the state. */
 	Cell toggle(double share, String key, java.util.function.BooleanSupplier get, java.util.function.Consumer<Boolean> set) { return b(share, key, true, () -> set.accept(!get.getAsBoolean()), get.getAsBoolean() ? "on" : "off"); }
 	/** A slider for a number between low and high; the text "blueprintmod.KEY" has one %s for the value. */
-	Cell slider(double share, String key, int low, int high, java.util.function.IntSupplier get, java.util.function.IntConsumer set) {
+	Cell slider(double share, String key, int low, int high, int step, java.util.function.IntSupplier get, java.util.function.IntConsumer set) {
 		AbstractSliderButton a = new AbstractSliderButton(0, 0, 10, ROW, BlueprintMod.t(key, get.getAsInt()), (get.getAsInt() - low) / (double) (high - low)) {
-			private int now() { return low + (int) Math.round(value * (high - low)); }
+			private int now() { return low + (int) Math.round(value * (high - low) / step) * step; }
 			@Override protected void updateMessage() { setMessage(BlueprintMod.t(key, now())); }
 			@Override protected void applyValue() { set.accept(now()); }
+			@Override public void onRelease(net.minecraft.client.input.MouseButtonEvent e) { super.onRelease(e); rebuild(); } // other buttons may show the change
 		};
 		if (Language.getInstance().has("blueprintmod." + key + ".tip")) a.setTooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))); return new Cell(share, a);
 	}
-	/** Groups of other parts of the mod ("Speed profile", "Care"): each entry calls m.group("g.NAME").row(m.toggle(...), m.slider(...)). They stand after "Layers and area". */
+	/** Groups of other parts of the mod (such as "Care"): each entry calls m.group("g.NAME").row(m.toggle(...), m.slider(...)). They stand after "Speed profile". */
 	static final List<java.util.function.Consumer<MenuScreen>> more = new ArrayList<>();
 	private static int widths(List<Cell> row, int w) { double all = 0, sum = 0; for (Cell c : row) all += c.share; int in = w - GAP * (row.size() - 1), x = 0; for (Cell c : row) { sum += c.share; int to = (int) Math.round(in * sum / all); c.w.setWidth(to - x); x = to; } return w; }
 	private static LinearLayout line(List<Cell> row, int w) { widths(row, w); LinearLayout l = LinearLayout.horizontal().spacing(GAP); for (Cell c : row) l.addChild(c.w); return l; }
@@ -74,6 +75,11 @@ public final class MenuScreen extends Screen {
 				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
 			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)))
 			.row(b(1, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"));
+		Feel q = printer.feel; java.util.function.Function<java.util.function.IntConsumer, java.util.function.IntConsumer> own = set -> n -> { set.accept(n); printer.pick(Feel.Profile.OWN); };
+		group("g.speed").row(b(1, "profile", true, () -> printer.pick(Feel.Profile.values()[(q.profile().ordinal() + 1) % 4]), low(q.profile())), b(1, "onebyone", true, () -> { q.oneByOne(!q.oneByOne()); printer.pick(Feel.Profile.OWN); }, q.oneByOne() ? "on" : "off"))
+			.row(b(1, "gait", true, () -> own.apply(q::gait).accept((q.gait() + 1) % 3), new String[]{"walk", "sprint", "sprint + jump"}[q.gait()]), slider(1, "turn", 60, 1440, 20, q::turn, own.apply(q::turn)))
+			.row(slider(1, "smooth", 0, 250, 10, q::smooth, own.apply(q::smooth)), slider(1, "click", 0, 20, 1, q::click, own.apply(q::click)))
+			.row(slider(1, "pause", 0, 40, 1, q::pause, own.apply(q::pause)), slider(1, "ahead", 0, 6, 1, q::ahead, own.apply(q::ahead)));
 		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
@@ -86,7 +92,7 @@ public final class MenuScreen extends Screen {
 		add(new Parts.Label(font, title.getString(), t, 10, 0xFFFFFFFF, 0, false), m, 5); int w = Math.min(font.width(where), in - t - 16); add(new Parts.Label(font, where, w, 10, 0xFFAAB2BC, 2, false), width - m - w, 5);
 		// the Printer, always in view
 		Checkbox box = Checkbox.builder(BlueprintMod.t("allowed"), font).selected(permission.allowed()).onValueChange((q, v) -> { permission.set(v); if (!v) printer.stop("permission was removed"); rebuild(); }).build(); box.active = here != null; box.setTooltip(Tooltip.create(BlueprintMod.t("allowed.tip")));
-		Cell speed = b(1, "speed", !printer.on(), () -> printer.fast = !printer.fast, printer.fast ? "fast" : "calm"), start = b(1.6, "start", placement != null && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }), stop = b(1, "stop", true, () -> printer.stop("Stop button"));
+		Cell speed = b(1, "speed", !printer.on(), () -> printer.fast = !printer.fast, !printer.fast ? "calm" : printer.feel.profile() == Feel.Profile.CALM ? "fast" : low(printer.feel.profile())), start = b(1.6, "start", placement != null && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }), stop = b(1, "stop", true, () -> printer.stop("Stop button"));
 		int tick = box.getWidth(), y; boolean one = in >= tick + 12 + 230; foot = height - (one ? 41 : 61); y = foot + 5; String say = info.size() == 1 ? info.getFirst() : "", status = "Printer: " + printer.status; int half = say.isEmpty() ? in : Math.min(font.width(status), in / 2 - 4);
 		add(new Parts.Label(font, status, half, 10, printer.on() ? 0xFFFF7766 : 0xFFDDE3EA, 0, false), m, y); if (!say.isEmpty()) add(new Parts.Label(font, say, in - half - 8, 10, say.startsWith("Not ") ? 0xFFFFC91F : 0xFF8FE08F, 2, false), m + half + 8, y);
 		y += 13; add(box, m, y); if (one) add(line(List.of(speed, start, stop), Math.min(280, in - tick - 12)), width - m - Math.min(280, in - tick - 12), y); else { widths(List.of(speed), Math.min(90, in - tick - 6)); add(speed.w, width - m - speed.w.getWidth(), y); add(line(List.of(start, stop), in), m, y + 20); }
