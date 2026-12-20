@@ -32,6 +32,7 @@ final class Page {
 
 	Page(View v, Known k, Map<String, String> names) {
 		this.v = v; this.k = k; here = k.here; this.names = names; List<Slot> spots = new ArrayList<>(); Map<Stack, Slot> chat = new HashMap<>(); for (Slot s : v.shown()) if (!blank(s.item())) { if (s.at() >= View.CHAT) { Slot o = chat.put(s.item(), s); if (o != null) spots.remove(o); } spots.add(s); } /* of the same link in chat only the newest */ all.add(v.title()); all.addAll(v.text()); for (Slot s : spots) all.addAll(lines(s.item())); Boolean c = Text.comma(all); comma = c != null ? c : k.comma(); if (c != null) k.comma(c);
+		String bare = place(); // the page without its offers: nothing is in them yet
 		// the number on each spot that is most like a price
 		record Find(Slot s, String id, Text.Num n, double score, String line, boolean trade) {} List<Find> finds = new ArrayList<>(); Map<String, Integer> keys = new HashMap<>();
 		for (Slot s : spots) {
@@ -50,7 +51,7 @@ final class Page {
 		Map<String, Map<String, Integer>> called = new HashMap<>(); if (foreign) for (Find f : finds) if (f.id != null) called.computeIfAbsent(f.id, x -> new HashMap<>()).merge(bare(f.s.item().name(), comma), 1, Integer::sum);
 		Map<String, Integer> often = new HashMap<>(); for (Find f : finds) if (f.id != null) often.merge(f.id, 1, Integer::sum); Set<Integer> priced = new HashSet<>();
 		for (Find f : finds) {
-			Stack i = f.s.item(); String key = key(f.n, i, f.id, names); boolean known = key.equals(k.is("price")); if (f.id == null || !known && keys.get(key) < 2 && !(f.score >= 5 && !i.bare() && !i.renamed() && spots.size() <= 12)) continue;
+			Stack i = f.s.item(); String key = key(f.n, i, f.id, names); boolean known = key.equals(k.is("price")) || k.seen(bare + " " + key) && f.score >= 2; if (f.id == null || !known && keys.get(key) < 2 && !(f.score >= 5 && !i.bare() && !i.renamed() && spots.size() <= 12)) continue;
 			if (!i.bare() && i.lore().isEmpty() && !i.renamed()) continue; List<String> ls = lines(i); int n = i.count(); boolean counted = n > 1; String line = f.n.line();
 			if (!counted) for (String l : ls) { int t = Text.times(l); if (t > 1) { n = t; counted = true; break; } }
 			if (!counted) for (Text.Num x : Text.numbers(line, comma)) if (x.from() != f.n.from() && x.value() == Math.rint(x.value()) && x.value() >= 1 && x.value() <= 2304 && !Text.ratio(line) && !Text.clock(x) && x.sign().isEmpty()) { n = (int) x.value(); counted = true; } // "16 for 64 coins"
@@ -59,14 +60,15 @@ final class Page {
 			double half = f.n.step(), stated = f.n.value();
 			if (each == null || each) for (String l : ls) for (Text.Num x : Text.numbers(l, comma)) if ((x.from() != f.n.from() || !l.equals(line)) && n > 1 && money(x, i, k) >= 2 && !sells(l)) { if (Math.abs(x.value() - f.n.value() * n) <= Math.max(x.step(), f.n.step() * n)) { each = false; stated = x.value(); half = x.step(); } else if (each == null && Math.abs(x.value() * n - f.n.value()) <= Math.max(f.n.step(), x.step() * n)) each = false; }
 			String why = i.clean() ? "" : String.join(", ", i.odd()); if (why.isEmpty() && i.odd().contains(Stack.NAMED) && !named) why = Stack.NAMED + ", unlike the others"; if (why.isEmpty() && !i.bare() && notes.getOrDefault(f, 0) > 0 && noted * 10 <= with * 3) why = "has a note that the others do not have"; if (why.isEmpty() && !i.bare()) { String b = bare(i.name(), comma), w = bare(i.label(), comma); if (foreign) { var m = called.get(f.id); int max = Collections.max(m.values()); if (m.getOrDefault(b, 0) < max) why = "has another name than the others of its kind"; } else if (!b.contains(w) || !b.equals(w) && (plain || more.getOrDefault(b.replace(w, "#"), 0) < 2)) why = "renamed"; }
-			boolean lot = often.get(f.id) > 1 || Text.has(ls, SELLER); offers.add(new Offer(f.s.at(), f.id, i.name(), n, counted, stated, each, key, why.isEmpty(), why, lot, ls, half)); priced.add(f.s.at());
+			boolean lot = (often.get(f.id) > 1 || Text.has(ls, SELLER)) && !(!counted && Boolean.TRUE.equals(each) && stockOf(ls) < Integer.MAX_VALUE); /* a price for one and a stock: any amount up to the stock, not one piece as a listing */ offers.add(new Offer(f.s.at(), f.id, i.name(), n, counted, stated, each, key, why.isEmpty(), why, lot, ls, half)); priced.add(f.s.at());
 		}
 		if (offers.stream().noneMatch(Offer::fits) && k.is("price") == null && offers.size() < 2) { offers.clear(); priced.clear(); }
 		for (Slot s : spots) if (!priced.contains(s.at()) && !(s.at() >= View.SHOWN && s.at() < View.CHAT)) buttons.add(s);
-		side = side();
+		side = side(); if (which() == Side.SELLS) { Map<String, Integer> n = new HashMap<>(); for (Offer o : offers) if (o.fits) n.merge(o.key, 1, Integer::sum); n.forEach((x, y) -> { if (y >= 2) k.see(bare + " " + x); }); }
 	}
 	/** What kind of line it is: "Seller: Bob" and "Seller: Ann" are the same. */
-	private static String head(String l) { String s = Text.low(l); int c = s.indexOf(':'); return Text.shape(c > 0 ? s.substring(0, c) : s); }
+	/** What kind of line it is: before the colon, or else the first word: "Listed by Zed" is the same kind of line as "Listed by Mara", even when Zed sells only once. */
+	private static String head(String l) { String s = Text.low(l); int c = s.indexOf(':'); if (c > 0) return Text.shape(s.substring(0, c)); List<String> w = Text.words(s); return w.size() > 1 ? Text.shape(w.getFirst()) + " …" : Text.shape(s); }
 	static boolean blank(Stack s) { return s == null || Text.clean(s.name()).isEmpty() && s.lore().stream().allMatch(l -> Text.clean(l).isEmpty()); }
 	static List<String> lines(Stack s) { List<String> l = new ArrayList<>(); l.add(Text.low(s.name())); for (String x : s.lore()) { String y = Text.low(x); if (!y.isEmpty()) l.add(y); } return l; }
 	/** What is left of a name without numbers, money and signs: what the thing is called. */
@@ -74,6 +76,8 @@ final class Page {
 	static boolean each(String l) { return Text.has(l, EACH) || l.contains("c/u") || l.matches(".*/\\s?(stk|st|pc|ea|item|1)\\b.*"); }
 	/** The line is about giving something for money. "sold by" and "for sale" are not. */
 	static boolean sells(String l) { return Text.has(l, SELL) && !Text.has(l, BUY) && !Text.has(l, SELLER); }
+	/** How many there are left of a thing a shop has many of, when it says so; else none. */
+	static int stockOf(List<String> lines) { for (String l : lines) if (stock(Text.low(l))) for (Text.Num x : Text.numbers(l, null)) if (x.value() >= 1 && x.value() == Math.rint(x.value()) && x.sign().isEmpty()) return (int) x.value(); return Integer.MAX_VALUE; }
 	private static boolean stock(String l) { return l.matches(".*\\b(stock|left|available|vorrat|bestand|voorraad|nog|noch|encore|quedan)\\b.*"); }
 	/** The thing a line of text is about, by the game's own names; the longest name wins, so that a pane is not taken for glass. */
 	static String resolve(Stack i, Map<String, String> names) {

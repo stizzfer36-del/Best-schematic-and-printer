@@ -47,7 +47,7 @@ public final class ShopCheck {
 
 	// ---- one shop, from the first look to the last thing ----
 	private void one(Supplier<Practice> make, String mark, boolean secret) {
-		Practice p = open(make, secret); fresh(p, p.limit()); Map<String, Integer> had = bag(); int ticks = 0; String name = mark + p.name(), taught = ""; double best = p.best(p.want());
+		Practice p = open(make, secret); fresh(p, p.limit()); ctx.runOnClient(c -> shop.highest(Double.isNaN(p.highest()) ? "" : "" + p.highest())); Map<String, Integer> had = bag(); int ticks = 0; String name = mark + p.name(), taught = ""; double best = p.best(p.want());
 		boolean began = ctx.computeOnClient(c -> shop.find()); ticks += run(12000); ctx.waitTicks(3); boolean back = menuBack(); List<Shopper.Line> list = ctx.computeOnClient(c -> shop.list()); double looking = p.spent; System.out.println("BPINFO " + name + " list: " + list + " " + pr.status + " " + answer());
 		if ((list.isEmpty() || list.stream().anyMatch(l -> l.can() < l.need()) || ctx.computeOnClient(c -> shop.shopper() != null && shop.shopper().doubtful())) && p.lesson() != null) { taught = ", had to be shown"; teach(p, p.lesson()); had = bag(); ctx.runOnClient(c -> { shop.again(); shop.find(); }); ticks += run(12000); ctx.waitTicks(3); menuBack(); System.out.println("BPINFO " + name + " list after being shown: " + ctx.computeOnClient(c -> shop.list()) + answer()); }
 		double lesson = p.spent; boolean buys = ctx.computeOnClient(c -> shop.ready() && shop.buy()); ticks += run(24000); ctx.waitTicks(20); back &= menuBack(); Map<String, Integer> lack = new TreeMap<>(), now = bag(); for (var e : p.want().entrySet()) { int g = now.getOrDefault(e.getKey(), 0) - had.getOrDefault(e.getKey(), 0); if (g < Math.min(e.getValue(), p.most(e.getKey()))) lack.put(e.getKey(), e.getValue() - g); }
@@ -132,7 +132,7 @@ public final class ShopCheck {
 	/** list: numbers of shops, "gates", "slow", "away". */
 	public void run(String list) throws Exception {
 		for (String x : list.split("[ ,]+")) try {
-			if (x.equals("gates")) gates(); else if (x.equals("build")) build(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) try { one(m, "put away ", false); } catch (Throwable e) { check.that("exception in " + m.get().name(), false, e); e.printStackTrace(); shut(); }
+			if (x.equals("gates")) gates(); else if (x.equals("build")) build(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.startsWith("R")) { for (var m : Bench.repair()) if (m.get().name().startsWith(x + " ")) try { if (m.get().orderLesson() != null) order(m); else one(m, "", false); } catch (Throwable e) { check.that("exception in " + m.get().name(), false, e.toString()); } } else if (x.equals("away")) for (var m : Bench.all(true)) try { one(m, "put away ", false); } catch (Throwable e) { check.that("exception in " + m.get().name(), false, e); e.printStackTrace(); shut(); }
 			else if (x.equals("slow")) { lag(8); for (int i : new int[]{1, 7, 11}) one(Bench.all(false).get(i - 1), "slow ", false); lag(0); }
 			else { int i = Integer.parseInt(x); one(Bench.all(false).get(i - 1), "", i == 10); }
 		} catch (Throwable e) { check.that("exception in " + x, false, e); e.printStackTrace(); try { shut(); } catch (Throwable more) { System.out.println("BPINFO " + more); } }

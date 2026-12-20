@@ -46,6 +46,8 @@ public abstract class Practice {
 	/** No more than this can be had here. */
 	public int most(String id) { return Integer.MAX_VALUE; }
 	public double limit() { return start; }
+	/** The owner's highest price for one piece; NaN: not set. */
+	public double highest() { return Double.NaN; }
 	/** A purchase by somebody who knows this shop, for the test of learning by watching: each step is done by the test through the same clicks. Null when the shop has none. */
 	public List<String> lesson() { return null; }
 
