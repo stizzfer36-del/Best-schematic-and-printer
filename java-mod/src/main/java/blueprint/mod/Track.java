@@ -1,0 +1,50 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.client.Minecraft;
+
+/**
+ * Every tick while the Printer is ON: what the model said would happen against what happened. Also answers "was I knocked off course?".
+ * before(): the keys for this tick are down, the game has not moved the character yet. after(): it has.
+ */
+public final class Track {
+	/** More than this, in blocks or blocks per tick, is not our own doing: a push, a knock, a block that moved, the server putting us back. */
+	static final double LIMIT = .08;
+	private record Promise(String kind, int in, long due, Model.State will) {}
+	private Model model; private Model.State will, last; private final List<Promise> promises = new ArrayList<>(); private long tick; private int keys;
+	/** The last tick as text: kind of motion, blocks per second, position error, speed error, what came from outside, then every promise that fell due (kind:ticks ahead:error). Tabs between. */
+	public volatile String row = "-\t0\t0\t0\t0\t";
+	public int knocks; public boolean knocked; public String how = "";
+	/** Per kind of motion and distance ahead: all position errors. */
+	public final Map<String, List<Double>> errors = new TreeMap<>(); public final List<String> large = new ArrayList<>();
+
+	Model model(Minecraft mc) { if (model == null || !model.fits(mc)) { model = new Model(mc); last = will = null; promises.clear(); } return model; }
+	void reset() { last = will = null; promises.clear(); knocked = false; }
+
+	void before(Minecraft mc) {
+		Model.State s = Model.of(mc.player); outside = last == null ? 0 : Math.max(s.off(last), s.vOff(last)); if (outside > LIMIT) knock("from outside, " + round(outside) + " between two ticks");
+		keys = Model.keys(mc); will = model(mc).now().step(keys, mc.player.getYRot(), mc.player.getXRot());
+	}
+	private double outside;
+	void after(Minecraft mc) {
+		if (will == null) return; tick++; Model.State s = Model.of(mc.player); double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
+		StringBuilder b = new StringBuilder(k).append('\t').append(round(s.speed() * 20)).append('\t').append(fine(p)).append('\t').append(fine(v)).append('\t').append(fine(outside)).append('\t');
+		if (knocked) promises.clear();
+		for (Iterator<Promise> it = promises.iterator(); it.hasNext(); ) { Promise q = it.next(); if (q.due > tick) continue; it.remove(); double e = s.off(q.will); add(q.kind + " " + q.in, e); b.append(q.kind).append(':').append(q.in).append(':').append(fine(e)).append(' '); if (e > LIMIT && large.size() < 80) large.add(q.kind + " " + q.in + " ahead off " + round(e) + " will " + q.will + " is " + s); }
+		row = b.toString(); if (p > LIMIT || v > LIMIT) { knock("not as predicted, " + round(p) + " blocks and " + round(v) + " per tick"); } if ((p > .01 || v > .01) && large.size() < 80) large.add(k + " keys " + keys + " off " + fine(p) + " v " + fine(v) + " will " + will + " is " + s); last = s;
+	}
+	private void add(String k, double e) { errors.computeIfAbsent(k, x -> new ArrayList<>()).add(e); }
+	private void knock(String why) { if (!knocked) { knocks++; how = why; } knocked = true; promises.clear(); }
+	/** Read and forget. */
+	boolean takeKnock() { boolean k = knocked; knocked = false; return k; }
+	/** From the state before this tick: with these keys held the character will be here in 5 and in 10 ticks. */
+	void promise(Minecraft mc, String kind, int keys) { Model m = model(mc).now(); float y = mc.player.getYRot(), x = mc.player.getXRot(); for (int i = 1; i <= 10; i++) { Model.State s = m.step(i == 1 || (keys & Model.JUMP) == 0 ? keys : keys & ~Model.JUMP, y, x); if (i == 5 || i == 10) promises.add(new Promise(kind, i, tick + i, s)); } }
+	void promise(String kind, int in, Model.State will) { promises.add(new Promise(kind, in, tick + in, will)); }
+	static String kind(Model.State s, int k) {
+		if (s.water()) return "water"; if (s.climb()) return "climb"; if (!s.ground()) return s.vy() > 0 ? "jump" : "fall"; boolean go = (k & 15) != 0;
+		return !go ? s.speed() > .003 ? "stop" : "stand" : s.crouched() ? "sneak" : s.sprinting() ? "sprint" : "walk";
+	}
+	static String round(double d) { return String.format(Locale.ROOT, "%.3f", d); } static String fine(double d) { return String.format(Locale.ROOT, "%.6f", d); }
+	/** kind, how many, average, 95 %, worst. */
+	public String table() { StringBuilder b = new StringBuilder(); errors.forEach((k, l) -> { double[] d = l.stream().mapToDouble(x -> x).sorted().toArray(); b.append(k).append('\t').append(d.length).append('\t').append(fine(Arrays.stream(d).average().orElse(0))).append('\t').append(fine(d[(int) (d.length * .95)])).append('\t').append(fine(d[d.length - 1])).append('\n'); }); return b.toString(); }
+}

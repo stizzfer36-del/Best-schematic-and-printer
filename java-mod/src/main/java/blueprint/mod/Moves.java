@@ -1,0 +1,209 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.tags.*;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+
+/**
+ * Ways that plain walking does not cover: gaps, ladders, scaffolding, water, stairs and odd floors, bridging and pillaring.
+ * Every step of a way is tried out on the model before it is offered, with the same rules that then press the keys. What the model cannot do is not offered.
+ */
+final class Moves {
+	enum How { WALK, GAP, CLIMB, SWIM, SPAN, PILLAR }
+	/** Where the feet can be. kind: f floor, c ladder or scaffolding, w water. low: only crouched. */
+	record Node(BlockPos cell, char kind, double y, boolean low) { double x() { return cell.getX() + .5; } double z() { return cell.getZ() + .5; } Vec3 at() { return new Vec3(x(), y, z()); } }
+	/** back: cells of run-up. margin: how far from missing the landing is, in blocks. */
+	record Jump(int back, boolean sprint, double margin, int ticks) {}
+	record Leg(Node from, Node to, How how, double ticks, Jump jump) {}
+	private final Printer.Job j; private final Level level; private final Model model; private final Map<List<Object>, Object> known = new HashMap<>();
+	/** Why the last way failed; how many ticks the model gives the way; the smallest landing margin that counts as safe. */
+	String why = ""; double expected; static final double SAFE = .15; int sims; String took = "";
+	Moves(Printer.Job j, Model model) { this.j = j; level = j.level; this.model = model; }
+
+	// ---- where can the feet be ----
+	private static boolean harmful(BlockState s) { return s.getFluidState().is(FluidTags.LAVA) || s.is(BlockTags.FIRE) || s.is(BlockTags.CAMPFIRES) || s.is(Blocks.CACTUS) || s.is(Blocks.SWEET_BERRY_BUSH) || s.is(Blocks.WITHER_ROSE) || s.is(Blocks.COBWEB) || s.is(Blocks.POWDER_SNOW) || s.is(Blocks.MAGMA_BLOCK) || s.getBlock() instanceof Portal; }
+	private boolean room(double x, double y, double z, double h) { return level.noCollision(new AABB(x - .299, y + .001, z - .299, x + .299, y + h, z + .299)); }
+	Node spot(BlockPos c) {
+		if (!level.hasChunkAt(c)) return null; BlockState s = level.getBlockState(c), up = level.getBlockState(c.above()), b = level.getBlockState(c.below()); if (harmful(s) || harmful(up) || harmful(b)) return null;
+		if (s.is(BlockTags.CLIMBABLE)) return new Node(c, 'c', c.getY(), false); var in = s.getCollisionShape(level, c);
+		if (s.getFluidState().is(FluidTags.WATER)) return in.isEmpty() && up.getCollisionShape(level, c.above()).isEmpty() ? new Node(c, 'w', c.getY(), false) : null;
+		double y; if (!in.isEmpty()) { double t = in.max(Direction.Axis.Y); if (t >= 1) return null; y = c.getY() + t; } else { var under = b.getCollisionShape(level, c.below()); if (under.isEmpty() || under.max(Direction.Axis.Y) != 1) return null; y = c.getY(); }
+		double x = c.getX() + .5, z = c.getZ() + .5; return room(x, y, z, 1.8) ? new Node(c, 'f', y, false) : room(x, y, z, 1.5) ? new Node(c, 'f', y, true) : null;
+	}
+	/** The place the character is at now, also when only a corner of it still stands on something. */
+	Node here() {
+		var p = j.mc.player; BlockPos c = BlockPos.containing(p.getX(), p.getY() + .01, p.getZ()); Node n = spot(c); if (n != null && (n.kind != 'f' || Math.abs(n.y - p.getY()) < .3)) return n; Node best = null; double far = 9;
+		for (BlockPos q : BlockPos.betweenClosed(c.offset(-1, -1, -1), c.offset(1, 1, 1))) { Node k = spot(q.immutable()); if (k == null || Math.abs(k.y - p.getY()) > .6) continue; double d = Math.hypot(k.x() - p.getX(), k.z() - p.getZ()); if (d < far && d < 1.2) { far = d; best = k; } } return best;
+	}
+	private boolean plain(Node n) { BlockState b = level.getBlockState(n.cell.below()); return n.kind == 'f' && !n.low && n.y == n.cell.getY() && b.getBlock().getFriction() == .6f && b.getBlock().getSpeedFactor() == 1 && b.getBlock().getJumpFactor() == 1 && level.getBlockState(n.cell).getBlock().getSpeedFactor() == 1; }
+	/** A fall of more than three blocks beside this place. */
+	boolean cliff(Node n) { if (n.kind != 'f') return false; for (Direction d : Direction.Plane.HORIZONTAL) { boolean open = true; for (int i = 0; i < 4 && open; i++) { BlockPos c = n.cell.relative(d).below(i); open = level.getBlockState(c).getCollisionShape(level, c).isEmpty() && level.getFluidState(c).isEmpty(); } if (open) return true; } return false; }
+
+	// ---- which keys, from a state, to get from a to g ----
+	boolean careful; private double ux, uz, d;
+	/** stop: come to rest on g. Used for trying out and for doing. */
+	int keys(Model.State s, Node a, Node g, boolean stop, boolean run, float yaw) {
+		double dx = g.x() - s.x(), dz = g.z() - s.z(), dy = g.y - s.y(); d = Math.hypot(dx, dz); ux = d < .01 ? 0 : dx / d; uz = d < .01 ? 0 : dz / d;
+		boolean column = a.cell.getX() == g.cell.getX() && a.cell.getZ() == g.cell.getZ(), scaffold = level.getBlockState(BlockPos.containing(s.x(), s.y() - .01, s.z())).is(Blocks.SCAFFOLDING) || level.getBlockState(BlockPos.containing(s.x(), s.y() + .01, s.z())).is(Blocks.SCAFFOLDING); int k = 0;
+		if (column) { if (d > .2) k = Model.toward(dx, dz, yaw, false); return k | (dy > .01 ? Model.JUMP : scaffold || g.kind == 'w' ? Model.SNEAK : 0); }
+		double along = s.vx() * ux + s.vz() * uz, sx = s.vx() - along * ux, sz = s.vz() - along * uz; boolean low = a.low || g.low || careful && s.ground() && (cliff(g) || cliff(a));
+		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, 14) : s; boolean over = stop && (r.x() - s.x()) * ux + (r.z() - s.z()) * uz >= d - .03;
+		if (!over && d > .03) k = Model.toward(ux * .25 - sx, uz * .25 - sz, yaw, run && !low && (!stop || d > 1.2));
+		if (dy > .01 && (s.climb() || s.water()) || dy > .6 && s.ground() && d < 1.5 || g.kind == 'w' && s.water() && dy > -.35) k |= Model.JUMP;
+		return k | (low && (k & Model.JUMP) == 0 ? Model.SNEAK : 0);
+	}
+	boolean arrived(Model.State s, Node g, double near) {
+		if (Math.abs(g.x() - s.x()) > near || Math.abs(g.z() - s.z()) > near) return false;
+		return switch (g.kind) { case 'f' -> s.ground() && Math.abs(s.y() - g.y) < .06; case 'c' -> s.y() > g.y - .02 && s.y() < g.y + .9; default -> s.water() && s.y() > g.y - .2 && s.y() < g.y + .95; };
+	}
+	/** Ticks from standing still on a to g, or -1. */
+	private int tryOut(Node a, Node g, boolean run) {
+		sims++; model.at(a.at(), Vec3.ZERO, a.kind == 'f'); float yaw = (float) Printer.Job.yaw(g.x() - a.x(), g.z() - a.z()); Model.State s = model.state();
+		for (int n = 1; n <= 70; n++) { s = model.step(keys(s, a, g, true, run, yaw), yaw, 20); if (arrived(s, g, .3)) return n; if (s.y() < Math.min(a.y, g.y) - 1.2) return -1; } return -1;
+	}
+	/** What lies around the way: the same blocks give the same answer, wherever they are. */
+	private List<Object> key(Node a, Node g, Object what, int back) {
+		List<Object> k = new ArrayList<>(List.of(what, g.cell.subtract(a.cell), careful)); BlockPos lo = BlockPos.min(a.cell, g.cell), hi = BlockPos.max(a.cell, g.cell); for (BlockPos c : BlockPos.betweenClosed(lo.offset(-1 - back, -2, -1 - back), hi.offset(1 + back, 3, 1 + back))) k.add(level.getBlockState(c)); return k;
+	}
+
+	// ---- jumping over gaps ----
+	/** From the rollout's present place: jump this very tick, hold forward, let go in time. How far from missing the landing on g is (negative: misses), and the ticks it takes. */
+	double[] land(Node g, float yaw, boolean sprint, double ax, double az) {
+		int go = Model.F | (sprint ? Model.SPRINT : 0); Model.State s = model.step(go | Model.JUMP, yaw, 15); if (s.ground()) return new double[]{-9, 0}; int n = 1;
+		for (; n < 40 && !s.ground(); n++) { boolean hold = (g.x() - s.x()) * ax + (g.z() - s.z()) * az > -.1; if (hold && n > 3) { Model.State r = model.rest(0, yaw, 30); hold = (g.x() - r.x()) * ax + (g.z() - r.z()) * az > .05 || r.y() < g.y - .05; } s = model.step(hold ? go : 0, yaw, 15); if (s.y() < g.y - 1.5) break; }
+		if (!s.ground() || Math.abs(s.y() - g.y) > .06) return new double[]{-9, n}; double at = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; Model.State r = model.rest(0, yaw, 20); double end = (r.x() - g.x()) * ax + (r.z() - g.z()) * az; if (r.y() < g.y - .05) return new double[]{-9, n};
+		return new double[]{.8 - Math.max(Math.abs(at), Math.abs(end)), n};
+	}
+	/** The run-up that lands safest, or null when none is safe. */
+	Jump jump(Node a, Node g, Direction dir, double safe) {
+		int room = 0; for (Node b = a; room < 4 && b != null; ) { b = spot(a.cell.relative(dir.getOpposite(), room + 1)); if (b == null || b.kind != 'f' || b.y != a.y || b.low) break; room++; }
+		List<Object> key = key(a, g, room, room); if (known.containsKey(key)) return known.get(key) instanceof Jump q && q.margin >= safe ? q : null;
+		float yaw = dir.toYRot(); double ax = dir.getStepX(), az = dir.getStepZ(); Jump best = null;
+		for (int back = 0; back <= room; back++) for (boolean sprint : new boolean[]{false, true}) {
+			j.breathe(); sims++; model.at(a.at().subtract(ax * back, 0, az * back), Vec3.ZERO, true); Model.State s = model.state();
+			for (int n = 0; n < 40 && s.ground() && s.y() > a.y - .1; n++) {
+				double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; // to the last point that still carries
+				if (left < .75) { model.mark(); double[] l = land(g, yaw, sprint, ax, az); model.back(); Jump q = new Jump(back, sprint, l[0], n + (int) l[1]); if (best == null || q.margin > best.margin + .02 && best.margin < .45 || q.margin >= .45 && q.ticks < best.ticks) best = q; }
+				s = model.step(Model.F | (sprint ? Model.SPRINT : 0), yaw, 15);
+			}
+		}
+		known.put(key, best); return best != null && best.margin >= safe ? best : null;
+	}
+
+	// ---- finding a way ----
+	boolean mayPlace; BlockPos goal; private static final Object NO = new Object();
+	private Leg check(Node a, Node g, How how) {
+		boolean level0 = plain(a) && plain(g) && a.y == g.y && a.cell.distManhattan(g.cell) == 1; if (level0 && !careful) return new Leg(a, g, How.WALK, 3.6, null);
+		Object t = known.computeIfAbsent(key(a, g, how, 0), k -> { int n = tryOut(a, g, false); return n < 0 ? NO : n; }); return t == NO ? null : new Leg(a, g, how, (Integer) t, null);
+	}
+	List<Leg> legs(Node a) {
+		List<Leg> l = new ArrayList<>(); int dirt = mayPlace ? j.count(Printer.HELPER.asItem()) : 0;
+		for (Direction d : Direction.Plane.HORIZONTAL) {
+			boolean beside = false; for (int y = 1; y >= -3 && !beside; y--) { Node g = spot(a.cell.relative(d).above(y)); if (g == null) continue; Leg k = check(a, g, g.kind == 'w' || a.kind == 'w' ? How.SWIM : How.WALK); if (k != null) { l.add(k); beside = y <= 0 && y > -2; } }
+			if (beside || a.kind != 'f' || a.low) continue; boolean over = false;
+			for (int n = 2; n <= 6 && !over; n++) for (int y = 1; y >= -3 && !over; y--) { Node g = spot(a.cell.relative(d, n).above(y)); if (g == null || g.kind != 'f' || g.low) continue; Jump q = jump(a, g, d, SAFE); if (q != null) { l.add(new Leg(a, g, How.GAP, q.ticks + 12 + 10 * q.back, q)); over = true; } }
+			if (dirt > 0 && level.getBlockState(a.cell.below()).isCollisionShapeFullBlock(level, a.cell.below())) for (int n = 2; n <= Math.min(dirt + 1, 24); n++) { BlockPos c = a.cell.relative(d, n - 1); if (spot(c) != null && n > 2 || !level.getBlockState(c).isAir() || !level.getBlockState(c.above()).isAir() || !level.getBlockState(c.below()).canBeReplaced()) break; Node g = spot(a.cell.relative(d, n)); if (g != null && g.kind == 'f' && g.y == a.y) { l.add(new Leg(a, g, How.SPAN, 22 * n, null)); break; } if (a.cell.relative(d, n).equals(goal)) { l.add(new Leg(a, new Node(goal, 'f', goal.getY(), false), How.SPAN, 22 * n, null)); break; } }
+		}
+		for (int y : new int[]{1, -1}) { Node g = spot(a.cell.above(y)); if (g == null || a.kind == 'f' && g.kind == 'f') continue; Leg k = check(a, g, g.kind == 'w' && a.kind == 'w' ? How.SWIM : How.CLIMB); if (k != null) l.add(k); }
+		if (dirt > 0 && a.kind == 'f' && a.y == a.cell.getY()) for (int h = 1; h <= Math.min(dirt, 8); h++) {
+			boolean free = true; for (int i = 0; i <= h + 1 && free; i++) free = level.getBlockState(a.cell.above(i)).isAir(); if (!free) break; BlockPos top = a.cell.above(h);
+			if (top.equals(goal)) { l.add(new Leg(a, new Node(top, 'f', top.getY(), false), How.PILLAR, 16 * h + 10, null)); break; } if (h > 1) for (Direction d : Direction.Plane.HORIZONTAL) { Node g = spot(top.relative(d)); if (g != null && g.kind == 'f' && g.y == top.getY()) l.add(new Leg(a, g, How.PILLAR, 16 * h + 16, null)); }
+		}
+		return l;
+	}
+	List<Leg> path(Node from, BlockPos to) {
+		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>();
+		while (!q.isEmpty() && done.size() < 6000) {
+			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
+			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + 3 * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
+		}
+		return null;
+	}
+
+	// ---- going there ----
+	/** Goes to the cell, whatever it takes. After a knock: stops, waits until it lies still, looks where it is and starts anew. */
+	boolean go(BlockPos to) {
+		why = ""; took = ""; expected = 0; double first = 0;
+		for (int n = 0; n < 8; n++) {
+			if (j.pr().track.takeKnock()) settle();
+			Node from = here(); if (from == null) { settle(); from = here(); } if (from == null) { why = "nothing to stand on here"; return false; }
+			if (from.cell.equals(to) && arrived(Model.of(j.mc.player), from, .35)) { if (n == 0) return true; j.halt(); return true; }
+			List<Leg> l = path(from, to); if (first == 0) first = expected; expected = first; if (l == null) { why = "no way the model calls safe, from " + from.cell.toShortString() + " to " + to.toShortString(); j.say("no way", why); return false; }
+			StringBuilder b = new StringBuilder(); How h = null; for (Leg k : l) if (k.how != h) b.append(b.isEmpty() ? "" : ", ").append((h = k.how).name().toLowerCase(Locale.ROOT)).append(k.jump == null ? "" : String.format(Locale.ROOT, " of %d (run-up %d, %s, margin %.2f)", k.from.cell.distManhattan(k.to.cell) - 1, k.jump.back, k.jump.sprint ? "sprinting" : "walking", k.jump.margin)); took += (took.isEmpty() ? "" : " | ") + b; j.say("way", b + ", " + Math.round(expected) + " ticks by the model");
+			if (follow(l)) { j.halt(); j.release(j.mc.options.keyShift); return true; }
+		}
+		return false;
+	}
+	/** Lets go of everything and waits until the character lies still. */
+	void settle() { j.halt(); j.release(j.mc.options.keyShift); Vec3 was; for (int i = 0; i < 60; i++) { was = j.mc.player.position(); if (j.mc.player.isInWater()) j.hold(j.mc.options.keyJump); j.tick(); if (was.distanceTo(j.mc.player.position()) < .003 && i > 2) break; } j.release(j.mc.options.keyJump); j.pr().track.takeKnock(); }
+	private void apply(int k) { var o = j.mc.options; j.set(o.keyUp, (k & Model.F) != 0); j.set(o.keyDown, (k & Model.B) != 0); j.set(o.keyLeft, (k & Model.L) != 0); j.set(o.keyRight, (k & Model.R) != 0); j.set(o.keyShift, (k & Model.SNEAK) != 0); j.set(o.keySprint, (k & Model.SPRINT) != 0); j.set(o.keyJump, (k & Model.JUMP) != 0); }
+	private Model.State real() { model.now(); return model.state(); }
+	private static Direction way(Node a, Node g) { int x = g.cell.getX() - a.cell.getX(), z = g.cell.getZ() - a.cell.getZ(); return x == 0 && z == 0 ? g.cell.getY() > a.cell.getY() ? Direction.UP : Direction.DOWN : Math.abs(x) > Math.abs(z) ? x > 0 ? Direction.EAST : Direction.WEST : z > 0 ? Direction.SOUTH : Direction.NORTH; }
+	boolean follow(List<Leg> in) {
+		List<Leg> l = new ArrayList<>(); // straight level runs in one go
+		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else l.add(k); }
+		for (int i = 0; i < l.size(); i++) {
+			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> leap(k); case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
+			if (!ok) { if (j.pr().track.knocked) { j.say("knocked off course", j.pr().track.how); } else if (why.isEmpty()) why = k.how.name().toLowerCase(Locale.ROOT) + " to " + k.to.cell.toShortString() + " did not work"; j.halt(); return false; }
+		}
+		j.aiming = false; return true;
+	}
+	private boolean walk(Leg k, Leg n) {
+		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || way(k.from, g) != way(n.from, n.to) || n.to.y < g.y - 1.1; boolean run = j.pr().fast, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z());
+		for (int t = 0, max = (int) (k.ticks * 4) + 60; t < max; t++) {
+			if (j.pr().track.knocked) return false; j.atStart(); Model.State s = real(); double near = n == null ? .2 : stop ? .25 : .45;
+			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { apply(g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0); j.ticks(2); } return true; }
+			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) j.look(Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()), 18); int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
+			j.say(g.kind == 'w' || k.from.kind == 'w' ? "swim" : len == 0 ? "climb" : (q & 15) == 0 ? "brake" : (q & Model.JUMP) != 0 ? "jump" : (q & Model.SNEAK) != 0 ? "crouch along" : (q & Model.SPRINT) != 0 ? "sprint" : "walk", (q & 15) == 0 && len > 0 ? "the model says it slides the rest" : "to " + g.cell.toShortString());
+			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if ((q & Model.JUMP) != 0 && s.ground()) j.pr().track.promise(j.mc, "jump", q);
+			j.tick();
+		}
+		return false;
+	}
+	/** Back for the run-up, face the gap, run, and jump at the tick from which the model lands best. Never over the edge without a good landing. */
+	private boolean leap(Leg k) {
+		Direction dir = way(k.from, k.to); Node a = k.from, g = k.to; double ax = dir.getStepX(), az = dir.getStepZ(); float yaw = dir.toYRot(); Track track = j.pr().track;
+		if (k.jump.back > 0) { Node b = spot(a.cell.relative(dir.getOpposite(), k.jump.back)); j.say("run-up", k.jump.back + " back"); if (b == null || !walk(new Leg(a, b, How.WALK, 5 * k.jump.back, null), null)) return false; }
+		j.turn(yaw, 15, 40, .3); int go = Model.F | (k.jump.sprint ? Model.SPRINT : 0); yaw = j.mc.player.getYRot();
+		for (int t = 0; t < 40; t++) {
+			if (track.knocked) return false; j.atStart(); Model.State s = real(); double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; double[] now = {-9}, next = {-9}; boolean off = false, stays = true;
+			if (left < .8) { model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }
+			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); j.tick(); return fly(g, yaw, go, ax, az); }
+			if (off || !stays && next[0] < SAFE / 2) { apply(Model.SNEAK); why = "no safe take-off"; j.ticks(6); return false; }
+			apply(go); j.say("run up", k.jump.sprint ? "sprinting" : "walking"); j.tick();
+		}
+		return false;
+	}
+	private boolean fly(Node g, float yaw, int go, double ax, double az) {
+		Track track = j.pr().track;
+		for (int t = 0; t < 50; t++) {
+			if (track.knocked) return false; j.atStart(); Model.State s = real(); if (s.ground()) { if (arrived(s, g, .85)) return walk(new Leg(g, g, How.WALK, 5, null), null); return false; }
+			Model.State r = model.rest(0, yaw, 30); boolean hold = (g.x() - r.x()) * ax + (g.z() - r.z()) * az > .05 || r.y() < g.y - .05 && (g.x() - s.x()) * ax + (g.z() - s.z()) * az > -.1; apply(hold ? go : 0); j.tick();
+		}
+		return false;
+	}
+	/** Crouched, leaning out backwards, one block after the other against the side of the last. Each is written down first and never walked on before the server has it. */
+	private boolean span(Leg k) {
+		Direction d = way(k.from, k.to); var mc = j.mc; Printer pr = j.pr(); if (!j.select(Printer.HELPER.asItem())) return false; int len = k.from.cell.distManhattan(k.to.cell); j.hold(mc.options.keyShift); j.ticks(2);
+		for (int i = 1; i <= len; i++) {
+			BlockPos p = k.from.cell.below().relative(d, i); if (!level.getBlockState(p).canBeReplaced()) continue; pr.temporary.add(p); BlueprintMod.saveWork(); j.say("bridge", "crouched, over the edge at " + k.from.cell.relative(d, i - 1).toShortString()); boolean put = false;
+			for (int t = 0; t < 80 && !put; t++) {
+				if (pr.track.knocked) return false; j.atStart(); double ahead = (mc.player.getX() - p.getX() - .5) * d.getStepX() + (mc.player.getZ() - p.getZ() - .5) * d.getStepZ() + .5; if (ahead < .22) j.steer(d.getStepX(), d.getStepZ(), false); else j.halt();
+				Planner.Click c = Planner.aimFrom(level, mc.player, mc.player.getMainHandItem(), p, Printer.HELPER.defaultBlockState(), k.from.cell.relative(d, i - 1), mc.player.getEyePosition(), Planner.REACH, false); if (c == null) j.look(Printer.Job.yaw(-d.getStepX(), -d.getStepZ()), 78); else j.look(c.yaw(), c.pitch());
+				if (c != null && mc.player.raycastHitResult(1, mc.player) instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getBlockPos().relative(h.getDirection()).equals(p)) { pr.clicks++; j.click(mc.options.keyUse); j.halt(); put = j.settle(p) >= 0 && level.getBlockState(p).is(Printer.HELPER); } else j.tick();
+			}
+			if (!put) { if (level.getBlockState(p).isAir()) { pr.temporary.remove(p); BlueprintMod.saveWork(); } return false; } pr.helpers++;
+		}
+		for (int t = 0; t < 120; t++) { if (pr.track.knocked) return false; j.atStart(); Model.State s = real(); double dx = k.to.x() - s.x(), dz = k.to.z() - s.z(), e = Math.hypot(dx, dz); if (e < .25) break; apply(Model.toward(dx, dz, mc.player.getYRot(), false) | Model.SNEAK); j.tick(); }
+		j.halt(); j.ticks(2); return true;
+	}
+	private boolean pillar(Leg k) {
+		int h = k.to.cell.getY() - k.from.cell.getY(); if (!walk(new Leg(k.from, k.from, How.WALK, 5, null), null) || !j.raise(h)) { why = "could not pillar up"; return false; } boolean stay = k.to.cell.getX() == k.from.cell.getX() && k.to.cell.getZ() == k.from.cell.getZ(); if (stay) return true;
+		j.raised = 0; Node top = new Node(k.from.cell.above(h), 'f', k.from.cell.getY() + h, false); return walk(new Leg(top, k.to, How.WALK, 10, null), null);
+	}
+}

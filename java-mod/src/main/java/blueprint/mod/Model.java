@@ -34,8 +34,8 @@ public final class Model {
 	/** The keys for a world direction with this camera direction, the same choice as Printer.steer. */
 	public static int toward(double x, double z, float yaw, boolean run) { int s = (int) Math.rint(net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(-x, z)) - yaw) / 45), n = Math.abs(s); return (n <= 1 ? F : 0) | (n >= 3 ? B : 0) | (s >= 1 && s <= 3 ? R : 0) | (s <= -1 && s >= -3 ? L : 0) | (run && n <= 1 ? SPRINT : 0); }
 
-	private final Minecraft mc; private final ClientLevel level; private final Body a, b;
-	public Model(Minecraft mc) { this.mc = mc; level = mc.level; a = new Body(mc); b = new Body(mc); }
+	private final Minecraft mc; private final ClientLevel level; private final Body a, b, r;
+	public Model(Minecraft mc) { this.mc = mc; level = mc.level; a = new Body(mc); b = new Body(mc); r = new Body(mc); }
 	boolean fits(Minecraft mc) { return mc.level == level; }
 
 	/** Start from the real character as it is now. */
@@ -49,8 +49,8 @@ public final class Model {
 	/** Remembers the place in the rollout, so that another choice can be tried from there. */
 	public Model mark() { copy(a, b); return this; }
 	public Model back() { copy(b, a); return this; }
-	/** Where it comes to rest with no keys (or just crouch) from the present place of the rollout. Falls to the next floor. At most "max" ticks. */
-	public State rest(int keys, float yaw, int max) { State s = of(a); for (int i = 0; i < max; i++) { s = step(keys & SNEAK, yaw); if (s.ground && s.speed() < .003) break; } return s; }
+	/** Where it comes to rest with no keys (or just crouch) from the present place of the rollout. Falls to the next floor. At most "max" ticks. The rollout itself stays where it is. */
+	public State rest(int keys, float yaw, int max) { copy(a, r); State s = of(a); for (int i = 0; i < max; i++) { r.run(keys & SNEAK, yaw, mc.player.getXRot()); s = of(r); if (s.ground && s.speed() < .003) break; } return s; }
 
 	/** How long a way takes, in ticks, walked the way the Printer does: straight to each corner, sprinting if asked, a stop at the end. -1: it does not get there. Ladders, gaps and water need Moves. */
 	public int ticks(Vec3 from, List<Vec3> corners, boolean run) {
@@ -59,7 +59,7 @@ public final class Model {
 			Vec3 to = corners.get(i); boolean last = i == corners.size() - 1; double dx = to.x - s.x, dz = to.z - s.z, d = Math.hypot(dx, dz);
 			if (!last && d < .35 || last && d < .3 && s.speed() < .05) { i++; n--; continue; }
 			float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)); int k = F | (run && d > 1.4 ? SPRINT : 0) | (to.y - s.y > .6 && d < 1.6 ? JUMP : 0);
-			if (last) { mark(); State r = rest(0, yaw, 12); back(); if ((r.x - s.x) * dx + (r.z - s.z) * dz >= d * d - .05 * d) k = 0; }
+			if (last) { State r = rest(0, yaw, 12); if ((r.x - s.x) * dx + (r.z - s.z) * dz >= d * d - .05 * d) k = 0; }
 			s = step(k, yaw, 18); stuck = s.at().distanceToSqr(was.at()) < 1e-5 ? stuck + 1 : 0; was = s; if (stuck > 20 || n > 4000) return -1;
 		}
 		return n;
