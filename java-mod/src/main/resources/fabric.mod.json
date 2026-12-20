@@ -1,2 +1,2 @@
-{ "schemaVersion": 1, "id": "blueprintmod", "version": "0.7.0", "name": "Blueprint Builder + Printer", "description": "Import blueprints, see them as a ghost, check them, and build them with your character's normal controls.",
+{ "schemaVersion": 1, "id": "blueprintmod", "version": "0.8.0", "name": "Blueprint Builder + Printer", "description": "Import blueprints, see them as a ghost, check them, and build them with your character's normal controls.",
   "environment": "client", "entrypoints": { "client": [ "blueprint.mod.BlueprintMod" ] }, "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*" } }

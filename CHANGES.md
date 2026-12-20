@@ -1,5 +1,38 @@
 # Versions
 
+## 0.8.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- Shop (off until you switch it on): buys missing material in shops, auction houses and order books. Nothing about any plugin is built in: it learns a shop by looking at it. It knows chest menus, signs, pop-up dialogs, chat shops and villagers.
+- You set the most it may spend for a build. It buys nothing without a limit, and the limit still counts after a restart.
+- If it does not understand a shop, switch on "Watch me buy" and buy one cheap thing yourself. It learns from that.
+- The shop only works in your own world or on a server where you are an operator.
+
+Fixed
+- With fighting on, a creeper stopped the Printer in 0.7.0.
+- It no longer chooses to hold a doorway or high ground in a fight.
+
+## 0.7.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- Movement less robotic: a slowly drifting tempo with small changes in turns, clicks, holds, pauses, jumps and sprinting; calmer camera turns; speed profiles calm, normal, fast and own; scaffolds grow only when needed, without repeated pillars or loops.
+- Walking keeps its line past corners, steps back when it drifts off, gives up a stuck step and never paces left and right in one place.
+- Look after me: rests at low health, keeps a totem in the other hand, swaps armour before it breaks, keeps the bag in order and throws away only items you marked as junk; each has its own switch.
+- Fight (off at first) and Guard me: fight mobs that attack, never players, with the normal keys and mouse. The danger meter estimates how a choice would end; it has not been tuned.
+- Skills proved with one small example each that is built and then run: crops, sugar cane, melon stem, special plants, trees, animals, honey, villagers, villager farm, iron golem, raid/guardian, spawner, iron spawn, mob platform, water flush, gold drop, bubble lift; and machines: TNT (placed last), TNT duper and carpet duper (built to design, not run), flying machine and honey, piston door, extender, observer chain, clock, note/target, dispenser, sorter, hopper line, cart collect, rail detector, dropper line, crafter, furnace array, cobblestone and basalt generator, ice, dripstone-lava, portal.
+- The shopping list counts what a half-finished block still needs (a lichen on one of two sides, half of a double slab).
+- No operator or single-player-only checks: Fight, Guard me, small mistakes and rhythm variation work wherever the Printer permission tick allows. The tick per place, separate Start each session and every stop rule stay.
+- Water in a sealed channel is poured as soon as its rim closes; the roof over a whole channel waits for the water. The spawner skill is a sealed dark room with a water floor.
+- Ten times faster test runs (`--speed 10`): server, client and camera in step; seconds still count game seconds.
+
+Good to know
+- Fighting is off by default and experimental.
+- TNT dupers and carpet dupers are built to design and not run by the tests; nothing here says whether a duper works.
+- The danger meter has only had its first measured runs.
+
+Not tested
+- Your signed-in launcher, a real multiplayer server or Realm. Bedrock has only run in its simulated tests. Rail and sand dupers have no fixture yet.
+
 ## 0.6.0 (2026-12-20) for Minecraft 26.4.1
 
 New

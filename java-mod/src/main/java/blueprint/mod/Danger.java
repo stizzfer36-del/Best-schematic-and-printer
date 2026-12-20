@@ -33,7 +33,7 @@ public final class Danger {
 	private static long mix; // only one thread plays
 	private static double dice() { mix ^= mix << 13; mix ^= mix >>> 7; mix ^= mix << 17; return (mix >>> 11) * 0x1p-53; }
 	/** How much of the usual chance to be hit is left with each technique. Fitted on recorded fights. */
-	static double open(String way, boolean shield) { return switch (way) { case "shield" -> shield ? .4 : 1; case "sprint" -> .8; default -> 1; }; }
+	static double open(String way, boolean shield) { return switch (way) { case "shield" -> shield ? .4 : 1; case "hit", "sprint" -> .35; case "sweep" -> .6; default -> 1; }; } // a jump ends close to him: against piglins and vindicators 12 fights with jumps only cost 4 to 17 health each, 23 without a jump cost none
 
 	static Result play(Scene s, Arm a, Choice what, int rounds, long seed) {
 		mix = seed * 0x9E3779B97F4A7C15L | 1; int n = s.foes.size(), low = 0, die = 0, ended = 0; double[] lost = new double[rounds], at = new double[n], hp = new double[n], pace = new double[n]; double time = 0; int[] cool = new int[n], shoot = new int[n], back = new int[n], wait = new int[n];
@@ -42,13 +42,13 @@ public final class Danger {
 			double h = s.health, gone = 0, total = 0, dealt = 0, room = s.room, ran = 0, last = 0, ready = (a == null ? 0 : a.late) + dice() * 8, draw = 0; int safe = -99, left = 0, t = 0, heal = what == Choice.HEAL ? s.healTicks + 6 + (int) (dice() * 6) : 0; boolean totem = s.totem, dead = false, under = false;
 			for (int i = 0; i < n; i++) { boolean here = dice() < f[i].here; at[i] = f[i].away; hp[i] = here ? f[i].health : 0; if (here) { left++; total += hp[i]; } pace[i] = f[i].pace * (.8 + .35 * dice()); cool[i] = (int) (dice() * 6); shoot[i] = f[i].shotEvery == 0 ? 0 : (int) (f[i].shotEvery * (.2 + .8 * dice())); back[i] = 0; wait[i] = (int) (dice() * (f[i].here < 1 ? 160 : 12)); }
 			for (; t < TICKS && left > 0; t++) {
-				int near = -1; for (int i = 0; i < n; i++) if (hp[i] > 0 && (near < 0 || at[i] < at[near])) near = i; Foe k = f[near]; double step = 0; ready--;
+				int near = -1; for (int i = 0; i < n; i++) if (hp[i] > 0 && (near < 0 || at[i] < at[near])) near = i; if (near < 0) { left = 0; break; } /* the last one blew itself up */ Foe k = f[near]; double step = 0; ready--;
 				if (away) { if (ran < s.flight || at[near] < 6) { step = s.run; ran += step; } }
 				else if (heal > 0) { step = room > 0 ? s.walk * .2 : 0; room -= step; if (--heal == 0) h = Math.min(h + s.heal, s.max + 8); }
 				else if (a == null) { }
 				else if (a.bow != null && at[near] > 5.5) { if (++draw >= a.bowDelay + 4) { draw = 0; if (dice() < (k.shotEvery > 0 ? .5 : .85)) { hp[near] -= a.bow[near]; dealt += a.bow[near]; back[near] = 4; } } }
 				else if (at[near] <= 3.1 && ready <= 0 && !(k.swoops && t % 120 > 10)) { ready = Math.max(a.delay, crit ? 12 : 10) + dice() * 5; if (dice() < .92) { hp[near] -= a.hit[near]; dealt += a.hit[near]; back[near] = sprint ? 7 : 4; if (a.sweep != null) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.2) { hp[i] -= a.sweep[i]; dealt += a.sweep[i]; back[i] = 4; } } }
-				else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.9) { step = -s.walk * .6; room += s.walk * .3; } }
+				else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.9) { step = -(at[near] > 5 ? s.run * .85 : s.walk * .6); room += s.walk * .3; } }
 				else if (!still && at[near] < (k.blast > 0 ? 3.8 : 2.7) && room > 0) { step = s.walk * .6; room -= step; }
 				left = 0; double hit = 0;
 				for (int i = 0; i < n; i++) {
@@ -72,7 +72,7 @@ public final class Danger {
 	// ---- what it learned ----
 	/** Per kind of mob: seconds it was close, hits it landed, shots that could have hit, shots that did. Readable, and may be deleted: then it starts careful again. */
 	static final class Learned {
-		private static final double[] START = {.5, 8, .6, 8}; // hits per second close by and chance of a shot, each with how much it weighs; on the careful side
+		private static final double[] START = {.25, .9, 8, .6, 8}; // hits per second close by for a slow mob (zombie) and for a fast one (vindicator), how much that weighs; chance of a shot to hit, and its weight. On the careful side
 		private final Path file; private final SortedMap<String, double[]> seen = new TreeMap<>();
 		Learned(Path file) {
 			this.file = file; if (file == null || !Files.exists(file)) return;
@@ -81,8 +81,9 @@ public final class Danger {
 		}
 		/** Never below what was measured, and higher than that while little is known. */
 		private static double rate(double hits, double of, double start, double weight) { double mixed = (hits + start * weight) / (of + weight), real = of < 3 ? 0 : hits / of; return Math.max(mixed, real); }
-		double melee(String mob) { double[] v = seen.getOrDefault(mob, new double[4]); return Math.min(2, rate(v[1], v[0], START[0], START[1])); }
-		double aim(String mob) { double[] v = seen.getOrDefault(mob, new double[4]); return Math.min(1, rate(v[3], v[2], START[2], START[3])); }
+		/** pace: blocks per tick. Who comes faster gets a blow in more often between two of the character. */
+		double melee(String mob, double pace) { double[] v = seen.getOrDefault(mob, new double[4]); return Math.min(2, rate(v[1], v[0], START[0] + (START[1] - START[0]) * Math.clamp((pace - .13) / .1, 0, 1), START[2])); }
+		double aim(String mob) { double[] v = seen.getOrDefault(mob, new double[4]); return Math.min(1, rate(v[3], v[2], START[3], START[4])); }
 		/** After a fight. Old fights fade, so that it follows when the character plays better or worse. */
 		void add(Map<String, double[]> fight) {
 			fight.forEach((mob, v) -> { double[] s = seen.computeIfAbsent(mob, k -> new double[4]); for (int i = 0; i < 4; i++) s[i] += v[i]; for (int i = 0; i < 4; i += 2) if (s[i] > 300) { double k = 300 / s[i]; s[i] *= k; s[i + 1] *= k; } }); save();

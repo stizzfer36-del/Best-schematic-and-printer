@@ -73,13 +73,20 @@ final class Fight {
 		if (foes().isEmpty() && !hurtByFriend()) return;
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
-			j.releaseAll(); j.letGo = -1; Planner.travel = true; fight(); j.releaseAll(); if (j.raised > 0) j.lower();
-			if (!j.feet().equals(at) || Math.hypot(at.getX() + .5 - p.getX(), at.getZ() + .5 - p.getZ()) > .4) { j.say("back to work", at.toShortString()); Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); }
+			j.releaseAll(); j.letGo = -1; Planner.travel = true; boolean away = false;
+			for (int n = 0; n < 12; n++) { // they may wait on the way back: then it decides again instead of walking through them
+				fight(); away |= ran; j.releaseAll(); if (j.raised > 0) j.lower(); if (j.pl == null && away) break; // without a blueprint it stays where it got to
+				if (back(at)) break; j.say("back to work", at.toShortString()); boolean there = follow(at, Planner.flood(j.level, j.feet(), at, (int) Math.max(28, flat(at) + 8), null, 2, j::breathe), List.of(), 400, true); j.releaseAll(); if (!foes().isEmpty()) continue;
+				if (!there && !back(at)) { Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); } break;
+			}
+			if (j.pl == null && away) j.home = j.feet();
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1);
 		} finally { busy = false; j.caring = cared; Planner.travel = travel; }
 		for (var k : keys) if (k != mc.options.keyUse && k != mc.options.keyAttack) j.hold(k); j.toYaw = ty; j.toPitch = tp; j.aiming = was; printer.doing = what; j.shot = shot == null ? null : new Printer.Job.Shot(shot.job(), shot.p(), shot.w(), shot.aim(), j.age, shot.from(), shot.moving());
 	}
+	private double flat(BlockPos c) { return Math.hypot(c.getX() + .5 - mc.player.getX(), c.getZ() + .5 - mc.player.getZ()); }
+	private boolean back(BlockPos at) { return j.feet().equals(at) && flat(at) <= .4; }
 	private boolean hurtByFriend() { return untouchable != null && untouchable.isAlive() && j.age - untouchableAt < 60 && untouchable.distanceTo(mc.player) < 8; }
 	/** Without a blueprint: stay here and answer whoever comes. Ends like every run: Stop key, permission, focus. */
 	String guard() {
@@ -93,32 +100,34 @@ final class Fight {
 	private int bag(java.util.function.Predicate<ItemStack> ok) { return j.find(ok); }
 	private boolean shieldReady() { return mc.player.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS); }
 	private boolean shieldThere() { return shieldReady() || !Care.saves(mc.player.getOffhandItem()) && bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)) >= 0; }
+	/** Whether it may choose a place to hold: up on two blocks, or a spot with one way in. Off: the owner does not need it, and it was not proven. The shield stays. */
+	private static final boolean PLACES = false;
 	private JsonArray options; private boolean noTower, noNarrow;
 
 	private Decision decide(List<Foe> foes, Decision now) {
 		var p = mc.player; List<Weapon> all = Combat.weapons(p), melee = new ArrayList<>(all); melee.removeIf(Weapon::shoots); Foe near = foes.getFirst(); melee.sort(Comparator.comparingDouble(w -> -Combat.blow(p, w, near.e(), false) / Math.max(w.delay(), 10) * (w.slot() > 8 ? .8 : 1))); if (melee.size() > 2) melee = melee.subList(0, 2); if (melee.size() > 1 && melee.get(1).damage() < melee.getFirst().damage() / 2) melee = melee.subList(0, 1);
 		Weapon bow = null; for (Weapon w : all) if (w.shoots() && (bow == null || Combat.blow(p, w, near.e(), false) / w.delay() > Combat.blow(p, bow, near.e(), false) / bow.delay())) bow = w;
 		double hp = strength(); boolean shield = shieldThere();
-		boolean up = !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.away() < 4) && open(3);
-		BlockPos narrow = noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
+		boolean up = PLACES && !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.away() < 4) && open(3);
+		BlockPos narrow = !PLACES || noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
 		List<Plan> plans = new ArrayList<>(); for (Weapon w : melee) {
 			if (j.raised > 0) { plans.add(new Plan(Way.TOWER, w, null)); continue; }
 			plans.add(new Plan(Way.HIT, w, null)); if (open(2) && !near.creeper() && !(near.e() instanceof Phantom)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield) plans.add(new Plan(Way.SHIELD, w, null)); if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));
 			if (bow != null && w == melee.getFirst()) plans.add(new Plan(Way.BOW, w, bow));
 		}
-		String force = printer.force; List<Plan> only = plans.stream().filter(q -> holds(q) == force.equals("hold")).toList(); if ((force.equals("hold") || force.equals("fight")) && !only.isEmpty()) plans = only;
+		String force = printer.force; List<Plan> only = plans.stream().filter(q -> force.equals("hold") ? holds(q) : force.equals("fight") ? !holds(q) : q.name().equals(force)).toList(); if (!only.isEmpty()) plans = only;
 		BlockPos away = j.raised > 0 ? null : refuge(foes); int heal = healer(); options = new JsonArray(); scene = scene(foes, plans, shield, heal, away); long seed = j.age + 1; int n = plans.size(); Result[] r = new Result[n]; Integer[] order = new Integer[n]; long began = System.nanoTime();
 		for (int i = 0; i < n; i++) { order[i] = i; r[i] = Danger.play(scene, scene.arms().get(i), Danger.Choice.FIGHT, Danger.FIRST, seed); j.breathe(); }
-		Arrays.sort(order, Comparator.comparingDouble(i -> r[i].danger() + r[i].seconds() * .5)); for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; r[k] = Danger.play(scene, scene.arms().get(k), Danger.Choice.FIGHT, Danger.ROUNDS, seed); j.breathe(); }
-		int best = -1, calm = 101; double[] v = new double[n]; for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; Plan q = plans.get(k); boolean same = now != null && now.plan != null && now.plan.way() == q.way() && now.plan.weapon().name().equals(q.weapon().name()); v[k] = r[k].danger() - (same ? 3 : 0); calm = Math.min(calm, (int) v[k]); } // a change costs time as well
-		for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; if (v[k] <= Math.max(calm + 4, calm < Danger.CALM / 2 ? Danger.CALM / 4 : 0) && (best < 0 || r[k].seconds() < r[best].seconds())) best = k; } // the least danger, and among those the fastest
+		Arrays.sort(order, Comparator.comparingDouble(i -> r[i].danger() + r[i].mean() + r[i].seconds() * .2)); for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; r[k] = Danger.play(scene, scene.arms().get(k), Danger.Choice.FIGHT, Danger.ROUNDS, seed); j.breathe(); }
+		int best = -1; double calm = 1e9; double[] v = new double[n]; for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; Plan q = plans.get(k); boolean same = now != null && now.plan != null && now.plan.way() == q.way() && now.plan.weapon().name().equals(q.weapon().name()); v[k] = r[k].danger() + r[k].mean() - (same ? 3 : 0); calm = Math.min(calm, v[k]); } // a change costs time as well
+		for (int i = 0; i < Math.min(3, n); i++) { int k = order[i]; if (v[k] <= calm + 2.5 && (best < 0 || r[k].seconds() < r[best].seconds())) best = k; } // the least danger, with the health it costs, and among those the fastest
 		for (int i = 0; i < n; i++) option(plans.get(i).name() + " " + plans.get(i).weapon().name(), r[i]);
 		Plan plan = plans.get(best); Result fight = r[best], cure = heal < 0 ? null : Danger.play(scene, scene.arms().get(best), Danger.Choice.HEAL, Danger.ROUNDS, seed), flee = away == null ? null : Danger.play(scene, null, Danger.Choice.RUN, Danger.ROUNDS, seed); if (cure != null) option("heal", cure); if (flee != null) option("run", flee);
 		int a = fight.danger(), b = cure == null ? 101 : cure.danger(), c = flee == null ? 101 : flee.danger(); boolean hold = holds(plan), healing = b < a - 3; meter = Math.clamp(Math.min(a, b), 0, 100); String what = plan.name() + " with " + plan.weapon().name(), count = String.format(Locale.ROOT, "%s, %.0f health", names(foes), hp);
 		Result top = healing ? cure : fight; meterWhy = String.format(Locale.ROOT, "%s: %s, %.0f %% to get low, %.0f %% to die, costs %.0f (at worst %.0f)", count, healing ? "heal first" : what, top.low() * 100, top.die() * 100, top.mean(), top.bad()); JsonObject ms = new JsonObject(); ms.addProperty("ms", round((System.nanoTime() - began) / 1e6)); options.add(ms);
 		String odds = String.format(Locale.ROOT, "danger %d (%s %d, heal %s, run %s); %s", meter, hold ? "hold" : "fight", a, cure == null ? "-" : "" + b, flee == null ? "-" : "" + c, meterWhy);
 		Choice go = healing ? Choice.HEAL : hold ? Choice.HOLD : Choice.FIGHT; if (meter >= Danger.CALM && c < meter - 5) go = Choice.RUN; // below CALM it fights on, also when running would cost even less
-		if (meter > Danger.NEVER && flee != null && c < meter) go = Choice.RUN; if (!force.isEmpty()) go = force.equals("run") && away != null ? Choice.RUN : force.equals("heal") && heal >= 0 ? Choice.HEAL : force.equals("fight") || force.equals("hold") ? hold ? Choice.HOLD : Choice.FIGHT : go;
+		if (meter > Danger.NEVER && flee != null && c < meter) go = Choice.RUN; if (!force.isEmpty()) go = force.equals("run") && away != null ? Choice.RUN : force.equals("heal") && heal >= 0 ? Choice.HEAL : !force.equals("heal") && !force.equals("run") ? hold ? Choice.HOLD : Choice.FIGHT : go;
 		return switch (go) {
 			case RUN -> new Decision(go, plan, flee, meter, away, odds + "; to " + away.toShortString());
 			case HEAL -> new Decision(go, plan, cure, meter, away, odds + "; first " + j.bag().get(heal).getHoverName().getString());
@@ -132,12 +141,12 @@ final class Fight {
 	// ---- everything that can hurt, as numbers for Danger ----
 	private static final String DARK = "darkness";
 	private Scene scene(List<Foe> foes, List<Plan> plans, boolean shield, int heal, BlockPos away) {
-		var p = mc.player; List<Danger.Foe> l = new ArrayList<>(); List<LivingEntity> who = new ArrayList<>(); for (Foe f : foes) { l.add(numbers(f, 1)); who.add(f.e()); }
+		var p = mc.player; List<Danger.Foe> l = new ArrayList<>(); List<LivingEntity> who = new ArrayList<>(); for (Foe f : foes) { l.add(numbers(p, Memory.L, f, 1)); who.add(f.e()); }
 		for (Entity x : j.level.entitiesForRendering()) { // heard, behind a wall or not yet interested: may come
 			if (l.size() >= 10 || !(x instanceof LivingEntity e) || e == p || who.contains(e) || e.distanceTo(p) > 24 || Combat.side(p, e, provoked(e)) != Side.FOE || leave.getOrDefault(e.getId(), -1L) > j.age) continue;
-			Foe f = Combat.foe(p, e); if (f.worst() <= 0 && !f.creeper() || f.away() / Math.max(.03, f.pace()) > Danger.TICKS) continue; l.add(numbers(f, e.distanceTo(p) < 16 ? .5 : .3)); who.add(e);
+			Foe f = Combat.foe(p, e); if (f.worst() <= 0 && !f.creeper() || f.away() / Math.max(.03, f.pace()) > Danger.TICKS) continue; l.add(numbers(p, Memory.L, f, e.distanceTo(p) < 16 ? .5 : .3)); who.add(e);
 		}
-		double dark = dark(); if (dark > 0) l.add(new Danger.Foe(DARK, 24, 20, Combat.arrives(p, 3, p.damageSources().generic()), 20, .1, 0, 0, 0, 0, false, false, Memory.L.melee(DARK), 0, dark * .08));
+		double dark = dark(); if (dark > 0) l.add(new Danger.Foe(DARK, 24, 20, Combat.arrives(p, 3, p.damageSources().generic()), 20, .1, 0, 0, 0, 0, false, false, Memory.L.melee(DARK, .11), 0, dark * .08));
 		List<Arm> arms = new ArrayList<>(); for (Plan q : plans) {
 			int n = l.size(); double[] hit = new double[n], side = q.way() == Way.SWEEP ? new double[n] : null, bow = q.bow() == null ? null : new double[n]; Weapon w = q.weapon();
 			for (int i = 0; i < n; i++) { LivingEntity e = i < who.size() ? who.get(i) : null; hit[i] = round(e == null ? w.damage() : Math.max(.01, Combat.blow(p, w, e, q.way() == Way.CRIT))); if (side != null) side[i] = round(e == null ? 1 : Combat.sweep(p, w, e)); if (bow != null) bow[i] = round(e == null ? 6 : Combat.blow(p, q.bow(), e, false)); }
@@ -146,9 +155,9 @@ final class Fight {
 		double[] edge = edge(foes), burn = burn(); ItemStack cure = heal < 0 ? ItemStack.EMPTY : j.bag().get(heal); BlockPos c = j.feet(); boolean hidden = away != null && foes.stream().noneMatch(f -> f.shots() != null && clearLine(f.e().getEyePosition(), away));
 		return new Scene(round(strength()), p.getMaxHealth(), Care.saves(p.getOffhandItem()) || Care.saves(p.getMainHandItem()), shield, round(Combat.pace(p)), round(Combat.pace(p) * (p.isSprinting() ? 1 : 1.3)), foes.isEmpty() ? 4 : room(foes.getFirst()), round(edge[0]), round(edge[1]), burn[0], burn[1], heal < 0 ? 0 : Math.min(30, Combat.heals(cure)), heal < 0 ? 0 : cure.getUseDuration(p) + (heal > 8 ? 12 : 2), away == null ? 0 : round(Math.hypot(away.getX() - c.getX(), away.getZ() - c.getZ())), hidden, p.getFoodData().getFoodLevel() >= 18, l, arms);
 	}
-	private static Danger.Foe numbers(Foe f, double here) {
-		double blast = f.creeper() ? Combat.blast(Minecraft.getInstance().player, (Creeper) f.e(), 2.2) : 0; Shots s = f.shots();
-		return new Danger.Foe(f.name(), round(f.away()), round(f.health()), round(f.damage()), f.every(), round(f.pace()), s == null ? 0 : round(s.damage()), s == null ? 0 : s.every(), s == null ? 0 : s.range(), round(blast), f.tall(), f.e() instanceof Phantom, Memory.L.melee(f.name()), Memory.L.aim(f.name()), here);
+	static Danger.Foe numbers(net.minecraft.client.player.LocalPlayer me, Danger.Learned known, Foe f, double here) {
+		double blast = f.creeper() ? Combat.blast(me, (Creeper) f.e(), 2.2) : 0; Shots s = f.shots();
+		return new Danger.Foe(f.name(), round(f.away()), round(f.health()), round(f.damage()), f.every(), round(f.pace()), s == null ? 0 : round(s.damage()), s == null ? 0 : s.every(), s == null ? 0 : s.range(), round(blast), f.tall(), f.e() instanceof Phantom, known.melee(f.name(), f.pace()), known.aim(f.name()), here);
 	}
 	private boolean clearLine(Vec3 eye, BlockPos c) { return j.level.clip(new ClipContext(eye, new Vec3(c.getX() + .5, c.getY() + 1.4, c.getZ() + .5), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player)).getType() != HitResult.Type.BLOCK; }
 	/** How much of the ground 24 blocks around, where the game lets monsters appear, is dark enough for them: 0 to 1. */
@@ -209,7 +218,11 @@ final class Fight {
 	// ---- the fight ----
 	private static final double SAFE = 14; private long stuckAt, swungAt, lastFoe;
 	private void fight() {
-		long from = j.age, next = 0; int calm = 0, runs = 0; lost = 0; swings = crits = shots = 0; scene = null; Scene start = null; felt.clear(); flown.clear(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof Projectile) flown.add(x.getId()); noTower = noNarrow = false; Decision d = null, first = null; String who = ""; Set<Integer> ids = Set.of(); Set<LivingEntity> met = new LinkedHashSet<>(); List<String> did = new ArrayList<>(); stuckAt = swungAt = j.age;
+		reported = false; try { fighting(); } finally { if (!reported && first != null) report("stopped"); } // also when the character died: that has to be learned as well
+	}
+	private Decision first; private Scene start; private String who = ""; private Set<LivingEntity> met = Set.of(); private List<String> did = List.of(); private long from; private boolean reported, ran;
+	private void fighting() {
+		from = j.age; long next = 0; int calm = 0, runs = 0; lost = 0; swings = crits = shots = 0; scene = start = null; felt.clear(); flown.clear(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof Projectile) flown.add(x.getId()); noTower = noNarrow = false; Decision d = null; first = null; who = ""; ran = false; Set<Integer> ids = Set.of(); met = new LinkedHashSet<>(); did = new ArrayList<>(); stuckAt = swungAt = j.age;
 		for (;;) {
 			if (!BlueprintMod.care.fight()) break; List<Foe> foes = foes();
 			if (foes.isEmpty() && hurtByFriend()) { j.say("run", "hurt by " + untouchable.getName().getString() + ", which is never hit back"); BlockPos go = refuge(List.of(Combat.foe(mc.player, untouchable))); untouchable = null; if (go != null) follow(go, List.of(), 200); continue; }
@@ -221,20 +234,20 @@ final class Fight {
 			}
 			if (d.what == Choice.HEAL) { heal(foes, d.spot); d = null; continue; }
 			if (d.what == Choice.RUN) {
-				runs++; flights++; boolean give = j.pl != null && meter > Danger.LEAVE; String why = meter + " of 100: " + meterWhy; boolean there = follow(d.spot, foes, 120); d = null; if (!there && runs > 12) leaveAll(foes); if (foes().stream().anyMatch(f -> f.e().distanceTo(mc.player) < SAFE)) continue;
-				if (give) { report(from, first, start, who, met, did, "too dangerous"); throw j.end("too dangerous to go on building, " + why); } rested(who); if (runs > 4 || flights > 8) { report(from, first, start, who, met, did, "ran away"); throw j.end("ran away from " + who + ": too strong for what the character carries"); } continue;
+				runs++; flights++; ran = true; boolean give = j.pl != null && meter > Danger.LEAVE; String why = meter + " of 100: " + meterWhy; boolean there = follow(d.spot, foes, 120); d = null; if (!there && runs > 12) leaveAll(foes); if (foes().stream().anyMatch(f -> f.e().distanceTo(mc.player) < SAFE)) continue;
+				if (give) { report("too dangerous"); throw j.end("too dangerous to go on building, " + why); } rested(who); if (runs > 4 || flights > 8) { report("ran away"); throw j.end("ran away from " + who + ": too strong for what the character carries"); } continue;
 			}
 			if (d.plan == null) { j.tick(); continue; }
 			if (d.plan.way() == Way.TOWER && j.raised == 0) { String why = d.why; if (!j.raise(2)) { noTower = true; d = null; if (j.raised > 0) j.lower(); j.releaseAll(); /* it was crouched for that, and would creep away from them */ continue; } j.say("hold", why); d = null; continue; }
 			if (d.plan.way() == Way.NARROW && !j.feet().equals(d.spot) && d.spot != null) { if (!follow(d.spot, List.of(), 100) || !j.feet().equals(d.spot)) { noNarrow = true; d = null; } continue; }
 			beat(d.plan, foes); if (j.age - swungAt > 400 || j.age - stuckAt > 100) { leaveAll(foes); stuckAt = swungAt = j.age; }
 		}
-		drop(); j.halt(); report(from, first, start, who, met, did, "over");
+		drop(); j.halt(); report("over");
 	}
 	/** Nobody gets at anybody: back to work, unless one of them hits again. */
 	private void leaveAll(List<Foe> foes) { for (Foe f : foes) { leave.put(f.e().getId(), j.age + 1200); hitBy.remove(f.e().getId()); } j.say("leave", names(foes) + ": out of reach, left alone for a minute"); }
-	private void report(long from, Decision first, Scene start, String who, Set<LivingEntity> met, List<String> did, String end) {
-		if (first == null) return; JsonObject o = new JsonObject(); int dead = 0; for (LivingEntity e : met) if (e.isDeadOrDying()) dead++; o.addProperty("fought", who); o.addProperty("end", end); o.addProperty("met", met.size()); o.addProperty("killed", dead); o.addProperty("decisions", String.join(", ", did)); o.addProperty("seconds", (lastFoe - from) / 20.0); o.addProperty("lost", Math.round(lost * 10) / 10.0); o.addProperty("health", strength());
+	private void report(String end) {
+		reported = true; if (first == null) return; JsonObject o = new JsonObject(); int dead = 0; for (LivingEntity e : met) if (e.isDeadOrDying()) dead++; o.addProperty("fought", who); o.addProperty("end", end); o.addProperty("met", met.size()); o.addProperty("killed", dead); o.addProperty("decisions", String.join(", ", did)); o.addProperty("seconds", (lastFoe - from) / 20.0); o.addProperty("lost", Math.round(lost * 10) / 10.0); o.addProperty("health", strength());
 		if (first.expect != null) { Result e = first.expect; o.addProperty("expected_seconds", round(e.seconds())); o.addProperty("expected_lost", round(e.mean())); o.addProperty("expected_least", round(e.least())); o.addProperty("expected_most", round(e.most())); o.addProperty("expected_bad", round(e.bad())); o.addProperty("danger", first.danger); } o.addProperty("swings", swings); o.addProperty("crits", crits); o.addProperty("shots", shots); JsonObject f = new JsonObject(); felt.forEach((k, v) -> f.add(k, new Gson().toJsonTree(Arrays.stream(v).map(Fight::round).toArray()))); o.add("felt", f); Memory.L.add(felt); j.chose(o); printer.fights.add(o); JsonObject s = new JsonObject(); s.add("scene", new Gson().toJsonTree(start)); j.chose(s); BlueprintMod.LOG.info("fight: {}", o);
 	}
 
@@ -280,12 +293,14 @@ final class Fight {
 		j.halt(); return false;
 	}
 	/** Runs there along the floor. Looks again at who is where every few ticks and stops when somebody stands in the way. */
-	private boolean follow(BlockPos to, List<Foe> foes, int max) {
-		drop(); j.release(mc.options.keyShift); Planner.Flood f = Planner.flood(j.level, j.feet(), j.feet(), 28, null, 2, j::breathe); List<BlockPos> path = f.path(to); if (path == null) return false; var p = mc.player; int at = 0;
+	private boolean follow(BlockPos to, List<Foe> foes, int max) { return follow(to, Planner.flood(j.level, j.feet(), j.feet(), 28, null, 2, j::breathe), foes, max, false); }
+	/** watch: stops as soon as anybody is after the character. */
+	private boolean follow(BlockPos to, Planner.Flood f, List<Foe> foes, int max, boolean watch) {
+		drop(); j.release(mc.options.keyShift); List<BlockPos> path = f.path(to); if (path == null) return false; var p = mc.player; int at = 0;
 		for (int n = 0; n < max && at < path.size(); n++) {
 			while (at + 1 < path.size() && j.straight(path.get(at + 1), f)) at++;
 			BlockPos c = path.get(at); double dx = c.getX() + .5 - p.getX(), dz = c.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz); if (d < (at == path.size() - 1 ? .25 : .45) && Math.abs(p.getY() - Planner.floorY(j.level, c)) < .6) { at++; continue; }
-			j.look(Printer.Job.yaw(dx, dz), 10); j.steer(dx, dz, d > .8 && p.getFoodData().getFoodLevel() > 6); j.set(mc.options.keyJump, c.getY() > p.getY() + .5 && d < 1.6); j.tick();
+			j.look(Printer.Job.yaw(dx, dz), 10); j.steer(dx, dz, d > .8 && p.getFoodData().getFoodLevel() > 6); j.set(mc.options.keyJump, c.getY() > p.getY() + .5 && d < 1.6); j.tick(); if (watch && !foes().isEmpty()) { j.halt(); return false; }
 			if (!foes.isEmpty() && n % 10 == 9) for (Foe k : foes()) { double ex = k.e().getX() - p.getX(), ez = k.e().getZ() - p.getZ(), e = Math.hypot(ex, ez); if (e < 4 && (ex * dx + ez * dz) / Math.max(e * d, .01) > .7) { j.halt(); return false; } }
 		}
 		j.halt(); return at >= path.size();
