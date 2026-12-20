@@ -71,10 +71,20 @@ final class Survival {
 			&& (!(a instanceof TamableAnimal t) || !t.isTame())
 			&& FOOD_ANIMALS.contains(BuiltInRegistries.ENTITY_TYPE.getKey(a.getType()).getPath());
 	}
+	/** Food that is nobody's: a safe kind (above), left to itself by the game (no NoAI, not kept), away from the owner's builds and the blueprint,
+	 *  and with nobody near it who must not be hurt (a villager, a pet, somebody named, a player, a golem): a blow there could catch them. */
+	boolean wild(Animal a) {
+		if (!safeFoodAnimal(a) || a.isNoAi() || a.isPersistenceRequired()) return false; BlockPos at = a.blockPosition();
+		for (var q : BlockPos.betweenClosed(at.offset(-8, -3, -8), at.offset(8, 3, 8))) { var b = j.sight.get(q); if (b != null && Gather.madeBlock(b) && !stations.contains(q) && !Gather.ours.contains(q)) return false; }
+		for (BlockPos p : j.want.keySet()) if (p.distSqr(at) < 24 * 24) return false;
+		for (var e : j.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, a.getBoundingBox().inflate(8, 4, 8), e -> e != a && e != j.mc.player && e.isAlive()))
+			if (!(e instanceof Animal o && safeFoodAnimal(o)) && Combat.side(j.mc.player, e, false) != Combat.Side.FOE) return false;
+		return true;
+	}
 	boolean huntFood() {
 		var player=j.mc.player;
 		if(j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
-		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),Survival::safeFoodAnimal);
+		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),this::wild);
 		animals.sort(Comparator.comparingDouble(a->a.distanceToSqr(player)));
 		for(Animal animal:animals){
 			if(Math.abs(animal.getY()-player.getY())>6)continue;
