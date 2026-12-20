@@ -167,6 +167,16 @@ public final class Printer {
 			byHelp = false; Things.Thing was = current; if (things == null || was == null) return null; only = was;
 			try { BlockPos p = plain.get(); if (p == null) { p = help.get(); byHelp = p != null; } return p; } finally { only = null; }
 		}
+		/** A block of an earlier thing that had no place to be clicked on, and now its neighbour stands (the hopper that needs its chest): now, before the rest closes it in. */
+		BlockPos leftOver() {
+			if (things == null || current == null) return null;
+			for (var e : List.copyOf(triedAt.entrySet())) {
+				BlockPos p = e.getKey(); Things.Thing t = things.of.get(p); if (t == null || t.number >= current.number || e.getValue() < 0 || tries.getOrDefault(p, 0) >= 12 || !level.getBlockState(p).canBeReplaced()) continue;
+				boolean now = false; for (int i = e.getValue(); i < built.size() && !now; i++) now = built.get(i).distManhattan(p) == 1; if (!now) continue;
+				Things.Thing was = current; only = t; try { BlockPos q = next(false, false, false); if (p.equals(q)) return q; current = was; } finally { only = null; }
+			}
+			return null;
+		}
 		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } } return p; }
 		private void finish(String end) {
 			thing = "";
@@ -931,7 +941,7 @@ public final class Printer {
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
 			while (shortOf == null || supply.fetch()) {
-				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
+				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (deck != null && (t == null || things.of.get(t) != deck)) { comeDown(); continue; }
@@ -970,6 +980,7 @@ public final class Printer {
 					boolean till = Steps.till(s, w), tune = till || Steps.same(s, w); if (tune && !till && Steps.tune(s, w) == null) continue;
 					if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 					if (tries.getOrDefault(p, 0) >= 12 || !changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue;
+					if (!tune && covers(p) && !gaveUp(p)) { why.put(p, "waits until the water or lava below it is poured"); continue; }
 					if (!tune && !(doors && wide) && !ready(p)) { why.put(p, "waits for the block below it"); continue; }
 					if (!tune && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
 					if (!tune && s.canBeReplaced() && !w.canSurvive(level, p)) { why.put(p, "would not hold here yet" + (w.getBlock() instanceof SugarCaneBlock ? ": no water beside its soil" : "")); continue; }
@@ -1110,6 +1121,8 @@ public final class Printer {
 		// ---- loose water and lava ----
 		/** A source that still has to be poured is right below, or under a little air: closed in, no bucket could reach it. */
 		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return Steps.source(w) && !Steps.source(level.getBlockState(q)); } return false; }
+		/** The pouring below was tried after the last block was placed, and failed: then the rest is built all the same. */
+		boolean gaveUp(BlockPos p) { for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); if (want.containsKey(q)) return triedAt.getOrDefault(q, -1) >= built.size() || tries.getOrDefault(q, 0) >= 12; } return true; }
 		/** May it go in now? Only when it stays where the blueprint wants it. */
 		boolean pourable(BlockPos p, boolean wide) {
 			BlockState s = level.getBlockState(p); if (!s.isAir() && !s.canBeReplaced()) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
