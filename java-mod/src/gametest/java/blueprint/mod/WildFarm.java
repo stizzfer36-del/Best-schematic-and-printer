@@ -12,7 +12,7 @@ public record WildFarm(ClientGameTestContext ctx,TestSingleplayerContext w,Gathe
 			System.out.println("BPWILD seed "+System.getenv("BP_WORLD_SEED")+" spawn "+spawn+" biome "+level.getBiome(spawn).unwrapKey()+" time "+level.getDefaultClockTime());
 			check.is("empty_spawn",c.player.getInventory().getNonEquipmentItems().stream().allMatch(s->s.isEmpty()),spawn);
 			BlockPos best=null;int dist=1000;
-			for(var p:BlockPos.betweenClosed(spawn.offset(-12,-4,-12),spawn.offset(12,4,12))){
+			for(var p:BlockPos.betweenClosed(spawn.offset(-32,-10,-32),spawn.offset(32,10,32))){
 				int d=spawn.distManhattan(p);if(d>=dist||d<3||!level.hasChunkAt(p))continue;
 				boolean good=true;
 				for(int x=0;x<2;x++)for(int z=0;z<2;z++){
@@ -36,5 +36,47 @@ public record WildFarm(ClientGameTestContext ctx,TestSingleplayerContext w,Gathe
 		var cells=placement.visible;
 		long count=w.getServer().computeOnServer(server->cells.entrySet().stream().filter(e->w.getConnection().getServerLevel().getBlockState(e.getKey()).is(e.getValue().getBlock())).count());
 		check.is("whole_farm",count==8,count+"/8, "+printer.status+", "+(System.nanoTime()-time)/1000000+" ms");
+		if(count!=8)return;
+		var farm=placement;
+		var ready=new java.util.concurrent.atomic.AtomicReference<BlockPos>();
+		for(int tick=0;tick<24000&&ready.get()==null;tick+=100){
+			ctx.waitTicks(100);
+			ctx.runOnClient(c->{
+				for(var p:farm.visible.keySet()){
+					var state=c.level.getBlockState(p);
+					if(state.getBlock() instanceof CropBlock crop&&crop.isMaxAge(state)){ready.set(p);break;}
+				}
+			});
+		}
+		if(ready.get()!=null){
+			ctx.runOnClient(c->printer.errand(farm,j->{j.shopping=false;j.home=j.feet();j.gather.busy=true;
+				var pos=ready.get();int before=j.count(net.minecraft.world.item.Items.WHEAT);
+				if(!j.gather.harvest(pos)||j.count(net.minecraft.world.item.Items.WHEAT)<=before)return "harvest failed";
+				if(!j.select(net.minecraft.world.item.Items.WHEAT_SEEDS)||!j.gather.aim(pos.below()))return "replant failed";
+				j.click(c.options.keyUse);j.ticks(10);return j.level.getBlockState(pos).is(Blocks.WHEAT)?"harvested and replanted":"replant failed";
+			}));
+			for(int i=0;i<1200&&printer.on();i++)ctx.waitTick();
+		}
+		check.is("harvest_and_replant",printer.status.equals("harvested and replanted"),printer.status);
+		if(!printer.status.equals("harvested and replanted"))return;
+		for(String file:new String[]{"regear.litematic","creeper.litematic"}){
+			ctx.runOnClient(c->{
+				try{
+					var path=dir.resolve(file);var bp=Formats.read(path);
+					placement=new Placement(bp,path,farm.origin.offset(file.startsWith("regear")?6:24,4,0));
+					System.out.println("BPWILD phase "+file+" "+placement.visible.size()+" cells, needs "+placement.materials(c.level));
+					printer.survive(placement);
+				}catch(Exception ex){throw new IllegalStateException(ex);}
+			});
+			for(int i=0;i<1000000&&printer.on();i+=20){ctx.waitTicks(20);if(i%2000==0)System.out.println("BPWILD "+file+" +"+i+" "+printer.doing);}
+			if(printer.on())ctx.runOnClient(c->printer.stop("budget"));
+			int bad=w.getServer().computeOnServer(server->{
+				var l=w.getConnection().getServerLevel();int wrong=0;
+				for(var e:placement.visible.entrySet())if(!l.hasChunkAt(e.getKey())||!Placement.done(l.getBlockState(e.getKey()),e.getValue()))wrong++;
+				return wrong;
+			});
+			check.is("complete_"+file,bad==0&&!placement.visible.isEmpty(),bad+" mismatches, "+printer.status);
+			if(bad!=0)return;
+		}
 	}
 }

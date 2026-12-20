@@ -183,13 +183,18 @@ final class Survival {
 			if(!wheatTools())return "Farm needs accessible wood or a hoe";
 			var beds=new ArrayList<BlockPos>();
 			for(var e:j.want.entrySet())if(e.getValue().is(Blocks.WHEAT))beds.add(e.getKey());
-			if(!g.obtain(Items.WHEAT_SEEDS,beds.size(),0))return "Farm short of seeds: "+j.count(Items.WHEAT_SEEDS)+"/"+beds.size();
+			for(int scan=0;scan<3&&j.count(Items.WHEAT_SEEDS)<beds.size();scan++){int before=j.count(Items.WHEAT_SEEDS);g.obtain(Items.WHEAT_SEEDS,beds.size(),0);if(before==j.count(Items.WHEAT_SEEDS))break;}
+			if(j.count(Items.WHEAT_SEEDS)<beds.size())return "Farm short of seeds: "+j.count(Items.WHEAT_SEEDS)+"/"+beds.size();
 			for(var bed:beds){
 				if(j.level.getBlockState(bed).is(Blocks.WHEAT))continue;
 				if(!j.level.getBlockState(bed).isAir())return "Planting space blocked";
 				var soil=bed.below();
 				if(!j.level.getBlockState(soil).is(Blocks.FARMLAND)){
-					if(!Steps.till(j.level.getBlockState(soil),Blocks.FARMLAND.defaultBlockState())||!j.till(soil,Blocks.FARMLAND.defaultBlockState()))return "Could not till "+soil;
+					if(!Steps.till(j.level.getBlockState(soil),Blocks.FARMLAND.defaultBlockState()))return "Unsuitable soil "+soil;
+					int hoe=j.find(i->i.is(ItemTags.HOES));
+					if(hoe<0||!j.select(j.bag().get(hoe).getItem())||!g.aim(soil))return "Could not reach soil "+soil;
+					j.click(j.mc.options.keyUse);j.ticks(7);
+					if(!j.level.getBlockState(soil).is(Blocks.FARMLAND))return "Could not till "+soil;
 				}
 				if(!j.select(Items.WHEAT_SEEDS)||!g.aim(soil))return "Could not aim at "+soil;
 				j.click(j.mc.options.keyUse);j.ticks(8);

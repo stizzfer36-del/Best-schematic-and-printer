@@ -41,6 +41,7 @@ public class ModTest implements FabricClientGameTest {
 					s.setSeed(env("BP_WORLD_SEED","821"));
 				}).create()){
 					w.getConnection().waitForChunksRender(); w.getServer().runCommand("tick rate "+Float.parseFloat(RATE)*Speed.X);
+					w.getServer().runCommand("gamerule advance_time true");w.getServer().runCommand("gamerule random_tick_speed 3");
 					menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
 					new blueprint.mod.WildFarm(ctx,w,this::check).run();
 				}

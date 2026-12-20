@@ -1,6 +1,6 @@
 {
   "blueprintmod.survive": "Survival start",
-  "blueprintmod.survive.tip": "Survival only. Without A and B the Printer may harvest exposed resources within 14 blocks of its current position, place workstations, and build the loaded plan. Use on your own land.",
+  "blueprintmod.survive.tip": "Survival only. Without A and B the Printer may harvest exposed resources within 32 blocks of its current position, place workstations, and build the loaded plan. Use on your own land.",
   "blueprintmod.recover": "Resume: %s",
   "blueprintmod.recover.tip": "After you respawn in the same world, restart the survival plan. N cancels.",
 

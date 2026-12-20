@@ -51,8 +51,14 @@ final class Gather {
 		if(s.is(Blocks.WHEAT))return Items.WHEAT;
 		return s.getBlock().asItem();
 	}
+	private BlockPos harvest;
+	boolean harvest(BlockPos p){
+		var state=j.level.getBlockState(p);
+		if(!(state.getBlock() instanceof CropBlock crop)||!crop.isMaxAge(state))return false;
+		harvest=p;try{return dig(p,false);}finally{harvest=null;}
+	}
 	boolean safe(BlockPos p){
-		if(!j.level.hasChunkAt(p)||p.equals(j.feet().below())||j.want.containsKey(p)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
+		if(!j.level.hasChunkAt(p)||p.equals(j.feet().below())||j.want.containsKey(p)&&!p.equals(harvest)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
 		var s=j.level.getBlockState(p);
 		if(!s.getFluidState().isEmpty()||s.getDestroySpeed(j.level,p)<0)return false;
 		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return true;
@@ -81,9 +87,17 @@ final class Gather {
 	boolean aim(BlockPos p){
 		var c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		if(c==null){
-			var f=Planner.flood(j.level,j.feet(),j.feet(),18,p,1,j::breathe);
+			var f=Planner.flood(j.level,j.feet(),j.feet(),40,p,1,j::breathe);
 			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
-			if(k==null||!walk(k.stance(),f))return false;
+			if(k==null)return false;
+			if(!walk(k.stance(),f)){
+				var options=new ArrayList<BlockPos>();
+				for(var q:f.prev.keySet())if(q.distSqr(p)<20&&ground(q))options.add(q);
+				options.sort(Comparator.comparingInt(q->f.cost.get(q)));
+				boolean reached=false;
+				for(var q:options)if(Planner.line(j.level,j.mc.player,p,q,Vec3.atBottomCenterOf(q).add(0,1.62,0))!=null&&walk(q,f)){reached=true;break;}
+				if(!reached)return false;
+			}
 			c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		}
 		if(c==null)return false;
@@ -99,7 +113,9 @@ final class Gather {
 		if(i<0&&s.requiresCorrectToolForDrops())return false;
 		if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
 		j.tick();
-		if(!aim(p)||!safe(p)||!j.mc.player.onGround()||j.level.getBlockState(p)!=s)return false;
+		if(!aim(p)||!safe(p)||j.level.getBlockState(p)!=s)return false;
+		for(int n=0;n<12&&!j.mc.player.onGround();n++)j.tick();
+		if(!j.mc.player.onGround()||!hit(p))return false;
 		if(s.requiresCorrectToolForDrops()&&!j.mc.player.getMainHandItem().isCorrectToolForDrops(s))return false;
 		j.say(s.is(BlockTags.LOGS)?"chop":"mine",p.toShortString());
 		j.hold(j.mc.options.keyAttack);
@@ -129,8 +145,9 @@ final class Gather {
 		List<BlockPos> out=new ArrayList<>();
 		boolean local=j.survival.active&&!ready();
 		if(!local&&!ready())return out;
-		var center=j.feet();
-		for(var p:BlockPos.betweenClosed(local?center.offset(-14,-5,-14):BlockPos.min(a,b),local?center.offset(14,7,14):BlockPos.max(a,b))){
+		var center=j.feet(); int range=need==Items.WHEAT_SEEDS||logs?32:14;int examined=0;
+		for(var p:BlockPos.betweenClosed(local?center.offset(-range,-8,-range):BlockPos.min(a,b),local?center.offset(range,9,range):BlockPos.max(a,b))){
+			if((++examined&2047)==0)j.breathe();
 			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(j.feet())>48)continue;
 			var s=j.level.getBlockState(p);
 			if(!(logs?s.is(BlockTags.LOGS):need==null||drop(s)==need)||!safe(p))continue;
@@ -192,7 +209,7 @@ final class Gather {
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(BlockPos p:candidates(need,false)){
-			if(!dig(p,false))failed.add(p);
+			if(!dig(p,false)&&!dig(p,false))failed.add(p);
 			if(j.count(need)>=amount)return true;
 		}
 		String name=BuiltInRegistries.ITEM.getKey(need).getPath();
