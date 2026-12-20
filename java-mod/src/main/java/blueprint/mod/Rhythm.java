@@ -4,16 +4,18 @@ import java.util.Random;
 
 /**
  * The tempo of everything the Printer does: one value that drifts slowly, and a little scatter for each action on top. All from the seed of the run, so a run can be repeated.
- * For how it looks in the player's own world. It only varies in a single-player world that is not opened to others; anywhere else every factor is 1 and the rhythm is steady.
+ * For how it looks in the player's own world. It only varies in the player's own place, see OwnPlace; anywhere else every factor is 1 and the rhythm is steady.
  * It changes when something happens and how fast, never what: every click is still checked against the crosshair first.
  */
 final class Rhythm {
-	private final long seed; private final Random one; private final boolean varies; private int burst; private double turnTop, turnPull, bow;
+	private final long seed; private final Random one; private boolean varies; private int burst; private double turnTop, turnPull, bow;
 	/** Everything as it was before there was a rhythm. Only for comparing the two. */
 	final boolean before;
 	/** Set only by the check without a client, which has no world of its own. */
 	static boolean offline;
 	Rhythm(long seed, boolean varies, boolean before) { this.seed = seed; this.varies = (varies || offline) && !before; this.before = before; one = new Random(seed ^ 0x7E3B0L); burst = 3 + one.nextInt(5); }
+	/** Asked again every tick: is this still the player's own place? */
+	void own(boolean yes) { varies = (yes || offline) && !before; }
 
 	private double knot(long k, long salt) { return new Random(seed * 31 + k * 0x9E3779B97F4A7C15L + salt).nextGaussian(); }
 	private double wave(double t, long salt) { long k = (long) Math.floor(t); double f = t - k, s = f * f * (3 - 2 * f); return knot(k, salt) * (1 - s) + knot(k + 1, salt) * s; }
@@ -28,7 +30,7 @@ final class Rhythm {
 
 	/** Ticks until the next click may come: some clicks run together, then a short breath. careful: at an edge, or crouched. */
 	int afterClick(int least, boolean careful, long age) {
-		if (!varies) return least; int n = ticks(least, 0, age); if (one.nextInt(5) == 0) n++; if (careful && one.nextInt(3) == 0) n++;
+		if (!varies) return least; int n = ticks(least * 1.15, least, age); if (one.nextInt(5) == 0) n++; if (careful && one.nextInt(3) == 0) n++;
 		if (--burst <= 0) { burst = 4 + one.nextInt(9); n += 1 + (int) (4 * one.nextDouble() / tempo(age)); } return Math.max(n, least > 0 ? 1 : 0);
 	}
 	/** How many ticks longer the button stays down: the game repeats a held click only after four. */
@@ -44,7 +46,7 @@ final class Rhythm {
 	/** A new turn of this many degrees: small ones slow, long ones faster, each a little different. most: the top speed of the profile. */
 	void turn(double size, double most, long age) {
 		if (before) { turnTop = most; turnPull = most * 10; bow = 0; return; }
-		double v = Math.min(most * (varies ? .9 + .1 * one.nextDouble() : 1), 27 * Math.sqrt(most) * size / (size + 60) * tempo(age) * scatter(.14)), up = (.055 + .0004 * Math.min(size, 150)) * scatter(.2) * Math.sqrt(900 / Math.max(most, 200));
+		double v = Math.min(most * (varies ? .9 + .1 * one.nextDouble() : 1), 28 * Math.sqrt(most) * size / (size + 60) * tempo(age) * scatter(.14)), up = (.048 + .0004 * Math.min(size, 150)) * scatter(.2) * Math.sqrt(900 / Math.max(most, 200));
 		turnTop = Math.max(70, v); turnPull = turnTop / up; bow = varies && size > 12 ? Math.clamp(one.nextGaussian(), -2, 2) * .07 : 0;
 	}
 	double top() { return turnTop; }

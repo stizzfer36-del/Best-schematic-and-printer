@@ -1,0 +1,6 @@
+0	0	0	observer[facing=west,powered=false]
+1	0	0	smooth_stone
+2	0	0	slime_block
+3	0	0	sticky_piston[extended=false,facing=west]
+2	1	0	slime_block
+3	1	0	red_carpet

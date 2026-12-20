@@ -1,0 +1,5 @@
+0	0	0	dropper[facing=up,triggered=false]
+0	1	0	dropper[facing=up,triggered=false]
+0	2	0	chest[facing=south,type=single,waterlogged=false]
+1	0	0	quartz_block
+1	1	0	lever[face=floor,facing=east,powered=false]

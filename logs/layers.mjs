@@ -1,0 +1,3 @@
+import fs from 'node:fs';const R=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(l=>l.split('\t'));
+const ab=s=>s.replace('white_stained_glass','glass');const by={};for(const[x,y,z,s]of R){const b=s.replace(/\[.*/,'');(by[y]??={});(by[y][b]??={n:0,x0:99,x1:0,z0:99,z1:0});const o=by[y][b];o.n++;o.x0=Math.min(o.x0,x);o.x1=Math.max(o.x1,x);o.z0=Math.min(o.z0,z);o.z1=Math.max(o.z1,z)}
+for(const y in by)console.log(y,Object.values(by[y]).reduce((a,o)=>a+o.n,0),Object.entries(by[y]).sort((a,b)=>b[1].n-a[1].n).map(([k,o])=>`${ab(k)}:${o.n}(${o.x0}-${o.x1},${o.z0}-${o.z1})`).join(' '));

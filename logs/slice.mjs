@@ -1,0 +1,8 @@
+// node logs/slice.mjs <tsv> y|z|x <n> [x0,x1,z0,z1]
+import fs from 'node:fs';const[,,f,ax,n,rg]=process.argv;const m=new Map();for(const l of fs.readFileSync(f,'utf8').trim().split('\n')){const[x,y,z,s]=l.split('\t');m.set(x+','+y+','+z,s)}
+const r=(rg??'0,99,0,99').split(',').map(Number);const D={up:'^',down:'v',north:'n',south:'s',east:'e',west:'w'};
+const C={white_stained_glass:'GG',basalt:'##',observer:'O',chest:'C',piston:'P',sticky_piston:'S',stone_brick_wall:'||',obsidian:'OB',water:'~',note_block:'NB',hopper:'H',lava:'L',soul_soil:'so',blue_ice:'BI',powered_rail:'r',crying_obsidian:'CO',packed_ice:'PI',quartz_block:'QB',iron_trapdoor:'T',redstone_wire:'+',quartz_slab:'q',glow_lichen:'gl',scaffolding:'sc',comparator:'K',repeater:'R',bubble_column:'BC',redstone_block:'RB'};
+const g=s=>{if(!s)return'. ';const b=s.replace(/\[.*/,''),p=Object.fromEntries((s.match(/\[(.*)\]/)?.[1]??'').split(',').map(a=>a.split('=')));const c=C[b]??b.slice(0,2);if(c.length==2)return c;if(p.level)return c+p.level;if(p.facing)return c+D[p.facing];if(p.shape)return c+(p.shape.startsWith('asc')?p.shape[10]:p.shape=='north_south'?'|':'-');return c+' '};
+const N=+n;if(ax=='y')for(let z=r[2];z<=Math.min(r[3],78);z++)console.log(String(z).padStart(2),Array.from({length:Math.min(r[1],61)-r[0]+1},(_,i)=>g(m.get([r[0]+i,N,z].join()))).join(' '));
+else if(ax=='z')for(let y=43;y>=0;y--)console.log(String(y).padStart(2),Array.from({length:Math.min(r[1],61)-r[0]+1},(_,i)=>g(m.get([r[0]+i,y,N].join()))).join(' '));
+else for(let y=43;y>=0;y--)console.log(String(y).padStart(2),Array.from({length:Math.min(r[3],78)-r[2]+1},(_,i)=>g(m.get([N,y,r[2]+i].join()))).join(' '));
