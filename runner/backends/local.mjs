@@ -65,7 +65,7 @@ function run(a) {
   let r;
   if (process.env.BP_GRADLE === '1') r = gradle('runClientGameTest');
   else {
-    const file = join(ROOT, project, 'build/client-command.json'); stampFile = join(ROOT, project, 'build/client-command.stamp'), now = stamp(join(ROOT, project));
+    const file = join(ROOT, project, 'build/client-command.json'), stampFile = join(ROOT, project, 'build/client-command.stamp'), now = stamp(join(ROOT, project));
     let same = false; try { same = existsSync(file) && readFileSync(stampFile, 'utf8') === now && JSON.parse(readFileSync(file, 'utf8')).classpath.every(p => existsSync(p)); } catch {}
     if (!same) for (const x of [file, stampFile]) if (existsSync(x)) unlinkSync(x);
     const g = same ? { status: 0, stdout: 'build reused: not one source byte changed\n' } : gradle('--no-daemon', 'clientCommand'); if (!same && g.status === 0 && existsSync(file) && stamp(join(ROOT, project)) === now) writeFileSync(stampFile, now);
