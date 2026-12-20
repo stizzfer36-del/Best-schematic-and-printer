@@ -38,8 +38,17 @@ final class Steps {
 	static BlockState next(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState now, BlockState want) {
 		if (pair(want)) { BlockState o = l.getBlockState(p.relative(ChestBlock.getConnectedDirection(want))); if (o.getBlock() != want.getBlock()) return want.setValue(ChestBlock.TYPE, ChestType.SINGLE); }
 		if (worked(want)) return Blocks.DIRT.defaultBlockState();
+		if (want.getBlock() instanceof MultifaceBlock) return side(l, p, now, want);
 		return next(now, want);
 	}
+	/** Lichen and the like hold on to several sides, one click each. */
+	private static BlockState side(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState now, BlockState want) {
+		BlockState none = want, best = null; for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(want, d)) none = none.setValue(MultifaceBlock.getFaceProperty(d), false);
+		if (now.getBlock() == want.getBlock()) none = now;
+		for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(want, d) && !MultifaceBlock.hasFace(none, d)) { var q = p.relative(d); BlockState s = none.setValue(MultifaceBlock.getFaceProperty(d), true); if (best == null || MultifaceBlock.canAttachTo(l, d, q, l.getBlockState(q))) best = s; if (MultifaceBlock.canAttachTo(l, d, q, l.getBlockState(q))) break; }
+		return best == null ? want : best;
+	}
+	private static boolean partOf(BlockState now, BlockState want) { for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(now, d) && !MultifaceBlock.hasFace(want, d)) return false; return true; }
 	/** For a predicted click: like same, but a chest must join, or stay single, exactly as asked. */
 	static boolean gives(BlockState a, BlockState b) { return same(a, b) && (!(b.getBlock() instanceof ChestBlock) || a.getValue(ChestBlock.TYPE) == b.getValue(ChestBlock.TYPE)); }
 	/** Sand and gravel with nothing under them. */
@@ -58,6 +67,7 @@ final class Steps {
 	}
 	static boolean canGrow(BlockState now, BlockState want) {
 		if (now.getBlock() != want.getBlock()) return false;
+		if (want.getBlock() instanceof MultifaceBlock) return !now.equals(want) && partOf(now, want);
 		if (want.hasProperty(BlockStateProperties.SLAB_TYPE)) return want.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE && now.getValue(BlockStateProperties.SLAB_TYPE) != SlabType.DOUBLE;
 		for (IntegerProperty p : Placement.COUNTED) if (want.hasProperty(p)) return now.getValue(p) < want.getValue(p);
 		return false;

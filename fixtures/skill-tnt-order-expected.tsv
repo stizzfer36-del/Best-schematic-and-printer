@@ -1,0 +1,5 @@
+0	0	0	redstone_torch[lit=true]
+0	1	0	quartz_block
+1	1	0	redstone_wall_torch[facing=east,lit=false]
+2	0	0	oak_planks
+2	1	0	tnt[unstable=false]

@@ -1,0 +1,5 @@
+0	0	0	hopper[enabled=true,facing=east]
+1	0	0	chest[facing=south,type=single,waterlogged=false]
+0	1	0	furnace[facing=south,lit=false]
+0	2	0	hopper[enabled=true,facing=down]
+1	1	0	hopper[enabled=true,facing=west]

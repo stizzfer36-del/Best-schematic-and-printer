@@ -44,6 +44,14 @@ public final class Placement {
 	private boolean inPart(BlockPos p) {
 		return partA == null || partB == null || p.getX() >= Math.min(partA.getX(), partB.getX()) && p.getX() <= Math.max(partA.getX(), partB.getX()) && p.getZ() >= Math.min(partA.getZ(), partB.getZ()) && p.getZ() <= Math.max(partA.getZ(), partB.getZ());
 	}
+	/** What the Printer leaves out on purpose, with the reason, or null. These cells are never counted as built. */
+	public static String leftOut(BlockState s) {
+		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonHeadBlock || s.getBlock() instanceof net.minecraft.world.level.block.piston.MovingPistonBlock) return "comes out by itself when its piston gets power";
+		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock && s.getValue(BlockStateProperties.EXTENDED)) return "placed pulled in: it pushes out by itself when it gets power";
+		return null;
+	}
+	/** The same cell as the Printer can build it, or null when nothing goes there. */
+	static BlockState buildable(BlockState s) { return leftOut(s) == null ? s : s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock ? s.setValue(BlockStateProperties.EXTENDED, false) : null; }
 	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
 	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.is(Blocks.BUBBLE_COLUMN) && want.is(Blocks.WATER) && want.getFluidState().isSource() || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || Steps.grown(now, want); }
 
@@ -68,11 +76,12 @@ public final class Placement {
 	public static int count(BlockState s) {
 		if (s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE) return 2;
 		for (IntegerProperty p : COUNTED) if (s.hasProperty(p)) return s.getValue(p);
+		if (s.getBlock() instanceof MultifaceBlock) { int n = 0; for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(s, d)) n++; return Math.max(n, 1); }
 		return 1;
 	}
 	public Map<Item, Integer> materials(Level l) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
-		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
+		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
 		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(l.getBlockState(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
 		if (visible.values().stream().anyMatch(s -> s.is(Blocks.FARMLAND))) m.merge(Items.IRON_HOE, 1, Integer::sum); if (visible.values().stream().anyMatch(s -> s.is(Blocks.DIRT_PATH))) m.merge(Items.IRON_SHOVEL, 1, Integer::sum); // any hoe or shovel will do
