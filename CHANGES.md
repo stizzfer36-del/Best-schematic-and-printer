@@ -4,6 +4,7 @@
 
 - Creative: the Printer takes every block it needs from the creative inventory by itself. Start with an empty bag.
 - The "allowed here" box is ticked already in your own single-player worlds. Servers, Realms and LAN worlds still start unticked.
+- Paste (under Check): in Creative in your own single-player world the whole blueprint appears at once, lowest layer first.
 
 ## 0.8.1 (2026-12-20) for Minecraft 26.2, 26.3, 26.4 and 26.4.1
 
