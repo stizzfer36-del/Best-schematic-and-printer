@@ -50,7 +50,9 @@ public final class Placement {
 	/** Unloaded is its own answer, never air. */
 	public static Diff diff(Level l, BlockPos p, BlockState want) {
 		if (!l.hasChunkAt(p)) return Diff.UNVERIFIED;
-		BlockState s = l.getBlockState(p);
+		return diff(l.getBlockState(p), want);
+	}
+	static Diff diff(BlockState s, BlockState want) {
 		return done(s, want) ? Diff.CORRECT : s.isAir() || (s.canBeReplaced() && s.getBlock() != want.getBlock()) ? Diff.MISSING : s.getBlock() == want.getBlock() ? Diff.STATE : Diff.WRONG;
 	}
 	public EnumMap<Diff, List<BlockPos>> verify(Level l) {
