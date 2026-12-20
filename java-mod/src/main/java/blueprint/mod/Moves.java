@@ -99,6 +99,7 @@ final class Moves {
 	}
 
 	// ---- finding a way ----
+	int most = 6000; // cells looked at before it gives up
 	boolean mayPlace, bold; BlockPos goal; private static final Object NO = new Object();
 	private Leg check(Node a, Node g, How how) {
 		boolean level0 = plain(a) && plain(g) && a.y == g.y && a.cell.distManhattan(g.cell) == 1; if (level0 && !careful) return new Leg(a, g, How.WALK, 3.6, null);
@@ -123,7 +124,7 @@ final class Moves {
 	List<Leg> path(Node from, BlockPos to) { bold = false; List<Leg> l = path1(from, to); if (l == null) { bold = true; l = path1(from, to); } return l; }
 	private List<Leg> path1(Node from, BlockPos to) {
 		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>();
-		while (!q.isEmpty() && done.size() < 6000) {
+		while (!q.isEmpty() && done.size() < most) {
 			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
 			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + 3 * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
 		}

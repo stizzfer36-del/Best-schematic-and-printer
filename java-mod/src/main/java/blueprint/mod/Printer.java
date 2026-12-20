@@ -501,7 +501,7 @@ public final class Printer {
 				if (now.cost.get(c) >= cost || Planner.low(level, c) || !Planner.standable(level, c)) continue; boolean free = true; for (int j = 0; j <= up + 2 && free; j++) free = level.getBlockState(c.above(j)).isAir(); if (!free) continue;
 				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) for (int y = -1; y <= 0; y++) { BlockPos n = c.above(up + y).relative(d); if (Planner.standable(level, n) && !now.contains(n) && way(n, home, null)) { best = c; high = up; cost = now.cost.get(c); } }
 			}
-			if (best == null || count(HELPER.asItem()) < high || !walk(best, now)) { problems.add("shut in at " + feet().toShortString()); return false; }
+			if (best == null || count(HELPER.asItem()) < high || !walk(best, now)) { Moves m = moves(); m.most = 1500; if (m.go(home)) { BlueprintMod.LOG.info("shut in: got out by {}", m.took); return true; } problems.add("shut in at " + feet().toShortString()); return false; }
 			BlueprintMod.LOG.info("shut in: climbing out at {} by {}", best.toShortString(), high); boolean ok = raise(high); raised = 0; if (!ok) BlueprintMod.LOG.info("climbing stopped at {}", feet().toShortString()); Planner.Flood out = around(feet(), null, home);
 			for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) for (int y = 0; ok && y >= -1; y--) { BlockPos n = best.above(high + y).relative(d); if (out.contains(n) && way(n, home, null)) return walk(n, out); }
 			return false;
