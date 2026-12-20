@@ -1,5 +1,10 @@
 # Versions
 
+## 0.8.1 for Minecraft 26.2, 26.3, 26.4 and 26.4.1
+
+- The Printer waits for the server to register a turn before placing pistons, observers, dispensers and droppers. This can add a short pause when the server is slow.
+- Use only the jar matching your exact game version and its Fabric API.
+
 ## 0.8.0 (2026-12-20) for Minecraft 26.4.1
 
 New
