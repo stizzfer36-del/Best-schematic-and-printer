@@ -55,8 +55,20 @@ function run(a) {
   mkdirSync(dir, { recursive: true });
   const meta = { id, edition: 'java', backend: 'client', backendKind: st.kind, fixture, fixtureSha256: sha(fixture), candidate: m[0], seed: +(a.seed ?? 1), seedUsed: false, project, test: a.test ?? 'build', part: a.part ?? null, ticksPerSecond: +(a.rate ?? 20), speed: +(a.speed ?? process.env.BP_SPEED ?? 1), fault: a.fault ?? null, started: new Date().toISOString(), status: 'running' };
   atomic(join(dir, 'run.json'), meta);
-  const r = spawnSync(join(JDK, 'bin/java.exe'), ['-jar', join(GRADLE, 'gradle-gradle-cli-main-9.9.4.jar'), '--console=plain', '--offline', 'runClientGameTest'],
-    { cwd: join(ROOT, project), encoding: 'utf8', timeout: +(a.minutes ?? 14) * 60000 + 60000, maxBuffer: 1 << 28, env: { ...process.env, JAVA_HOME: JDK, GRADLE_USER_HOME: join(TOOLS, 'gradle-home'), BP_RUN_DIR: dir, BP_FIXTURE: fixture, BP_TURN: m[1], BP_FAULT: a.fault ?? '', BP_FIXTURES: join(ROOT, 'fixtures'), BP_FILE: basename(fixture), BP_TEST: a.test ?? 'build', BP_RATE: a.rate ?? '20', BP_SPEED: a.speed ?? process.env.BP_SPEED ?? '1', BP_TURNED: a.turned ?? '', BP_PRE: a.pre ?? '0', BP_PROFILE: a.profile ?? (a.fast === '0' ? 'calm' : 'fast'), BP_FILM: a.film ?? 'off', BP_PART: a.part ?? '', BP_MINUTES: a.minutes ?? '14' } });
+  const env = { ...process.env, JAVA_HOME: JDK, GRADLE_USER_HOME: join(TOOLS, 'gradle-home'), BP_RUN_DIR: dir, BP_FIXTURE: fixture, BP_TURN: m[1], BP_FAULT: a.fault ?? '', BP_FIXTURES: join(ROOT, 'fixtures'), BP_FILE: basename(fixture), BP_TEST: a.test ?? 'build', BP_RATE: a.rate ?? '20', BP_SPEED: a.speed ?? process.env.BP_SPEED ?? '1', BP_TURNED: a.turned ?? '', BP_PRE: a.pre ?? '0', BP_PROFILE: a.profile ?? (a.fast === '0' ? 'calm' : 'fast'), BP_FILM: a.film ?? 'off', BP_PART: a.part ?? '', BP_MINUTES: a.minutes ?? '14' };
+  const opt = { cwd: join(ROOT, project), encoding: 'utf8', timeout: +(a.minutes ?? 14) * 60000 + 60000, maxBuffer: 1 << 28, env }, gradle = (...t) => spawnSync(join(JDK, 'bin/java.exe'), ['-jar', join(GRADLE, 'gradle-gradle-cli-main-9.9.4.jar'), '--console=plain', '--offline', ...t], opt);
+  // Gradle compiles, writes down the start command and closes; then the game runs alone. Gradle beside every game cost 0.9 GB.
+  let r;
+  if (process.env.BP_GRADLE === '1') r = gradle('runClientGameTest');
+  else {
+    const file = join(ROOT, project, 'build/client-command.json'); if (existsSync(file)) unlinkSync(file); const g = gradle('--no-daemon', 'clientCommand');
+    if (g.status !== 0 || !existsSync(file)) r = { ...g, status: g.status || 1 };
+    else {
+      const c = JSON.parse(readFileSync(file, 'utf8')), cwd = join(ROOT, project, 'build/run/clientGameTest'), q = x => '"' + x.replace(/\\/g, '\\\\') + '"', args = join(ROOT, project, 'build/client-classpath.txt'); mkdirSync(cwd, { recursive: true });
+      writeFileSync(args, '-classpath\n' + q(c.classpath.join(';')) + '\n');
+      r = spawnSync(join(JDK, 'bin/java.exe'), ['-Xmx' + (process.env.BP_HEAP ?? '1300M'), ...c.jvm.filter(x => !x.startsWith('@')), '@' + args, c.main, ...c.args], { ...opt, cwd, env: { ...env, ...c.env } }); r.stdout = (g.stdout ?? '') + (r.stdout ?? '');
+    }
+  }
   writeFileSync(join(dir, 'client.log'), (r.stdout ?? '') + (r.stderr ?? ''));
   const shots = join(ROOT, project, 'build/run/clientGameTest/screenshots'); if (existsSync(shots)) cpSync(shots, join(dir, 'screenshots'), { recursive: true });
   const res = existsSync(join(dir, 'result.json')) ? JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8')) : null;
