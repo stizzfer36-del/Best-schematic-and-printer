@@ -26,7 +26,7 @@ final class Supply {
 	/** When each was last open, in ticks of this run. */
 	private final Map<BlockPos, Long> when = new HashMap<>();
 	private final Map<BlockPos, String> trouble = new LinkedHashMap<>(); private final Set<BlockPos> looked = new LinkedHashSet<>();
-	private final Map<Item, Integer> own, taken = new HashMap<>(); private final Set<Item> none = new HashSet<>();
+	private final Map<Item, Integer> own, taken = new HashMap<>();
 	private List<BlockPos> order; private boolean full, noDirt, noFood;
 	// the one screen that may be open: what came of our own click on a marked chest
 	private BlockPos opening, at; private int rows; private ContainerScreen open; private boolean vanished;
@@ -127,8 +127,6 @@ final class Supply {
 		if (!trip(ask, least, true)) return false;
 		j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
 	}
-	/** Careful mode goes on with the rest when something cannot be had. */
-	boolean fetchOrSkip(Item i) { if (!any() || none.contains(i)) return false; j.shortOf = i; boolean ok = fetch(); j.shortOf = null; if (!ok) { none.add(i); printer.problems.add("no " + name(i) + note()); } return ok; }
 	/** Dirt for temporary blocks, before it runs out. Not worth stopping for. */
 	void topUp() { Set<Item> d = Set.of(Printer.HELPER.asItem()); if (any() && !noDirt && sum(d) < 8 && printer.temporary.isEmpty() && mayHave(d)) noDirt = !trip(d, 24, false); }
 	boolean food() { if (!any() || noFood || !mayHave(Printer.Job.FOOD)) return false; boolean ok = trip(Printer.Job.FOOD, 1, false); noFood = !ok; return ok; }
@@ -139,6 +137,7 @@ final class Supply {
 
 	private boolean trip(Set<Item> ask, int least, boolean must) {
 		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
+		if (j.deck != null) { BlueprintMod.LOG.info("Printer supply: down from the platform at {}", j.feet().toShortString()); j.decked.remove(j.deck); j.comeDown(); } // up on a platform: down first, and up again later
 		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.ticks(5);
 		for (int n = 0; n <= marks.size(); n++) { BlockPos c = choose(ask, least, must, was); if (c == null) break; j.say("fetch", what + " and what comes next, from the chest at " + c.toShortString()); looked.add(c); visit(c, ask, least); }
 		boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
@@ -164,7 +163,7 @@ final class Supply {
 
 	private void visit(BlockPos c, Set<Item> ask, int least) {
 		String bad = goOpen(c); if (bad != null) { trouble.put(c, bad); seen.remove(c); return; }
-		printer.chestsOpened++; when.put(c, j.age); j.say("chest", "take what the coming layers need"); ChestMenu menu = open.getMenu(); int size = rows * 9; seen.put(c, contents(menu, size)); int pace = printer.fast ? 3 : 5; j.ticks(pace);
+		printer.chestsOpened++; when.put(c, j.age); j.say("chest", "take what the coming layers need"); ChestMenu menu = open.getMenu(); int size = rows * 9; seen.put(c, contents(menu, size)); int pace = Math.max(3, printer.feel.bag()); j.ticks(pace);
 		boolean lacking = !has(ask); tidy(menu, size, ask, pace);
 		for (var e : plan(ask, least).entrySet()) {
 			Item i = e.getKey(); int stuck = 0;

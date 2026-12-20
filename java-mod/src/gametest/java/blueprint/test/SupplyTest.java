@@ -50,7 +50,7 @@ final class SupplyTest {
 		tp(w, p.east(2)); ctx.runOnClient(c -> c.player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(p))); ctx.waitTicks(5); int had = pr.supplies.size(); t.menu(); t.press("Mark chest"); t.closeMenu();
 		if (pr.supplies.size() != had + 1) throw new AssertionError("chest not marked at " + p);
 	}
-	void allow(boolean fast) { t.menu(); if (pr.fast != fast) t.press("Speed"); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) t.press("I've confirmed"); t.closeMenu(); }
+	void allow(boolean fast) { ctx.runOnClient(c -> pr.pick(fast ? blueprint.mod.Feel.Profile.FAST : blueprint.mod.Feel.Profile.CALM)); t.menu(); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) t.press("I've confirmed"); t.closeMenu(); }
 	Screen screen() { return ctx.computeOnClient(c -> c.gui.screen()); }
 	int count(Item i) { return ctx.computeOnClient(c -> { int n = 0; for (ItemStack s : c.player.getInventory().getNonEquipmentItems()) if (s.is(i)) n += s.getCount(); return n; }); }
 	boolean cursorEmpty(TestSingleplayerContext w) { return ctx.computeOnClient(c -> c.player.containerMenu.getCarried().isEmpty()) && w.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).containerMenu.getCarried().isEmpty()); }
@@ -76,8 +76,13 @@ final class SupplyTest {
 			t.waitPrinter(12000); t.check("house_finished", pr.status.equals("complete"), told() + ", seconds " + (System.nanoTime() - t0) / 1_000_000_000L + ", started " + Math.round(o.getX() - from[0]) + " blocks away");
 			t.check("house_no_command_after_start", commands == cmds, commands - cmds); t.compare(w, "house"); t.check("house_other_chest_untouched", held(w, other) == before, before);
 		});
-		scene("careful", "tiny.nbt", false, (w, o) -> {
-			BlockPos a = o.offset(-8, 0, 1); Map<Item, Integer> all = needed(); all.put(Items.DIRT, 16); put(w, a, "double"); fill(w, a, "double", all); mark(w, a); tp(w, o.offset(-30, 0, 2)); start(); t.waitPrinter(8000); t.check("careful_mode_finished", pr.status.equals("complete"), told()); t.compare(w, "careful");
+		scene("calm", "tiny.nbt", false, (w, o) -> {
+			BlockPos a = o.offset(-8, 0, 1); Map<Item, Integer> all = needed(); all.put(Items.DIRT, 16); put(w, a, "double"); fill(w, a, "double", all); mark(w, a); tp(w, o.offset(-30, 0, 2)); start(); t.waitPrinter(8000); t.check("calm_finished", pr.status.equals("complete"), told()); t.compare(w, "calm");
+		});
+		scene("roof", "house.litematic", true, (w, o) -> { // 20 of the 49 roof slabs at first; somebody puts the rest in while it builds. It runs out up on the roof
+			BlockPos a = o.offset(-10, 0, 0); Map<Item, Integer> all = needed(), first = new LinkedHashMap<>(all); first.put(Items.SPRUCE_SLAB, 20); first.put(Items.DIRT, 32); put(w, a, "chest"); fill(w, a, "chest", first); mark(w, a); tp(w, o.offset(-4, 0, 0)); start();
+			wait(1200, () -> count(Items.SPRUCE_SLAB) == 20 && screen() == null); int had = count(Items.SPRUCE_SLAB); fill(w, a, "chest", Map.of(Items.SPRUCE_SLAB, all.get(Items.SPRUCE_SLAB) - 20)); t.waitPrinter(16000);
+			t.check("roof_fetched_from_on_top", had == 20 && pr.status.equals("complete") && pr.supplyTrips > 1, told()); t.compare(w, "roof");
 		});
 		scene("empty", "tiny.nbt", true, (w, o) -> {
 			BlockPos a = o.offset(-7, 0, 0), b = o.offset(-12, 0, 4); Map<Item, Integer> all = needed(); all.put(Items.DIRT, 16); put(w, a, "chest"); put(w, b, "chest"); mark(w, a); mark(w, b); fill(w, b, "chest", all);
