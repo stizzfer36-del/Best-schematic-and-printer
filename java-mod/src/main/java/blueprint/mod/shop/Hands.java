@@ -15,8 +15,8 @@ public interface Hands {
 	void command(String line);
 	/** 0 = left, 1 = right button. A slot of the server's side, a button of a dialog, or a link in a book or in chat. */
 	void click(int slot, int button);
-	/** Moves the mouse there, which takes a person a moment. Before every click that pays; the last look comes after it. */
-	void aim(int slot);
+	/** What a person needs to move the mouse or the fingers. Before every action; the last look comes after it. */
+	void aim();
 	/** Looks once more and does it only if that still holds, both in the same game tick, so that nothing can change in between on this side. For everything that pays. */
 	boolean once(java.util.function.BooleanSupplier still, Runnable act);
 	/** Fills in a field of a dialog. */

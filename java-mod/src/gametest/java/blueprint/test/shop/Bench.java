@@ -50,7 +50,7 @@ public final class Bench {
 		@Override public void command(String l) { log.add("/" + l); act(x -> x.p.command(l)); }
 		@Override public void click(int at, int button) {
 			log.add("click " + at); if (now.kind().equals(View.DIALOG) && at < View.SHOWN) { List<String> v = new ArrayList<>(); for (Field f : now.fields()) v.add(f.value()); act(x -> x.p.press(at, v)); values = null; now = blank(); } else if (at >= View.CHAT) act(x -> x.p.link(at - View.CHAT)); else act(x -> x.p.click(at, button)); }
-		@Override public void aim(int slot) { rest(3); }
+		@Override public void aim() { rest(3); }
 		@Override public boolean once(java.util.function.BooleanSupplier still, Runnable a) { if (!still.getAsBoolean()) return false; a.run(); return true; }
 		@Override public void set(int at, String v) { log.add("set " + at + "=" + v); values = new ArrayList<>(); for (Field f : now.fields()) values.add(f.at() == at ? v : f.value()); now = r.view(values); }
 		@Override public void trade(int at) { log.add("trade " + at); act(x -> x.p.trade(at)); }

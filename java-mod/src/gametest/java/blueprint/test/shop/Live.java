@@ -33,7 +33,7 @@ final class Live extends Practice {
 		private void send(Runnable a) { acts.add(new Act(ms + half, a)); }
 		@Override public View look() { return now; } @Override public List<Stack> bag() { return bag; } @Override public int heard() { return heard; } @Override public List<String> heard(int f) { return List.copyOf(r.said.subList(Math.min(f, heard), heard)); }
 		@Override public Map<String, List<String>> commands() { return p.offered(); } @Override public Map<String, String> names() { return Bench.NAMES; }
-		@Override public void command(String l) { send(() -> p.command(l)); } @Override public void aim(int slot) { rest(3 + rnd.nextInt(6)); }
+		@Override public void command(String l) { send(() -> p.command(l)); } @Override public void aim() { rest(3 + rnd.nextInt(6)); }
 		@Override public void click(int s, int b) { send(() -> p.click(s, b)); }
 		@Override public boolean once(java.util.function.BooleanSupplier still, Runnable a) { if (recheck && !still.getAsBoolean()) return false; a.run(); return true; }
 		@Override public void set(int f, String v) {} @Override public void trade(int at) {} @Override public void type(String t) {} @Override public boolean use() { return false; }
