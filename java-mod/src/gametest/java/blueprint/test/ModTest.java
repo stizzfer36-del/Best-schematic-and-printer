@@ -67,7 +67,7 @@ public class ModTest implements FabricClientGameTest {
 	/** Test set-up: exactly the listed materials plus dirt for temporary blocks, handed out before the printer starts. */
 	void give(TestSingleplayerContext w, int spare) {
 		Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> BlueprintMod.placement.materials(c.level));
-		w.getServer().runCommand("give @a minecraft:dirt 8");
+		w.getServer().runCommand("give @a minecraft:dirt " + env("BP_DIRT", "8"));
 		m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + (n + spare))); ctx.waitTicks(5);
 	}
 	void importIt(String file, boolean turn) {
@@ -103,6 +103,14 @@ public class ModTest implements FabricClientGameTest {
 	}
 	private void look() { ctx.runOnClient(c -> { var b = BlueprintMod.placement; c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, b.visible.keySet().stream().map(net.minecraft.world.phys.Vec3::atCenterOf).reduce(net.minecraft.world.phys.Vec3.ZERO, net.minecraft.world.phys.Vec3::add).scale(1.0 / b.visible.size())); }); ctx.waitTicks(4); }
 
+	/** For somebody watching (BP_SHOW=1): after all checks, looks at the finished build from four sides and leaves the window open for a while. */
+	private static final boolean SHOW = "1".equals(System.getenv("BP_SHOW"));
+	private void showRound(TestSingleplayerContext w) {
+		int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE}; for (BlockPos p : BlueprintMod.placement.visible.keySet()) { int[] q = {p.getX(), p.getY(), p.getZ()}; for (int i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); } }
+		int x = (lo[0] + hi[0]) / 2, z = (lo[2] + hi[2]) / 2, rx = (hi[0] - lo[0]) / 2 + 5, rz = (hi[2] - lo[2]) / 2 + 5; w.getServer().runCommand("gamemode spectator @a");
+		for (int[] v : new int[][]{{rx, rz}, {rx, -rz}, {-rx, -rz}, {-rx, rz}}) { tp(w, new BlockPos(x + v[0], hi[1] + 2, z + v[1])); look(); ctx.waitTicks(40); ctx.takeScreenshot("5-round"); ctx.waitTicks(200); }
+	}
+
 	// ---- tests ----
 	private void build(String file) throws Exception {
 		try (TestSingleplayerContext w = world()) {
@@ -113,13 +121,13 @@ public class ModTest implements FabricClientGameTest {
 			if (pre > 0) { var want = Map.copyOf(BlueprintMod.placement.visible); w.getServer().runOnServer(s -> want.entrySet().stream().filter(e -> e.getKey().getY() < floor + pre && !(e.getValue().getBlock() instanceof net.minecraft.world.level.block.DoorBlock)).sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10); result.addProperty("layersPlacedByTest", pre); }
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
-			give(w, 0); menu(); closeMenu(); profile(env("BP_PROFILE", "fast")); menu(); check("profile", BlueprintMod.printer.feel.profile().name().equalsIgnoreCase(env("BP_PROFILE", "fast")), BlueprintMod.printer.feel.profile()); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
+			give(w, 0); menu(); closeMenu(); profile(env("BP_PROFILE", "fast")); menu(); check("profile", BlueprintMod.printer.feel.profile().name().equalsIgnoreCase(env("BP_PROFILE", "fast")), BlueprintMod.printer.feel.profile()); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } if (SHOW) { closeMenu(); ctx.waitTicks(120); menu(); } press("Start Printer"); ctx.waitTicks(3);
 			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = Speed.now();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000); if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
 			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (Speed.now() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
 			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem()) && !s.is(net.minecraft.world.item.Items.BUCKET)) n += s.getCount(); return n; });
 			// A still pool makes some of its own sources: exactly that many full buckets stay in the bag. Empty buckets come back by design.
-			long poured = BlueprintMod.placement.visible.values().stream().filter(s -> s.getFluidState().isSource()).count(), formed = poured - BlueprintMod.printer.filled; check("materials_exact", left == formed && (formed == 0 || BlueprintMod.placement.visible.values().stream().anyMatch(s -> s.is(net.minecraft.world.level.block.Blocks.WATER))), "left over: " + left + ", sources that formed by themselves: " + formed); look(); ctx.takeScreenshot("4-finished");
+			long poured = BlueprintMod.placement.visible.values().stream().filter(s -> s.getFluidState().isSource()).count(), formed = poured - BlueprintMod.printer.filled; check("materials_exact", left == formed && (formed == 0 || BlueprintMod.placement.visible.values().stream().anyMatch(s -> s.is(net.minecraft.world.level.block.Blocks.WATER))), "left over: " + left + ", sources that formed by themselves: " + formed); look(); ctx.takeScreenshot("4-finished"); if (SHOW) showRound(w);
 		}
 	}
 

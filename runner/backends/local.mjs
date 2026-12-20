@@ -67,7 +67,7 @@ function run(a) {
     else {
       const c = JSON.parse(readFileSync(file, 'utf8')), cwd = join(ROOT, project, 'build/run/clientGameTest'), q = x => '"' + x.replace(/\\/g, '\\\\') + '"', args = join(ROOT, project, 'build/client-classpath.txt'); mkdirSync(cwd, { recursive: true });
       writeFileSync(args, '-classpath\n' + q(c.classpath.join(';')) + '\n');
-      r = spawnSync(join(JDK, 'bin/java.exe'), ['-Xmx' + (process.env.BP_HEAP ?? '1300M'), ...c.jvm.filter(x => !x.startsWith('@')), '@' + args, c.main, ...c.args], { ...opt, cwd, env: { ...env, ...c.env } }); r.stdout = (g.stdout ?? '') + (r.stdout ?? '');
+      r = spawnSync(join(JDK, 'bin/java.exe'), ['-Xmx' + (process.env.BP_HEAP ?? '1300M'), ...c.jvm.filter(x => !x.startsWith('@')), '@' + args, c.main, ...c.args, ...(process.env.BP_SHOW === '1' ? ['--width', '1600', '--height', '900'] : [])], { ...opt, cwd, env: { ...env, ...c.env } }); r.stdout = (g.stdout ?? '') + (r.stdout ?? '');
     }
   }
   writeFileSync(join(dir, 'client.log'), (r.stdout ?? '') + (r.stderr ?? ''));
