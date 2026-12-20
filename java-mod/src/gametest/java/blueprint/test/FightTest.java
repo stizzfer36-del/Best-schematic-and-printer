@@ -55,6 +55,8 @@ final class FightTest {
 			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } t.check("danger_in_range", inside >= fought * .9, inside + " of " + fought + " fights lost what was predicted"); if (wants("kinds")) kinds(); if (wants("off")) off(); if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
 		}
 	}
+	/** Opened directly, however many files lie in the folder. */
+	private void house() { ctx.runOnClient(c -> { try { BlueprintMod.load(java.nio.file.Path.of(System.getenv("BP_FIXTURES")).resolve("house.litematic")); } catch (Exception e) { throw new IllegalStateException(e); } }); }
 	private static boolean wants(String n) { return ONLY.contains("") || ONLY.contains(n); }
 
 	private void fight(Case c) {
@@ -122,7 +124,7 @@ final class FightTest {
 	private void off() throws Exception {
 		long was = pr.seed; long[] ticks = new long[2]; int[] looks = new int[2]; try {
 			for (int k = 0; k < 2; k++) {
-				boolean on = k == 1; arena(); t.importIt("house.litematic", false); t.give(w, 0); t.hunger(w, 20, 5); ctx.waitTicks(5); ctx.runOnClient(c -> { pr.seed = 4711; BlueprintMod.care.fight(on); }); t.menu(); t.press("Start Printer"); for (; ticks[k] < 20 * 60 * 10 && pr.on(); ticks[k]++) ctx.waitTick(); String status = pr.status; stop(); looks[k] = pr.fightLooks;
+				boolean on = k == 1; arena(); house(); t.give(w, 0); t.hunger(w, 20, 5); ctx.waitTicks(5); ctx.runOnClient(c -> { pr.seed = 4711; BlueprintMod.care.fight(on); }); t.menu(); t.press("Start Printer"); for (; ticks[k] < 20 * 60 * 10 && pr.on(); ticks[k]++) ctx.waitTick(); String status = pr.status; stop(); looks[k] = pr.fightLooks;
 				t.check("house_fighting_" + (on ? "on" : "off"), status.equals("complete") && pr.fights.isEmpty() && (on ? looks[k] > 0 : looks[k] == 0 && pr.danger() == 0), status + " in " + ticks[k] + " ticks, the fighting part looked " + looks[k] + " times, " + pr.inputs + " inputs " + pr.problems); t.compare(w, "house_fighting_" + (on ? "on" : "off"));
 			}
 		} finally { ctx.runOnClient(c -> { pr.seed = was; BlueprintMod.care.fight(true); }); }
@@ -130,7 +132,7 @@ final class FightTest {
 
 	/** A whole house with visitors on the way to it from the start: the work is interrupted, and the house must come out complete. */
 	private void build() throws Exception {
-		BlockPos o = arena(); t.importIt("house.litematic", false); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); t.give(w, 0); for (String s : List.of("armor.head iron_helmet", "armor.chest iron_chestplate", "armor.legs iron_leggings", "armor.feet iron_boots")) cmd("item replace entity @a " + s.replace(" ", " with minecraft:")); cmd("give @a minecraft:iron_sword"); cmd("give @a minecraft:bread 16"); t.hunger(w, 20, 5); ctx.waitTicks(5);
+		BlockPos o = arena(); house(); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); t.give(w, 0); for (String s : List.of("armor.head iron_helmet", "armor.chest iron_chestplate", "armor.legs iron_leggings", "armor.feet iron_boots")) cmd("item replace entity @a " + s.replace(" ", " with minecraft:")); cmd("give @a minecraft:iron_sword"); cmd("give @a minecraft:bread 16"); t.hunger(w, 20, 5); ctx.waitTicks(5);
 		int n = 0; for (String m : List.of("zombie 18 " + ADULT, "zombie 34 " + ADULT, "skeleton 14 " + BOW, "spider 15", "husk 26 " + ADULT, "creeper 14")) summon(o, m, 1 + n++ * 1.05, 0); int all = alive();
 		t.menu(); t.press("Start Printer"); long from = Speed.now(); for (int k = 0; k < 20 * 60 * 10 && pr.on(); k++) ctx.waitTick(); String status = pr.status; stop(); t.check("build_under_attack", status.equals("complete") && !pr.fights.isEmpty() && health() > 0, status + " in " + (Speed.now() - from) / 1_000_000_000L + " s, " + want.size() + " blocks, " + (all - alive()) + "/" + all + " mobs dead, health " + health() + ", fights " + pr.fights + " " + pr.problems); t.compare(w, "build_under_attack");
 	}
