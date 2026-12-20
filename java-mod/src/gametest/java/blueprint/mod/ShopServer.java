@@ -3,7 +3,6 @@ package blueprint.mod;
 import blueprint.mod.shop.View;
 import blueprint.test.shop.Practice;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.tree.CommandNode;
 import io.netty.channel.*;
 import java.util.*;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -38,26 +37,33 @@ import net.minecraft.world.scores.criteria.ObjectiveCriteria;
 
 /** Puts a practice shop behind the real things of the game, on the server side: real commands, chest menus, signs, anvils, dialogs, chat links, a villager, the scoreboard. What the client sees of it comes over the connection like on any server. */
 public final class ShopServer implements Practice.Body {
-	static ShopServer now; private static boolean set, sending; /** Commands of chat links that the server does not announce. */ private static boolean hide;
-	final Practice p; private final MinecraftServer server; private ServerPlayer me; private final List<String> said = new ArrayList<>(); private Object shown; private boolean own, quiet; private int linked; private List<String> board = List.of(); private final Set<String> mine = new HashSet<>(); Entity villager; private SimpleContainer box; private BlockPos sign;
+	static ShopServer now; private static boolean set; /** Commands of chat links that the server does not announce. */ private static boolean hide;
+	final Practice p; private final MinecraftServer server; private ServerPlayer me; private final List<String> said = new ArrayList<>(); private Object shown; private boolean own, quiet; private int linked; private List<String> board = List.of(); Entity villager; private SimpleContainer box; private BlockPos sign;
 	ShopServer(MinecraftServer s, Practice p) { server = s; this.p = p; me = s.getPlayerList().getPlayers().get(0); p.body = this; }
 
 	/** Server thread. */
 	void open(boolean secret) {
 		if (!set) { set = true; events(); } hide = secret; now = this; me.getInventory().clearContent(); p.has().forEach((i, n) -> { for (int k = n; k > 0; k -= 64) give(Practice.plain(i, Math.min(64, k))); }); p.harm.clear(); p.got.clear();
-		var d = tree();
-		p.offered().forEach((name, subs) -> {
-			if (d.getRoot().getChild(name) != null) return; mine.add(name); var l = Commands.literal(name).executes(c -> run(name)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + StringArgumentType.getString(c, "text"))));
-			for (String s : subs) if (!s.startsWith("<")) l.then(Commands.literal(s).executes(c -> run(name + " " + s)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + s + " " + StringArgumentType.getString(c, "text"))))); d.register(l);
-		});
-		for (String s : List.of("shopclick", "shoplink")) { mine.add(s); d.register(Commands.literal(s).requires(c -> !hide || !sending).then(Commands.argument("n", StringArgumentType.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgumentType.getString(c, "n")); if (s.equals("shoplink")) p.link(n); else { Object o = shown; shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; }))); }
-		sending = true; server.getCommands().sendCommands(me); sending = false; sync();
+		old = boxes(server.getCommands()); Object[] all = boxes(tree(true)), told = boxes(tree(!hide)); boxes(server.getCommands(), told[0], all[1]); server.getCommands().sendCommands(me); sync();
 	}
+	private Object[] old;
 	void shut() {
-		if (me.containerMenu != me.inventoryMenu) { own = true; me.closeContainer(); own = false; } if (villager != null) villager.discard(); now = null; var b = server.getScoreboard(); var o = b.getObjective("shopboard"); if (o != null) b.removeObjective(o);
-		for (String f : List.of("children", "literals", "arguments")) try { var x = CommandNode.class.getDeclaredField(f); x.setAccessible(true); ((Map<?, ?>) x.get(tree().getRoot())).keySet().removeAll(mine); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } server.getCommands().sendCommands(me);
+		if (me.containerMenu != me.inventoryMenu) { own = true; me.closeContainer(); own = false; } if (villager != null) villager.discard(); now = null; var b = server.getScoreboard(); var o = b.getObjective("shopboard"); if (o != null) b.removeObjective(o); boxes(server.getCommands(), old); server.getCommands().sendCommands(me);
 	}
-	@SuppressWarnings("unchecked") private com.mojang.brigadier.CommandDispatcher<CommandSourceStack> tree() { for (Class<?> c = Commands.class; c != null; c = c.getSuperclass()) for (var f : c.getDeclaredFields()) if (f.getType() == com.mojang.brigadier.CommandDispatcher.class) try { f.setAccessible(true); return (com.mojang.brigadier.CommandDispatcher<CommandSourceStack>) f.get(server.getCommands()); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } throw new IllegalStateException("no command tree"); }
+	/** The commands of the game and those of this shop. links: with the ones behind chat links and buttons. */
+	private Commands tree(boolean links) {
+		return new Commands(d -> {
+			Commands.registerVanillaCommands(d, Commands.CommandSelection.INTEGRATED, Commands.createValidationContext());
+			p.offered().forEach((name, subs) -> {
+				if (d.getRoot().getChild(name) != null) return; var l = Commands.literal(name).executes(c -> run(name)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + StringArgumentType.getString(c, "text"))));
+				for (String s : subs) if (!s.startsWith("<")) l.then(Commands.literal(s).executes(c -> run(name + " " + s)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + s + " " + StringArgumentType.getString(c, "text"))))); d.register(l);
+			});
+			if (links) for (String s : List.of("shopclick", "shoplink")) d.register(Commands.literal(s).then(Commands.argument("n", StringArgumentType.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgumentType.getString(c, "n")); if (s.equals("shoplink")) p.link(n); else { Object o = shown; shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; })));
+		});
+	}
+	private static final List<String> BOXES = List.of("suggestionBox", "parseBox");
+	private static Object[] boxes(Commands c) { try { Object[] r = new Object[2]; for (int i = 0; i < 2; i++) { var f = Commands.class.getDeclaredField(BOXES.get(i)); f.setAccessible(true); r[i] = f.get(c); } return r; } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
+	private static void boxes(Commands c, Object... to) { try { for (int i = 0; i < 2; i++) { var f = Commands.class.getDeclaredField(BOXES.get(i)); f.setAccessible(true); f.set(c, to[i]); } } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
 	private int run(String line) { if (shown instanceof Practice.Dlg) { p.dialog = null; shown = null; } p.command(line); sync(); return 1; }
 	private static void events() {
 		ServerTickEvents.END_SERVER_TICK.register(s -> { if (now != null) now.tick(); });

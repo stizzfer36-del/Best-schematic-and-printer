@@ -49,6 +49,9 @@ public abstract class Practice {
 	/** A purchase by somebody who knows this shop, for the test of learning by watching: each step is done by the test through the same clicks. Null when the shop has none. */
 	public List<String> lesson() { return null; }
 
+	/** The same for placing one order; null when nothing can be ordered. */
+	public List<String> orderLesson() { return null; }
+
 	public void click(int at, int button) {
 		clicks++; if (box == null || at < 0 || at >= box.item.length) { wrong++; return; } Act a = box.act[at]; if (a == null) { wrong++; return; } a.on(button);
 	}

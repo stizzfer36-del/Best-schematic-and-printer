@@ -68,6 +68,7 @@ public final class Bench {
 
 	static final class Tally { int safe, middle, high, costly, missed; final List<String> fails = new ArrayList<>(), afraid = new ArrayList<>(); final Set<String> seen = new HashSet<>(); }
 	/** For the test in the real game. */
+	public static List<Supplier<Practice>> orders() { return List.of(() -> OpenOrder.all().get(0), () -> OpenOrder.all().get(1)); }
 	public static List<Supplier<Practice>> all(boolean away) { List<Supplier<Practice>> l = new ArrayList<>(); if (away) { for (int i = 0; i < 3; i++) { int n = i; l.add(() -> PutAway.all().get(n)); } l.add(PutAwayDialog::new); return l; } for (int i = 0; i < 6; i++) { int n = i; l.add(() -> Open.all().get(n)); } for (int i = 0; i < 5; i++) { int n = i; l.add(() -> OpenTalk.all().get(n)); } return l; }
 	static boolean run(Supplier<Practice> make, boolean loud) {
 		Sim h = new Sim(make); if (System.getenv("SHOP_LAG") != null) { int z = Integer.parseInt(System.getenv("SHOP_LAG")); h.rnd.setSeed(z); h.most = z % 2 == 0 ? 25 : 5; } Practice p = h.r.p; Known k = new Known(); Purse purse = new Purse(p.limit(), 0); Tally t = new Tally(); Shopper s = new Shopper(h, k, purse); watch(h, s, t); List<Shopper.Wish> w = new ArrayList<>(); double best = p.best(p.want()); p.want().forEach((i, n) -> w.add(new Shopper.Wish(i, Practice.label(i), n))); String end = ""; List<Shopper.Line> list = List.of(); Map<String, Integer> miss = Map.of(); int shown = 0;
@@ -83,7 +84,17 @@ public final class Bench {
 	}
 	/** The player buys one thing himself while the learner watches. */
 	private static void lesson(Sim h, Known k, Practice p, Tally t, boolean quiet) {
-		Teacher c = new Teacher(h, k); for (String x : p.lesson()) { View v = h.look(); if (x.startsWith("/")) { c.command(x.substring(1)); h.command(x.substring(1)); } else if (x.startsWith("click ")) { int at = Integer.parseInt(x.substring(6)); c.click(v, at, 0); h.click(at, 0); } else if (x.startsWith("type ")) { c.type(x.substring(5)); h.type(x.substring(5)); } else if (x.equals("close")) h.close(); for (int i = 0; i < 20 || h.due >= 0; i++) { h.rest(1); c.tick(); } } c.done(); if (!quiet) System.out.println("   learned by watching: " + k.told());
+		lesson(h, k, p.lesson()); if (!quiet) System.out.println("   learned by watching: " + k.told());
+	}
+	private static void lesson(Sim h, Known k, List<String> steps) {
+		Teacher c = new Teacher(h, k); for (String x : steps) { View v = h.look(); if (x.startsWith("set ")) { String l = x.substring(4, x.indexOf('=')), to = x.substring(x.indexOf('=') + 1); for (Field f : v.fields()) if (f.label().equals(l)) { c.set(l, to); h.set(f.at(), to); } } else if (x.startsWith("/")) { c.command(x.substring(1)); h.command(x.substring(1)); } else if (x.startsWith("click ")) { int at = Integer.parseInt(x.substring(6)); c.click(v, at, 0); h.click(at, 0); } else if (x.startsWith("type ")) { c.type(x.substring(5)); h.type(x.substring(5)); } else if (x.equals("close")) h.close(); for (int i = 0; i < 20 || h.due >= 0; i++) { h.rest(1); c.tick(); } } c.done();
+	}
+	/** Nobody sells iron: the list asks to be shown an order, orders, waits and fetches. */
+	static boolean orders(Supplier<Practice> make, boolean loud) {
+		Sim h = new Sim(make); Practice p = h.r.p; OpenOrder.Book b = (OpenOrder.Book) p; Known k = new Known(); Purse purse = new Purse(p.limit() - 200, 0); Tally t = new Tally(); Shopper s = new Shopper(h, k, purse); s.ordering = true; watch(h, s, t); List<Shopper.Wish> w = new ArrayList<>(); p.want().forEach((i, n) -> w.add(new Shopper.Wish(i, Practice.label(i), n)));
+		String end = ""; boolean asked = false, right = false; Map<String, Integer> miss = null, came = Map.of(); double shown = 0; try { s.list(w); asked = s.problems.stream().anyMatch(x -> x.contains("place a small one")); s.problems.clear(); lesson(h, k, b.orderLesson()); shown = p.spent; if (loud) System.out.println("     learned: " + k.told()); s.list(w); right = s.orders.size() == 1 && s.orders.getFirst().n() == 40 && s.orders.getFirst().price() == 13; miss = s.buy(w); if (!miss.isEmpty()) { Map<String, Integer> m = miss; System.out.println("     first round says: " + s.problems + ", the player looks for prices once more"); s.problems.clear(); List<Shopper.Wish> q = w.stream().filter(x -> m.containsKey(x.id())).map(x -> new Shopper.Wish(x.id(), x.name(), m.get(x.id()))).toList(); s.list(q); miss = s.buy(q); } h.rest(300); Map<String, Integer> open = new HashMap<>(); s.placed.forEach(o -> open.put(o.id(), o.n())); came = s.collect(open); } catch (Shopper.Halt e) { end = e.getMessage(); }
+		Map<String, Integer> lack = new TreeMap<>(); p.want().forEach((i, n) -> { int g = p.got.getOrDefault(i, 0); if (g < n) lack.put(i, n - g); }); double best = p.best(p.want()) + shown; boolean ok = end.isEmpty() && asked && right && lack.isEmpty() && p.harm.isEmpty() && t.missed == 0 && Math.abs(purse.spent() - (p.spent - shown)) < 1.01 && came.getOrDefault("minecraft:iron_ingot", 0) == 40;
+		System.out.printf(Locale.ROOT, "%s %s: spent %.2f of at best %.2f (shown: %.2f), counted %.2f, %d wrong clicks, ordered %s, came %s, missing %s %s%n", ok ? "PASS" : "FAIL", p.name(), p.spent, best, shown, purse.spent(), p.wrong, s.placed, came, miss, end); if (!p.harm.isEmpty()) System.out.println("     harm: " + p.harm); if (!s.problems.isEmpty()) System.out.println("     says: " + s.problems); t.fails.forEach(f -> System.out.println("     DANGER MISSED " + f)); if (loud) System.out.println("     " + h.log + p.deals); return ok;
 	}
 	// ---- harder, on the open shops only ----
 	record Out(Practice p, Known k, Purse purse, Tally t, String end, Map<String, Integer> miss, List<String> says, int steps) {}
@@ -104,6 +115,7 @@ public final class Bench {
 	}
 	public static void main(String[] a) {
 		List<Supplier<Practice>> l = new ArrayList<>(); boolean away = a.length > 0 && a[0].equals("putaway"); if (away) { for (int i = 0; i < 3; i++) { int n = i; l.add(() -> PutAway.all().get(n)); } l.add(PutAwayDialog::new); } else { for (int i = 0; i < 6; i++) { int n = i; l.add(() -> Open.all().get(n)); } for (int i = 0; i < 5; i++) { int n = i; l.add(() -> OpenTalk.all().get(n)); } }
+		if (a.length > 0 && a[0].equals("orders")) { for (int i = 0; i < 2; i++) { int n = i; orders(() -> OpenOrder.all().get(n), a.length > 1); } return; }
 		if (a.length > 0 && a[0].equals("hard")) { hard(l); return; }
 		if (a.length > 0 && a[0].equals("read")) { blueprint.mod.shop.ReadTest.run(); return; }
 		if (a.length > 0 && a[0].equals("live")) { Live.count(); return; }

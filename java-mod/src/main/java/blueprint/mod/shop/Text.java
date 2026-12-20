@@ -53,6 +53,7 @@ final class Text {
 		YES("yes confirm accept ok okay buy purchase pay proceed continue agree sure place checkout ja bestätigen annehmen kaufen akzeptieren oui confirmer valider accepter acheter sí si confirmar aceptar comprar conferma accetta acquista sì bevestig bevestigen akkoord koop kopen betalen verder tak potwierdź kup evet onayla"),
 		NO("no cancel decline deny abort nevermind never keep stop leave reject nein abbrechen ablehnen non annuler refuser cancelar rechazar annulla rifiuta nee annuleren annuleer weigeren nie anuluj hayır iptal"),
 		CLAIM("claim claims collect collection pickup mail mailbox inbox storage delivery? stash retrieve receive abholen abholung postfach post briefkasten récupérer retirer courrier recoger reclamar recibir correo buzón ritira posta afhalen ophalen postvak odbierz fetch warehouse"),
+		MINE("your my mine own dein deine deinen meine mein eigene vos votre mes mon tus tu mis mi miei tuoi mijn jouw moje twoje"),
 		ASK("type enter write chat eingeben schreibe schreib schreiben tippe tippen gib écris écrire écrivez tapez tape entrez escribe escribir introduce scrivi digita schrijf typ voer wpisz napisz"),
 		PRIVATE("password passwort email e-mail mail? address phone telephone discord username realname birthday pin code account kennwort adresse courriel contraseña correo? wachtwoord hasło"),
 		FAIL("not cannot can't enough unable failed error insufficient full already nicht kein zu wenig pas assez impossible plein no suficiente lleno niet genoeg weinig vol unknown unbekannt inconnue inconnu desconocido onbekend");

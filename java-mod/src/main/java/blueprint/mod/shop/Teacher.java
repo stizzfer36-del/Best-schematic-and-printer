@@ -6,22 +6,31 @@ import java.util.*;
 
 /** Watches the player buy one thing and learns from it: how to get there, what an offer looks like, which number is the price, how it is confirmed, where the balance stands. Does nothing itself. */
 public final class Teacher {
-	private record Step(String how, View before, Slot slot, int button) {}
+	private record Step(String how, View before, Slot slot, int button, String ask) {}
 	private final Hands h; private final Known k; private final List<Step> steps = new ArrayList<>(); private Map<String, Integer> bag; private List<String> board; private int heard; private View last; private boolean learned;
 	public Teacher(Hands h, Known k) { this.h = h; this.k = k; mark(); }
 	private void mark() { bag = count(); board = h.look().board(); heard = h.heard(); }
 	private Map<String, Integer> count() { Map<String, Integer> m = new TreeMap<>(); for (Stack s : h.bag()) if (s != null) m.merge(s.id(), s.count(), Integer::sum); return m; }
 	public boolean learned() { return learned; }
 	/** Each of these just before it takes effect. */
-	public void command(String line) { steps.clear(); mark(); steps.add(new Step("cmd " + line.trim(), h.look(), null, 0)); }
-	public void click(View v, int at, int button) { Slot s = v.slot(at); if (s != null && !s.own() && s.item() != null) steps.add(new Step("click " + Page.sign(s.item()), v, s, button)); }
-	public void type(String text) { steps.add(new Step("type " + text, h.look(), null, 0)); }
-	public void set(String label, String value) { steps.add(new Step("set " + Text.low(label) + "=" + value, h.look(), null, 0)); }
+	public void command(String line) { steps.clear(); mark(); steps.add(new Step("cmd " + line.trim(), h.look(), null, 0, "")); from = h.heard(); }
+	private int from; /** What the shop asked since the last step, and what was pressed to get there. */ private String ask() { String q = String.join(" ", h.heard(from)); from = h.heard(); return (steps.isEmpty() || steps.getLast().slot == null ? "" : Text.clean(steps.getLast().slot.item().name()) + " ") + q; }
+	public void click(View v, int at, int button) { Slot s = v.slot(at); if (s != null && !s.own() && s.item() != null) steps.add(new Step("click " + Page.sign(s.item()), v, s, button, ask())); }
+	public void type(String text) { steps.add(new Step("type " + text, h.look(), null, 0, ask())); }
+	public void set(String label, String value) { steps.add(new Step("set " + Text.low(label) + "=" + value, h.look(), null, 0, label)); }
 	/** Every tick. */
 	public void tick() {
-		View v = h.look(); if (v.shown().isEmpty() && v.open()) return; last = v; Map<String, Integer> now = count(); String id = null; int n = 0; boolean less = false; for (var e : now.entrySet()) { int d = e.getValue() - bag.getOrDefault(e.getKey(), 0); if (d > 0) { id = e.getKey(); n = d; } } for (var e : bag.entrySet()) less |= now.getOrDefault(e.getKey(), 0) < e.getValue(); if (id != null && !steps.isEmpty()) { if (!less) learn(id, n, v); steps.clear(); mark(); }
+		View v = h.look(); if (!steps.isEmpty()) ordered(v.board(), false); if (v.shown().isEmpty() && v.open()) return; last = v; Map<String, Integer> now = count(); String id = null; int n = 0; boolean less = false; for (var e : now.entrySet()) { int d = e.getValue() - bag.getOrDefault(e.getKey(), 0); if (d > 0) { id = e.getKey(); n = d; } } for (var e : bag.entrySet()) less |= now.getOrDefault(e.getKey(), 0) < e.getValue(); if (id != null && !steps.isEmpty()) { if (!less) learn(id, n, v); steps.clear(); mark(); }
 	}
-	public void done() { tick(); steps.clear(); }
+	public void done() { tick(); if (!steps.isEmpty()) ordered(h.heard(from), true); steps.clear(); }
+	/** Money went, nothing came, and item, amount and price were filled in: he placed an order. */
+	private void ordered(List<String> now, boolean said) {
+		if (steps.size() < 3 || !count().equals(bag)) return; List<Double> paid = new ArrayList<>(); if (said) for (String l : now) for (Text.Num x : Text.numbers(l, k.comma())) paid.add(x.value()); else for (String a : board) for (String b : now) if (Text.shape(a).equals(Text.shape(b))) { var x = Text.numbers(a, k.comma()); var y = Text.numbers(b, k.comma()); for (int i = 0; i < Math.min(x.size(), y.size()); i++) if (y.get(i).value() < x.get(i).value()) paid.add(x.get(i).value() - y.get(i).value()); }
+		List<String> how = new ArrayList<>(), ask = new ArrayList<>(); for (Step s : steps) { String x = s.how; if (s.slot != null && !said(s)) { Stack t = s.slot.item(); String is = t.bare() ? Page.resolve(t, h.names()) : t.renamed() ? null : t.id(); if (is != null) x = "pick " + is; } how.add(x); ask.add(s.ask); }
+		for (double p : paid) { double[] np = new double[2]; List<String> w = Orders.general(how, ask, p, np, h.names()); if (w == null) continue; k.learn("order way", String.join(Orders.THEN, w), .9); k.dirty = true; learned = true; steps.clear(); mark(); return; }
+	}
+	/** It stands there with a price: an offer or an order of somebody, not a choice of things. */
+	private boolean said(Step s) { for (Page.Offer o : new Page(s.before, k, h.names()).offers) if (o.at() == s.slot.at()) return true; return false; }
 
 	private void learn(String id, int n, View after) {
 		// the numbers beside the screen that fell, and by how much

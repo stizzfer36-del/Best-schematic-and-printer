@@ -95,9 +95,9 @@ final class ShopHands implements Hands {
 	// ---- dialogs: the data says what there is, the widgets hold what is filled in ----
 	private static void all(Collection<? extends GuiEventListener> in, List<AbstractWidget> to) { for (GuiEventListener g : in) { if (g instanceof ContainerEventHandler c && !(g instanceof AbstractSelectionList)) all(c.children(), to); else if (g instanceof AbstractWidget w) to.add(w); } }
 	private static boolean input(AbstractWidget w) { return w instanceof EditBox || w instanceof MultiLineEditBox || w instanceof AbstractCycleButton || w instanceof Checkbox || w instanceof AbstractSliderButton; }
-	private static List<AbstractWidget> inputs(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> !input(w)); return l; }
+	static List<AbstractWidget> inputs(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> !input(w)); return l; }
 	/** The buttons with words on them, in their order. The sign with the exclamation mark is the game's own. */
-	private static List<AbstractWidget> buttons(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> input(w) || !(w instanceof AbstractButton) || !w.isVisible() || w instanceof ImageButton || w.getMessage().getString().isBlank()); return l; }
+	static List<AbstractWidget> buttons(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> input(w) || !(w instanceof AbstractButton) || !w.isVisible() || w instanceof ImageButton || w.getMessage().getString().isBlank()); return l; }
 	private static List<ActionButton> actions(Dialog g) { List<ActionButton> l = new ArrayList<>(); switch (g) { case SimpleDialog d -> l.addAll(d.mainActions()); case MultiActionDialog d -> l.addAll(d.actions()); default -> { } } if (g instanceof ButtonListDialog b) b.exitAction().ifPresent(l::add); return l; }
 	private void dialog(DialogScreen<?> d, Dialog g, List<View.Slot> slots, List<String> text, List<Field> fields) {
 		List<ActionButton> acts = actions(g); int at = 0; for (AbstractWidget w : buttons(d)) {

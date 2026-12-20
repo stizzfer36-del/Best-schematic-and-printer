@@ -46,16 +46,27 @@ public final class ShopCheck {
 	private void one(Supplier<Practice> make, String mark, boolean secret) {
 		Practice p = open(make, secret); fresh(p, p.limit()); Map<String, Integer> had = bag(); int ticks = 0; String name = mark + p.name(), taught = "";
 		boolean began = ctx.computeOnClient(c -> shop.find()); ticks += run(12000); ctx.waitTicks(3); boolean back = menuBack(); List<Shopper.Line> list = ctx.computeOnClient(c -> shop.list()); double looking = p.spent; System.out.println("BPINFO " + name + " list: " + list + " " + pr.status + " " + answer());
-		if ((list.isEmpty() || list.stream().anyMatch(l -> l.can() < l.need()) || ctx.computeOnClient(c -> shop.shopper() != null && shop.shopper().doubtful())) && p.lesson() != null) { taught = ", had to be shown"; teach(p); had = bag(); ctx.runOnClient(c -> { shop.again(); shop.find(); }); ticks += run(12000); ctx.waitTicks(3); menuBack(); System.out.println("BPINFO " + name + " list after being shown: " + ctx.computeOnClient(c -> shop.list()) + answer()); }
+		if ((list.isEmpty() || list.stream().anyMatch(l -> l.can() < l.need()) || ctx.computeOnClient(c -> shop.shopper() != null && shop.shopper().doubtful())) && p.lesson() != null) { taught = ", had to be shown"; teach(p, p.lesson()); had = bag(); ctx.runOnClient(c -> { shop.again(); shop.find(); }); ticks += run(12000); ctx.waitTicks(3); menuBack(); System.out.println("BPINFO " + name + " list after being shown: " + ctx.computeOnClient(c -> shop.list()) + answer()); }
 		double lesson = p.spent; boolean buys = ctx.computeOnClient(c -> shop.ready() && shop.buy()); ticks += run(24000); ctx.waitTicks(20); back &= menuBack(); Map<String, Integer> lack = new TreeMap<>(), now = bag(); for (var e : p.want().entrySet()) { int g = now.getOrDefault(e.getKey(), 0) - had.getOrDefault(e.getKey(), 0); if (g < Math.min(e.getValue(), p.most(e.getKey()))) lack.put(e.getKey(), e.getValue() - g); }
 		double counted = ctx.computeOnClient(c -> shop.spent()), best = p.best(p.want()); boolean ok = began && buys && back && looking == 0 && lack.isEmpty() && p.harm.isEmpty() && p.spent - lesson <= counted + .01 && counted <= p.limit() + .01 && screen() == null;
 		check.that(name, ok, String.format(Locale.ROOT, "%sspent %.2f of at best %.2f%s, counted %.2f of %.0f, %d clicks %d wrong %d commands, %.0f s%s%s%s", buys ? "" : "DID NOT BUY, ", p.spent, best, best > 0 ? String.format(Locale.ROOT, " (%+.1f%%)", (p.spent / best - 1) * 100) : "", counted, p.limit(), p.clicks, p.wrong, p.commands, ticks / 20.0, taught, lack.isEmpty() ? "" : ", missing " + lack, p.harm.isEmpty() ? "" : ", HARM " + p.harm) + (looking == 0 ? "" : ", LOOKING COST " + looking) + (back ? "" : ", menu did not come back") + " | " + pr.status + " " + answer() + (screen() == null ? "" : " still open: " + screen())); shut();
 	}
+	/** Nobody sells iron here: it asks to be shown an order, places one, and fetches what came. */
+	private void order(Supplier<Practice> make) {
+		Practice p = open(make, false); fresh(p, p.limit() - 200); ctx.runOnClient(c -> { shop.orders(true); shop.find(); }); run(12000); ctx.waitTicks(3); menuBack(); boolean asked = answer().stream().anyMatch(x -> x.contains("place a small one")); double before = p.spent; teach(p, p.orderLesson()); double shown = p.spent; boolean knows = ctx.computeOnClient(c -> shop.known().is("order way") != null);
+		String said = ""; boolean listed = false; for (int round = 0; round < 3; round++) { ctx.runOnClient(c -> shop.find()); run(12000); ctx.waitTicks(3); menuBack(); listed |= answer().stream().anyMatch(x -> x.contains("in advance")); said += answer() + " "; if (ctx.computeOnClient(c -> shop.ready() && shop.buy())) { run(24000); ctx.waitTicks(3); menuBack(); said += answer() + " "; } ctx.waitTicks(260); }
+		Map<String, Integer> lack = new TreeMap<>(); p.want().forEach((i, n) -> { int g = p.got.getOrDefault(i, 0); if (g < n) lack.put(i, n - g); }); double counted = ctx.computeOnClient(c -> shop.spent());
+		check.that(p.name(), before == 0 && asked && knows && listed && lack.isEmpty() && p.harm.isEmpty() && Math.abs(counted - (p.spent - shown)) < 1.01, String.format(Locale.ROOT, "asked to be shown: %s, learned: %s, in the list first: %s, spent %.2f (shown %.2f), counted %.2f, missing %s, harm %s | %s", asked, knows, listed, p.spent, shown, counted, lack, p.harm, said)); ctx.runOnClient(c -> shop.orders(false)); shut();
+	}
 	/** The test plays the player: real commands, real clicks with the mouse, while it watches. */
-	private void teach(Practice p) {
-		ctx.runOnClient(c -> shop.showing(true)); ctx.waitTicks(2); for (String x : p.lesson()) {
-			if (x.startsWith("/")) ctx.runOnClient(c -> c.getConnection().sendCommand(x.substring(1))); else if (x.startsWith("type ")) ctx.runOnClient(c -> c.getConnection().sendChat(x.substring(5))); else if (x.equals("close")) { if (screen() != null) ctx.getInput().pressKey(InputConstants.KEY_ESCAPE); }
+	private void teach(Practice p, List<String> lesson) {
+		ctx.runOnClient(c -> shop.showing(true)); ctx.waitTicks(2); for (String x : lesson) {
+			if (x.startsWith("/")) ctx.runOnClient(c -> c.getConnection().sendCommand(x.substring(1))); else if (x.startsWith("type ") && screen() instanceof AbstractSignEditScreen) { ctx.getInput().typeChars(x.substring(5)); ctx.waitTicks(2); ctx.getInput().pressKey(InputConstants.KEY_ESCAPE); } else if (x.startsWith("type ")) ctx.runOnClient(c -> c.getConnection().sendChat(x.substring(5))); else if (x.equals("close")) { if (screen() != null) ctx.getInput().pressKey(InputConstants.KEY_ESCAPE); }
 			else if (x.startsWith("click ") && screen() instanceof AbstractContainerScreen<?>) { int at = Integer.parseInt(x.substring(6)); double[] to = ctx.computeOnClient(c -> { AbstractContainerScreen<?> q = (AbstractContainerScreen<?>) c.gui.screen(); var t = q.getMenu().getSlot(at); double g = c.getWindow().getGuiScale(); return new double[]{(get(q, "leftPos") + t.x + 8) * g, (get(q, "topPos") + t.y + 8) * g}; }); ctx.getInput().setCursorPos(to[0], to[1]); ctx.waitTicks(2); ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT); }
+			else if (screen() instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?>) {
+				int at = x.startsWith("click ") ? Integer.parseInt(x.substring(6)) : -1; String label = at < 0 ? x.substring(4, x.indexOf('=')) : ""; double[] to = ctx.computeOnClient(c -> { var t = at >= 0 ? ShopHands.buttons(c.gui.screen()).get(at) : null; if (t == null) for (var y : shop.hands().look().fields()) if (y.label().equals(label)) t = ShopHands.inputs(c.gui.screen()).get(y.at()); double g = c.getWindow().getGuiScale(); return new double[]{(t.getX() + t.getWidth() / 2.0) * g, (t.getY() + t.getHeight() / 2.0) * g}; });
+				ctx.getInput().setCursorPos(to[0], to[1]); ctx.waitTicks(2); ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT); if (at < 0) { ctx.waitTicks(2); ctx.getInput().typeChars(x.substring(x.indexOf('=') + 1)); }
+			}
 			ctx.waitTicks(20);
 		} System.out.println("BPINFO learned by watching: " + ctx.computeOnClient(c -> shop.learned())); ctx.runOnClient(c -> shop.showing(false)); ctx.setScreen(() -> null); ctx.waitTicks(3);
 	}
@@ -97,7 +108,7 @@ public final class ShopCheck {
 	/** list: numbers of shops, "gates", "slow", "away". */
 	public void run(String list) throws Exception {
 		for (String x : list.split("[ ,]+")) {
-			if (x.equals("gates")) gates(); else if (x.equals("away")) for (var m : Bench.all(true)) one(m, "put away ", false);
+			if (x.equals("gates")) gates(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) one(m, "put away ", false);
 			else if (x.equals("slow")) { lag(8); for (int i : new int[]{1, 7, 11}) one(Bench.all(false).get(i - 1), "slow ", false); lag(0); }
 			else { int i = Integer.parseInt(x); one(Bench.all(false).get(i - 1), "", i == 10); }
 		}
