@@ -30,6 +30,12 @@ public final class Printer {
 	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
 	public List<BlockPos> trips;
 	public void pick(Feel.Profile p) { feel.profile(p); }
+	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in a single-player world that is not opened to others and has nobody else in it. */
+	public String mistakesOff() {
+		Minecraft mc = Minecraft.getInstance(); if (!feel.mistakes()) return "switched off"; var s = mc.getSingleplayerServer();
+		return !mc.hasSingleplayerServer() || s == null ? "only in single-player" : s.isPublished() || mc.getConnection() == null || mc.getConnection().getOnlinePlayers().size() > 1 ? "this world is open to others" : null;
+	}
+	public int mistakesMade;
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
 	/** One thing after the other (platform, wall, machine), each finished before the next. Off: the whole blueprint layer by layer. */
@@ -248,7 +254,7 @@ public final class Printer {
 		boolean walk(BlockPos stance, Planner.Flood now, Work work) {
 			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
-			long set = age;
+			long set = age; Vec3 from0 = mc.player.position();
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(); boolean hop = false, ok = false; double whole = -1;
 			for (;;) {
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
@@ -277,6 +283,7 @@ public final class Printer {
 				if (work != null && ahead > 0 && shot == null && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
 				tick();
 			}
+			if (ok && work != null) { Vec3 m = mc.player.position().subtract(from0); double len = Math.hypot(m.x, m.z); if (len > 3) stepPast(stance, now, m.x / len, m.z / len); }
 			halt(); if (!ok) { // this step, and the one it was really at, are not taken the same way again
 				BlockPos b = path.get(at), a = at == 0 ? now.from : path.get(at - 1), me = feet(); routes.failed(a, b, built.size()); int i = path.indexOf(me); if (i >= 0 && i + 1 < path.size()) routes.failed(me, path.get(i + 1), built.size()); else if (me.equals(now.from)) routes.failed(me, path.getFirst(), built.size());
 				JsonObject o = new JsonObject(); o.addProperty("failed", a.toShortString() + " -> " + b.toShortString()); o.addProperty("stuck", me.toShortString()); chose(o); ease(); shot = null; return false;
@@ -316,6 +323,7 @@ public final class Printer {
 		Vec3 eyes(boolean low) { if (lift > 0) return mc.player.position().add(0, 1.62 + lift, 0); return low == mc.player.isCrouching() ? mc.player.getEyePosition() : mc.player.position().add(0, low ? Planner.CROUCH_EYE : 1.62, 0); }
 		Shot choose(Work job, BlockPos here, List<BlockPos> path, BlockPos stance, boolean low) { Planner.crouching = low; seeing(); try { return choose1(job, here, path, stance, low); } finally { Planner.crouching = true; Planner.viewYaw = Double.NaN; } }
 		private void seeing() { Planner.viewYaw = mc.player.getYRot(); Planner.viewPitch = mc.player.getXRot(); }
+		private int sweep; private float lastYaw; // which way round the last clicks went
 		Shot choose1(Work job, BlockPos here, List<BlockPos> path, BlockPos stance, boolean low) {
 			Vec3 eye = eyes(low); float yaw = mc.player.getYRot(), pitch = mc.player.getXRot(); Item inHand = mc.player.getMainHandItem().getItem(); boolean moving = path != null, floor = job.first.getY() <= here.getY(); int mine = depth(here); long began = System.nanoTime();
 			record Cand(BlockPos p, double key, double turn) {} List<Cand> l = new ArrayList<>();
@@ -326,8 +334,9 @@ public final class Printer {
 				int up = things != null && !job.pour ? Math.max(0, p.getY() - job.first.getY()) : 0;
 				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
-				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 30 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
+				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
 			}
+			if (!moving) l.replaceAll(c -> { Vec3 q = Vec3.atCenterOf(c.p).subtract(eyes(low)); double x = Mth.wrapDegrees(yaw(q.x, q.z) - yaw); return new Cand(c.p, c.key + (sweep * x < -8 ? 45 - x * sweep * .5 : 0), c.turn); }); // on round the same way rather than back and forth
 			l.sort(Comparator.comparingDouble(Cand::key)); int looked = 0;
 			for (Cand k : l) {
 				BlockPos p = k.p; BlockState w = want.get(p), s = level.getBlockState(p); if (moving) { if (System.nanoTime() - began > 5_000_000 || ++looked > 30) return null; } else { breathe(); eye = eyes(low); }
@@ -377,8 +386,31 @@ public final class Printer {
 			boolean ok = s.job.pour || level.getBlockState(s.p).getBlock() == s.w.getBlock(); shot = null; if (ok && !s.job.pour) clicked.add(s.p);
 			extra = o -> { o.addProperty("walkingBlocksPerS", Math.round(speed * 100) / 100.0); o.addProperty("cameraDegPerS", Math.round(turning)); o.addProperty("turnedDeg", Math.round(s.from)); o.addProperty("ticksFromChoice", age - s.since); o.addProperty("slotSwapSameTick", swap); o.addProperty("crouched", low); o.addProperty("inAir", air); if (s.job.pour) o.addProperty("rimClosed", rim); };
 			record(s.p, s.w, s.aim, hit, 0, 1, ok ? null : "nothing appeared"); extra = null;
-			rested = age; if (ok) { sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
+			double round = Mth.wrapDegrees(mc.player.getYRot() - lastYaw); if (Math.abs(round) > 8) sweep = (int) Math.signum(round); lastYaw = mc.player.getYRot(); rested = age; if (ok) { sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
 			return ok;
+		}
+
+		private final Random slips = new Random((seed != 0 ? seed : routes.seed) ^ 0x51195L); private long slipAt; private String lastSlip = "";
+		/** Is it time for a small mistake? Rare, well apart, never the same kind twice running, never high up or at an edge. */
+		boolean slip(String kind) {
+			if (slipAt == 0) slipAt = age + 160 + slips.nextInt(160); if (age < slipAt || kind.equals(lastSlip) || deck != null || raised > 0 || mistakesOff() != null || edge(feet())) return false;
+			slipAt = age + 240 + slips.nextInt(240); lastSlip = kind; mistakesMade++; JsonObject o = new JsonObject(); o.addProperty("mistake on purpose", kind); o.addProperty("at", feet().toShortString()); chose(o); return true;
+		}
+		/** Looks a little past the block, sees it, comes back. Nothing is clicked in between. */
+		void lookPast(Shot s) {
+			double x = Mth.wrapDegrees(s.aim.yaw() - mc.player.getYRot()), y = s.aim.pitch() - mc.player.getXRot(), d = Math.hypot(x, y); if (d < 25 || !slip("looked past it")) return; double k = (7 + slips.nextInt(6)) / d;
+			look(s.aim.yaw() + x * k, Math.clamp(s.aim.pitch() + y * k * .5, -85, 85)); for (int i = 0; i < 16 && off() > 1; i++) tick(); ticks(2);
+		}
+		/** Holds the key a moment too long at a stop, ends up a little past the spot and steps back. Only with level floor two blocks on. */
+		void stepPast(BlockPos stance, Planner.Flood now, double ux, double uz) {
+			BlockPos a = BlockPos.containing(stance.getX() + .5 + ux, stance.getY(), stance.getZ() + .5 + uz), b = BlockPos.containing(stance.getX() + .5 + 2 * ux, stance.getY(), stance.getZ() + .5 + 2 * uz);
+			for (BlockPos c : List.of(a, b, new BlockPos(a.getX(), a.getY(), stance.getZ()), new BlockPos(stance.getX(), a.getY(), a.getZ()))) if (!now.contains(c) || edge(c) || Math.abs(Planner.floorY(level, c) - Planner.floorY(level, stance)) > .01) return; if (edge(stance) || !slip("held the key too long")) return;
+			for (int i = 0; i < 3; i++) { steer(ux, uz, false); tick(); } halt(); ticks(4);
+			for (int i = 0; i < 20 && flat(stance) > .25; i++) { steer(stance.getX() + .5 - mc.player.getX(), stance.getZ() + .5 - mc.player.getZ(), false); tick(); } halt(); ticks(2);
+		}
+		/** Clicks before the crosshair is there: at nothing but air, with a plain block in hand and an empty other hand, so the game does nothing. */
+		void clickEarly(Shot s) {
+			if (mc.player.getMainHandItem().getItem() instanceof BlockItem && mc.player.getOffhandItem().isEmpty() && mc.player.raycastHitResult(1, mc.player).getType() == HitResult.Type.MISS && slip("clicked too early")) { press(mc.options.keyUse); half(); release(mc.options.keyUse); tick(); }
 		}
 
 		/** Everything that can be done from this spot, one click after the other: the next one is chosen while the last one is being answered. */
@@ -393,7 +425,8 @@ public final class Printer {
 				}
 				if (slotOf(shot.item()) < 0) { if (hotbar(shot.item()) < 0) { job.skip.add(shot.p); shot = null; continue; } if (tried) { hold(mc.options.keyShift); ticks(2); } }
 				if (!track()) { shot = null; tick(); continue; }
-				atStart(); for (int i = 0; shot != null && !onTarget(); i++) { tick(); if (!track()) shot = null; else if (i > 6 && age - clickedAt > feel().click() + 2 && off() < .2) { miss(shot); shot = null; } }
+				atStart(); if (shot.since >= age - 1) lookPast(shot);
+				for (int i = 0; shot != null && !onTarget(); i++) { if (i == 1) clickEarly(shot); tick(); if (!track()) shot = null; else if (i > 6 && age - clickedAt > feel().click() + 2 && off() < .2) { miss(shot); shot = null; } }
 				if (shot != null) fire();
 			}
 			ease(); shot = null;
@@ -550,7 +583,8 @@ public final class Printer {
 		void alsoFromHere(BlockPos t, BlockPos base) {
 			BlockPos here = feet(); List<BlockPos> more = new ArrayList<>();
 			for (BlockPos p : want.keySet()) if (p.getY() == t.getY() && p.distSqr(here) < 20 && !p.equals(t)) more.add(p);
-			more.sort(Comparator.comparingDouble(p -> -p.distSqr(here))); // far ones first, so near ones do not hide them
+			float face = mc.player.getYRot(); java.util.function.ToDoubleFunction<BlockPos> side = p -> Mth.wrapDegrees(yaw(p.getX() - here.getX(), p.getZ() - here.getZ()) - face); double left = more.stream().mapToDouble(side).min().orElse(0), right = more.stream().mapToDouble(side).max().orElse(0); int dir = -left < right ? 1 : -1;
+			more.sort(Comparator.<BlockPos>comparingDouble(p -> dir * Math.rint(side.applyAsDouble(p) / 20)).thenComparingDouble(p -> -p.distSqr(here))); // once round from the nearer end; in each direction the far ones first, so near ones do not hide them
 			for (int pass = 0, n = -1; pass < 4 && n != built.size(); pass++) { n = built.size(); for (BlockPos p : more) {
 				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
 				breathe(); Item item = w.getBlock().asItem(); if (count(item) == 0) continue;

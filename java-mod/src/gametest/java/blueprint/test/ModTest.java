@@ -82,6 +82,10 @@ public class ModTest implements FabricClientGameTest {
 		boolean ok = up && in == BlueprintMod.printer.inputs && turned < 1e-6 && coast < .5 && moved < .01;
 		System.out.println("BPINFO idle " + ok + ": keys up " + up + ", inputs " + in + "->" + BlueprintMod.printer.inputs + ", turned " + turned + ", coasted " + coast + ", then moved " + moved); return ok;
 	}
+	/** Marks the world as opened to others without opening a port: the same field the game sets. Then asks the mod. */
+	private String published(boolean on) {
+		return ctx.computeOnClient(c -> { try { Field f = net.minecraft.client.server.IntegratedServer.class.getDeclaredField("multiplayerScope"); f.setAccessible(true); f.set(c.getSingleplayerServer(), on ? net.minecraft.server.MinecraftServer.MultiplayerScope.LAN : net.minecraft.server.MinecraftServer.MultiplayerScope.OFF); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } if (c.getSingleplayerServer().isPublished() != on) throw new IllegalStateException("not marked"); return BlueprintMod.printer.mistakesOff(); });
+	}
 	private void focus(boolean on) {
 		ctx.runOnClient(c -> { try { Field f = Window.class.getDeclaredField("focused"); f.setAccessible(true); f.setBoolean(c.getWindow(), on); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
 	}
@@ -128,11 +132,11 @@ public class ModTest implements FabricClientGameTest {
 			for (String item : env("BP_LIST", "house.litematic:fast").split("[ ,]+")) {
 				String[] a = item.split(":"); String name = n + "-" + a[0].replaceAll("\\W.*", "") + "-" + a[1] + (a.length > 2 ? "-" + a[2] : ""); Path dir = run.resolve(name); Files.createDirectories(dir); Path log = BlueprintMod.dir.resolve("logs");
 				w.getServer().runCommand("clear @a"); w.getServer().runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(40 * (n++ + 1), w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender(); Files.deleteIfExists(log.resolve("placements.jsonl")); Files.deleteIfExists(log.resolve("decisions.jsonl"));
-				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); boolean wrong = a.length > 2 && a[2].equals("fault"); give(w, wrong ? 1 : 0); profile(a[1]); Map<BlockPos, BlockState> plan = Map.copyOf(BlueprintMod.placement.visible); List<String> faults = new ArrayList<>(); pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers");
+				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); boolean wrong = a.length > 2 && a[2].equals("fault"); give(w, wrong ? 1 : 0); profile(a[1]); Map<BlockPos, BlockState> plan = Map.copyOf(BlueprintMod.placement.visible); List<String> faults = new ArrayList<>(); pr.feel.mistakes(a.length > 2 && a[2].equals("slips")); pr.mistakesMade = 0; pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers");
 				if (n == 1) { menu(); press("I've confirmed"); closeMenu(); } Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(dir, env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0")));
 				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
 				System.out.println("BPFILM " + name + " " + Recorder.on.finish()); for (String f : List.of("placements.jsonl", "decisions.jsonl")) if (Files.exists(log.resolve(f))) Files.copy(log.resolve(f), dir.resolve(f), StandardCopyOption.REPLACE_EXISTING);
-				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
+				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + (pr.feel.mistakes() ? ", mistakes on purpose " + pr.mistakesMade : "") + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
 			}
 		}
 	}
@@ -223,6 +227,8 @@ public class ModTest implements FabricClientGameTest {
 			menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
 			boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); check("unticked_zero_inputs", !forced && pr.inputs == 0 && idle(), pr.status + ", inputs=" + pr.inputs);
 			menu(); press("I've confirmed"); closeMenu(); check("tick_alone_does_not_start", !pr.on() && idle(), pr.status);
+			boolean off = ctx.computeOnClient(c -> { pr.feel.mistakes(false); return pr.mistakesOff() != null; }), alone = ctx.computeOnClient(c -> { pr.feel.mistakes(true); return pr.mistakesOff() == null; }); String open = published(true), again = published(false);
+			check("mistakes_only_alone_in_single_player", off && alone && open != null && again == null, "switched off: " + off + ", alone: " + alone + ", opened to others: " + open); ctx.runOnClient(c -> pr.feel.mistakes(false));
 			menu(); press("Start Printer"); waitPlaced(1); focus(false); ctx.waitTicks(2); check("focus_loss_stops", !pr.on() && idle(), pr.status + ", placed=" + pr.placed);
 			focus(true); ctx.waitTicks(5); System.out.println("BPINFO screen after focus loss: " + ctx.computeOnClient(c -> String.valueOf(c.gui.screen()))); ctx.setScreen(() -> null); ctx.waitTicks(5); check("focus_back_does_not_restart", !pr.on() && idle(), pr.status);
 			menu(); press("Start Printer"); waitPlaced(1); boolean was = pr.on(); menu(); check("opening_a_menu_stops", was && !pr.on(), pr.status); closeMenu();
