@@ -35,7 +35,7 @@ public final class Feel {
 	public int ahead() { return values().ahead; } public void ahead(int n) { Values v = values(); own(new Values(v.gait, v.turn, v.smooth, v.click, v.pause, n, v.vary, v.bag)); }
 	public int vary() { return values().vary; } public void vary(int n) { Values v = values(); own(new Values(v.gait, v.turn, v.smooth, v.click, v.pause, v.ahead, n, v.bag)); }
 	public int bag() { return values().bag; } public void bag(int n) { Values v = values(); own(new Values(v.gait, v.turn, v.smooth, v.click, v.pause, v.ahead, v.vary, n)); }
-	/** Small harmless mistakes on purpose, for videos. Only ever does something in a single-player world that is not opened to others, see Printer.mistakesOff(). */
+	/** Small harmless mistakes on purpose, for videos. Only ever does something in the player's own place, see OwnPlace. */
 	public boolean mistakes() { return mistakes; } public void mistakes(boolean on) { mistakes = on; save(); }
 
 	void open(Path f) {

@@ -32,11 +32,8 @@ public final class Printer {
 	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
 	public List<BlockPos> trips;
 	public void pick(Feel.Profile p) { feel.profile(p); }
-	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in a single-player world that is not opened to others and has nobody else in it. */
-	public String mistakesOff() {
-		Minecraft mc = Minecraft.getInstance(); if (!feel.mistakes()) return "switched off"; var s = mc.getSingleplayerServer();
-		return !mc.hasSingleplayerServer() || s == null ? "only in single-player" : s.isPublished() || mc.getConnection() == null || mc.getConnection().getOnlinePlayers().size() > 1 ? "this world is open to others" : null;
-	}
+	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in the player's own place. */
+	public String mistakesOff() { return feel.mistakes() ? OwnPlace.why() : "switched off"; }
 	public int mistakesMade;
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
