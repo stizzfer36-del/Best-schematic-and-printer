@@ -81,9 +81,11 @@ public final class Placement {
 		if (s.getBlock() instanceof MultifaceBlock) { int n = 0; for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(s, d)) n++; return Math.max(n, 1); }
 		return 1;
 	}
+	/** Items still to be clicked on here: a lichen with one of its two sides, or half of a double slab, needs one more. */
+	public static int lacking(BlockState now, BlockState want) { return now.getBlock() != want.getBlock() ? count(want) : Steps.canGrow(now, want) ? count(want) - count(now) : 0; }
 	public Map<Item, Integer> materials(Level l) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
-		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
+		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE && lacking(l.getBlockState(p), s) == 0) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, Math.max(1, lacking(l.getBlockState(p), s)), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
 		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(l.getBlockState(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
 		if (visible.values().stream().anyMatch(s -> s.is(Blocks.FARMLAND))) m.merge(Items.IRON_HOE, 1, Integer::sum); if (visible.values().stream().anyMatch(s -> s.is(Blocks.DIRT_PATH))) m.merge(Items.IRON_SHOVEL, 1, Integer::sum); // any hoe or shovel will do

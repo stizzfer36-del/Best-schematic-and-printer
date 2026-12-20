@@ -30,7 +30,45 @@ Gap jumps, taking off 0 to 1.2 blocks before the last possible point in steps of
 | 4 | none | only the very last |
 
 Turning speed, same house, one run each: 540°/s 87 s, 900°/s 82 s, 1400°/s 72 s. 900 is used: one run each is too few to
-call 1400 better, and it makes the camera sharper. Careful mode turns at 360°/s.
+call 1400 better, and it makes the camera sharper.
+
+## The motion model (`Model.java`)
+It holds no movement numbers. A second body, never in the world and never seen, copies the whole state of the character and runs
+the game's own player tick with the keys that are asked about. One copy takes about 0.3 ms, 20 ticks ahead about 1 ms.
+
+**Checked without a client** (`logs/offline.sh`: the game's own player and block classes, no window, no server):
+- 19 kinds of floor, 100 rounds of 20 ticks of random keys each: 1900 of 1900 rounds exact to the last tick.
+- It gives the speeds that were measured in the real client earlier, to the second decimal: walk 4.32, diagonal 4.41, sprint 5.61,
+  sprint diagonal 5.73, crouch 1.30, sprint-jump 6.97, walk-jump 3.82 (same time window), slides 0.26 / 0.33, jump 1.25 high, lands after 12 ticks.
+- This shows that the copy is complete. It cannot show what a server adds: corrections, pushes, blocks that arrive late.
+
+**Checked in the real client**
+- One tick ahead, while the Printer jumped gaps and climbed (run 20261220035050): 5044 ticks, error 0.00000 in position and speed.
+- 20 ticks ahead with random keys on the 19 floors (same run): right to the end in 141 of 152 rounds, but 9 of 19 floors had a round that went wrong, so that
+  test **fails**. All 11 first errors listed fall on a tick where the character's sprint flag changed. Their usual size, 0.0294 on the ground and 0.0058 in the air,
+  is exactly the 30 % sprint bonus. Likely cause: the server repeats the sprint state to the client a little late, and that overwrites a newer one
+  when sprint is switched on and off quickly (the game's attribute message does delete and replace the bonus; the messages themselves were not recorded).
+  At tick 20 those rounds were wrong by 0.02 to 0.1 blocks, once by 0.92 on stairs: that one began with exactly 0.2, the push a jump gets only while sprinting.
+- So the Printer predicts anew from the real state in every tick and never relies on a 20-tick-old prediction.
+
+Computed by the model, not measured in the client:
+
+| Floor | Walk | Sprint | Sprint-jump | Slides on, walk / sprint | Jump height |
+|---|---|---|---|---|---|
+| Grass, stone | 4.32 | 5.61 | 7.13 | 0.26 / 0.33 | 1.25 |
+| Soul sand | 2.51 | 3.26 | 3.17 | 0.03 / 0.04 | 1.25 |
+| Honey | 2.51 | 3.26 | 2.36 | 0.03 / 0.04 | 0.38 |
+| Slime | 1.19 | 1.54 | 7.98 | 0.02 / 0.03 | 1.25 |
+| Ice, packed ice | 4.15 | 5.40 | 9.23 | 1.67 / 2.18 | 1.25 |
+| Blue ice | 4.37 | 5.68 | 9.30 | 1.91 / 2.49 | 1.25 |
+| Grass, speed II | 6.04 | 7.86 | 7.64 | 0.36 / 0.47 | |
+| Grass, slowness I | 3.67 | 4.77 | 6.93 | 0.21 / 0.28 | |
+
+Sprint-jump here is over four whole jumps; the 6.97 above was over ticks 16 to 40.
+
+**What it changed.** The fixed slide of 2.2 times the last step was already right on normal floors: no gain there. On ice that number was
+0.8 to 1.0 blocks off after 10 ticks; with the model the stop on ice took 2.34 s instead of 2.83 s, a sprint to an edge 1.77 s instead of 1.90 s (simulated, 20 tries each).
+New with the model: jumps over gaps of 1 to 4, ladders, scaffolding, getting out of water, ceilings one and a half high, and noticing a push.
 
 ## What the Printer does with that
 - Walks short steps, sprints on clear stretches, sprint-jumps only on long clear ones, crouches at edges and at blocks that open.
@@ -46,14 +84,27 @@ reach, walking speed, camera speed and ticks from choice to click.
 - Builds a free-hanging deck crouched, leaning out over the edge (bridge fixture: 57/57 in 33 s, no temporary blocks, one run;
   the old way was stopped at 44 s with 47 placed and 8 temporary blocks, so its full time is not known).
 
+- A platform above reach: up once on one pillar, stays on top, places outward and backwards, comes down once, removes the pillar.
+- Scaffolds start small: a jump first, then the lowest pillar that may work, one block higher when the click fails, stairs last.
+- From up there it first does everything else in the same machine it can reach, grows the pillar for what is higher, and comes
+  down once.
+- Temporary blocks stay while anything within 4 blocks may still need them. They go in one round: before water or lava is poured,
+  before one is closed in, when the dirt runs short, or when nothing near needs them. Logged as "scaffold grows" and "scaffold goes".
+- A block that could not be planned is tried again only after something within 2 blocks of it changed.
+- Goes back to the cells of its route when it drifts off a straight line it cuts, and gives up a step after 20 ticks without getting nearer.
+- In reach of one spot it goes round one way instead of back and forth, and leaves the camera where it is when the work is in view.
+
 Left out: holding the button (slower, see above), and bridging or pillaring only as a way to travel.
 
 ## Speed profiles (`Feel.java`, saved in `config/blueprint-feel.json`)
-| | gait | turn °/s | smooth ms | ticks between clicks | rest ticks | looks ahead | vary |
-|---|---|---|---|---|---|---|---|
-| calm (one block at a time) | walk | 360 | 120 | 4 | 2 | 0 | 10% |
-| normal | sprint | 540 | 80 | 2 | 2 | 3 blocks | 10% |
-| fast | sprint and jump | 900 | 40 | 0 | 0 | 4 blocks | 10% |
+| | gait | turn °/s | smooth ms | ticks between clicks | rest ticks | looks ahead | vary | ticks per move in the inventory |
+|---|---|---|---|---|---|---|---|---|
+| calm | walk | 360 | 120 | 4 | 2 | 0 | 10% | 6 |
+| normal | sprint | 540 | 80 | 2 | 2 | 3 blocks | 10% | 4 |
+| fast (default) | sprint and jump | 900 | 40 | 0 | 0 | 4 blocks | 10% | 3 |
+
+All profiles place the same way: in a flow, each block checked against the server's answer, wrong ones taken out and placed again.
+House, 174 blocks, one run each: fast 63 s, normal 80 s, calm 84 s. The old careful mode took 288 s.
 
 Own values: getters and setters of the same names in `printer.feel`; `printer.pick(profile)` chooses.
 The turning formula, computed at 60 pictures a second: no turn goes past its end; a 45° turn settles in 317, 233 and 167 ms
@@ -83,3 +134,10 @@ expected against walked. Every choice is in `decisions.jsonl` ("choice"). 0 = al
 | Scaffolding | clicked crouched it goes on the clicked side, standing it goes on top of the column or ahead | works out the spot by the game's own rule | furniture, both speeds |
 | Leaves | can decay | placed as "persistent" by hand | cane bay, with random growth switched off |
 | Hoppers, chests, levers | open or switch when clicked | crouches first | cane bay, redstone |
+
+## Mistakes on purpose (off unless switched on)
+Three kinds: looks a little past the block and comes back; holds a key a moment too long at a stop and steps back; clicks into
+the air a moment early. 12 to 24 s apart, never the same kind twice running, never on a platform, a pillar or at an edge. Only
+in single player, in a LAN world you opened, or on a server where you are operator; everywhere else the switch does nothing and
+the menu says why.
+Logged in `decisions.jsonl` as "mistake on purpose".
