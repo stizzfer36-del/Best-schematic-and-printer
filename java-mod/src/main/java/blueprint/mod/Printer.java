@@ -25,18 +25,27 @@ public final class Printer {
 	public static final Block HELPER = Blocks.DIRT;
 	/** Walking, turning, delays: what the player picked. */
 	public final Feel feel = new Feel();
-	/** Chooses a profile and the way of working that belongs to it. */
-	public void pick(Feel.Profile p) { feel.profile(p); fast = feel.flows(); }
+	/** For choosing among good ways and spots: the same number gives the same choices. 0 = a new one at each Start; it is in the log. */
+	public long seed;
+	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
+	public List<BlockPos> trips;
+	public void pick(Feel.Profile p) { feel.profile(p); }
+	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in a single-player world that is not opened to others and has nobody else in it. */
+	public String mistakesOff() {
+		Minecraft mc = Minecraft.getInstance(); if (!feel.mistakes()) return "switched off"; var s = mc.getSingleplayerServer();
+		return !mc.hasSingleplayerServer() || s == null ? "only in single-player" : s.isPublished() || mc.getConnection() == null || mc.getConnection().getOnlinePlayers().size() > 1 ? "this world is open to others" : null;
+	}
+	public int mistakesMade;
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
-	/** Fast: several blocks from one spot, quicker turning, the server's answers are checked after each group instead of after each block. */
-	public boolean fast;
-	/** As high as can be reached from the spot, then on to the next stretch of wall; otherwise layer by layer all the way round. */
-	public boolean walls;
 	/** One thing after the other (platform, wall, machine), each finished before the next. Off: the whole blueprint layer by layer. */
 	public boolean byThing = true;
 	/** Which thing it is building, for the screen: "3 of 9: wall". */
 	public volatile String thing = "";
+	/** A platform above reach is built from on top: up once on a pillar beside it, down once at the end. Off: from below, a climb for every few blocks. */
+	public boolean decks = true;
+	/** Top of the pillar that leads down from a platform in work; kept for the next Start, in case it was stopped up there. */
+	BlockPos perch;
 	/** Build free-hanging decks by leaning out over the edge, crouched. Off: from pillars and temporary blocks. */
 	public boolean bridges = true;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
@@ -128,7 +137,7 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> bad = new HashMap<>(), badHelp = new HashMap<>(), lookBad = new HashMap<>(); // spots that did not work out, per block
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
-		final List<BlockPos> built = new ArrayList<>();
+		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong());
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
@@ -139,7 +148,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; sortOut(); String end = fast ? buildFast() : build(); releaseAll(); finish(end); }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
 		}
@@ -175,7 +184,7 @@ public final class Printer {
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
 		/** Long planning gives the frame back to the game. */
-		void breathe() { if (System.nanoTime() - turnStart > (fast ? slice : slice / 2)) half(); }
+		void breathe() { if (System.nanoTime() - turnStart > slice) half(); }
 
 		// ---- the only code that touches the controls ----
 		private void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
@@ -197,7 +206,7 @@ public final class Printer {
 		boolean aiming; float toYaw, toPitch; double vx, vy; long looked = System.nanoTime();
 		void look(double yaw, double pitch) { toYaw = (float) yaw; toPitch = (float) Math.clamp(pitch, -90.0, 90.0); aiming = true; }
 		double off() { return Math.hypot(Mth.wrapDegrees(toYaw - mc.player.getYRot()), toPitch - mc.player.getXRot()); }
-		Feel.Values feel() { return feel.now(fast); }
+		Feel.Values feel() { return feel.values(); }
 		// Every small step of the turn is handed out over the next "smooth" milliseconds, so the turning speed has no corners and the end is still hit exactly.
 		private final double[] stepX = new double[128], stepY = new double[128]; private double owedX, owedY, sumX, sumY, spare; private int turnSlot, window;
 		void still() { vx = vy = owedX = owedY = sumX = sumY = spare = 0; Arrays.fill(stepX, 0); Arrays.fill(stepY, 0); }
@@ -230,6 +239,11 @@ public final class Printer {
 			JsonObject o = new JsonObject(); var p = mc.player; o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("do", what); o.addProperty("why", reason); o.addProperty("at", String.format(Locale.ROOT, "%.2f %.2f %.2f", p.getX(), p.getY(), p.getZ())); notes.append(o).append('\n');
 			if (notes.length() > 60000) writeNotes();
 		}
+		void chose(JsonObject o) { o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); notes.append(o).append('\n'); }
+		private void chose(JsonObject o, String name, long n) { o.addProperty(name, n); chose(o); }
+		/** One of the spots found, each within the bound: by chance, the less used ones more likely. */
+		Planner.Click spot(List<Planner.Click> l, java.util.function.ToDoubleFunction<BlockPos> cost) { return routes.spot(l, Planner.Click::stance, l.stream().map(k -> cost.applyAsDouble(k.stance())).toList(), feel().vary(), this::chose); }
+		String travel() { int n = 0; for (BlockPos p : List.copyOf(trips)) { long from = age; boolean ok = walk(p, around(feet(), null, p)); JsonObject o = new JsonObject(); o.addProperty("trip", ++n); o.addProperty("ok", ok); o.addProperty("ticks", age - from); chose(o); if (!ok) return "incomplete: trip " + n + " did not arrive"; } return "complete"; }
 		/** A check that held something back or chose a spot, once per block and kind. "doing" stays as it is. */
 		void note(String check, BlockPos p, String what) {
 			if (!noted.add(check + p.asLong())) return; JsonObject o = new JsonObject(); o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("check", check); o.addProperty("block", p.toShortString()); o.addProperty("what", what); notes.append(o).append('\n');
@@ -250,12 +264,12 @@ public final class Printer {
 		/** Nothing to stand on one step away, and a real drop below it. */
 		boolean edge(BlockPos c) { for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos n = c.relative(d); boolean open = true; for (int i = 0; i < 3 && open; i++) open = level.getBlockState(n.below(i)).getCollisionShape(level, n.below(i)).isEmpty(); if (open) return true; } return false; }
 
-		private Moves moves; Moves moves() { if (moves == null) moves = new Moves(this, track.model(mc)); moves.mayPlace = maySpan && goal != null; moves.careful = !fast; return moves; }
+		private Moves moves; Moves moves() { if (moves == null) moves = new Moves(this, track.model(mc)); moves.mayPlace = maySpan && goal != null; moves.careful = feel().gait() == 0; return moves; }
 		/** Anywhere the character can get to: by plain walking when that is enough, otherwise by jumps, ladders, water and so on. */
 		boolean reach(BlockPos to) { for (int i = 0; ; i++) { boolean ok = reach1(to); if (!track.knocked || i > 4) return ok && !track.knocked; knocked(); } } // pushed in the last moment: go again
 		private boolean reach1(BlockPos to) {
 			home = feet(); Planner.Flood now = around(feet(), null, to); Moves m = moves(); way = "";
-			if (now.contains(to) && Planner.standable(level, to) && (!m.careful || now.path(to).stream().noneMatch(this::edge))) { List<Vec3> c = new ArrayList<>(); for (BlockPos p : now.path(to)) c.add(Vec3.atBottomCenterOf(p).add(0, Planner.floorY(level, p) - p.getY(), 0)); byModel = track.model(mc).ticks(mc.player.position(), corners(c), fast); way = "plain walking"; boolean ok = walk(to, now); if (!ok) way += " did not get there"; return ok; }
+			if (now.contains(to) && Planner.standable(level, to) && (!m.careful || now.path(to).stream().noneMatch(this::edge))) { List<Vec3> c = new ArrayList<>(); for (BlockPos p : now.path(to)) c.add(Vec3.atBottomCenterOf(p).add(0, Planner.floorY(level, p) - p.getY(), 0)); byModel = track.model(mc).ticks(mc.player.position(), corners(c), feel().gait() > 0); way = "plain walking"; boolean ok = walk(to, now); if (!ok) way += " did not get there"; return ok; }
 			boolean ok = m.go(to); way = ok ? m.took : m.why; byModel = m.expected; return ok;
 		}
 		/** Leaves out what lies on a straight level line. */
@@ -265,13 +279,14 @@ public final class Printer {
 		boolean walk(BlockPos stance, Planner.Flood now) { return walk(stance, now, null); }
 		/** Follows the way with the camera free: it looks along the way, then at the work, and with work to do it already clicks while arriving. */
 		boolean walk(BlockPos stance, Planner.Flood now, Work work) {
-			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null;
-			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else release(mc.options.keyShift);
-			int at = 0, spent = 0, clear = -1, limit = 0, again = 0, ahead = feel().ahead(); boolean hop = false, ok = false, told = false; double whole = -1; Model model = track.model(mc);
+			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
+			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
+			long set = age; Vec3 from0 = mc.player.position();
+			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(); int again = 0; boolean hop = false, ok = false, told = false; double whole = -1; Model model = track.model(mc);
 			for (;;) {
-				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = 0; clear = -1; }
-				while (at + 1 < path.size() && straight(path.get(at + 1), now)) { at++; spent = 0; }
-				if (at + 1 < path.size() && mc.player.onGround() && Math.abs(Planner.floorY(level, path.get(at)) - mc.player.getY()) > .3 && Math.abs(Planner.floorY(level, path.get(at + 1)) - mc.player.getY()) < .1 && Math.hypot(path.get(at + 1).getX() + .5 - mc.player.getX(), path.get(at + 1).getZ() + .5 - mc.player.getZ()) < 1.3) { at++; spent = 0; } // landed on the next step already: not back down
+				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = 0; route = null; clear = -1; }
+				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
+				if (at + 1 < path.size() && !(route != null && route.keep().contains(at)) && mc.player.onGround() && Math.abs(Planner.floorY(level, path.get(at)) - mc.player.getY()) > .3 && Math.abs(Planner.floorY(level, path.get(at + 1)) - mc.player.getY()) < .1 && Math.hypot(path.get(at + 1).getX() + .5 - mc.player.getX(), path.get(at + 1).getZ() + .5 - mc.player.getZ()) < 1.3) { at++; spent = 0; } // landed on the next step already: not back down
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
 				double floor = Planner.floorY(level, cell), dx = cell.getX() + .5 - p.getX(), dz = cell.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz), dy = floor - p.getY(), slide = p.onGround() ? SLIDE : 3;
 				Model.State lies = model.now().rest(0, p.getYRot(), 14); double rx = guess ? v.x * slide : lies.x() - p.getX(), rz = guess ? v.z * slide : lies.z() - p.getZ(), ex = dx - rx, ez = dz - rz; boolean ground = p.onGround() && Math.abs(dy) < .6;
@@ -288,19 +303,24 @@ public final class Printer {
 					if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); look(yaw(e.x, e.z), pitch(e)); }
 					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (!aiming || Math.abs(Mth.wrapDegrees(a - toYaw)) > 5 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
-				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = fast && dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
+				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > 1.4);
 				boolean up = dy > .6 && (guess || !p.onGround() || d < .8 || lands(model, floor, cell)), jump = up || hop && d > 2 && rel < 14 && (p.onGround() ? along > .12 && (guess ? d > 6.5 : d - leapt(model, ux, uz) > .4) : mc.options.keyJump.isDown() && d > 6.5); set(mc.options.keyJump, jump);
 				if (last && d < .5 && Math.abs(dy) < .1 && (work == null || edge(stance))) hold(mc.options.keyShift);
 				if (brake && !told && p.onGround() && along > .05) { told = true; track.promise(mc, "stop", Model.keys(mc)); track.promise("stop, fixed number", 10, new Model.State(p.getX() + v.x * slide, p.getY(), p.getZ() + v.z * slide, 0, 0, 0, true, false, false, false, false, false, 0)); } if (jump && p.onGround()) track.promise(mc, "jump", Model.keys(mc));
 				if (brake) say("brake", "the model says how far it slides"); else if (up) say("jump", "one block up"); else if (jump) say("sprint and jump", "long clear stretch"); else if (rel > 68) say("strafe", shot != null ? "keeps the work in view" : "no need to turn first"); else if (mc.options.keySprint.isDown()) say("sprint", last ? "to the next spot" : "to the corner at " + cell.getX() + " " + cell.getZ()); else say("walk", rest < 2.5 ? "short step" : "close to the spot");
 				if (shot != null && onTarget()) fire(); else half();
-				if (work != null && fast && ahead > 0 && shot == null && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
+				if (work != null && ahead > 0 && shot == null && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
 				tick();
 			}
-			halt(); if (!ok) { ease(); shot = null; return false; }
+			if (ok && work != null) { Vec3 m = mc.player.position().subtract(from0); double len = Math.hypot(m.x, m.z); if (len > 3) stepPast(stance, now, m.x / len, m.z / len); }
+			halt(); if (!ok) { // this step, and the one it was really at, are not taken the same way again
+				BlockPos b = path.get(at), a = at == 0 ? now.from : path.get(at - 1), me = feet(); routes.failed(a, b, built.size()); int i = path.indexOf(me); if (i >= 0 && i + 1 < path.size()) routes.failed(me, path.get(i + 1), built.size()); else if (me.equals(now.from)) routes.failed(me, path.getFirst(), built.size());
+				JsonObject o = new JsonObject(); o.addProperty("failed", a.toShortString() + " -> " + b.toShortString()); o.addProperty("stuck", me.toShortString()); chose(o); ease(); shot = null; return false;
+			}
+			if (route != null && path.size() >= Routes.SHORT) { JsonObject o = new JsonObject(); o.addProperty("walked", (age - set) / 20.0); o.addProperty("expected", Math.round(route.time() * 100) / 100.0); chose(o); }
 			if (work == null || edge(stance)) { if (work != null) say("crouch", "open edge beside this spot"); hold(mc.options.keyShift); }
-			if (work == null) { ease(); ticks(fast ? 2 : 4); }
+			if (work == null) { ease(); ticks(2); }
 			mark(stance); return true;
 		}
 		/** Jumping now, with the keys that are down: does it come down on top of the next cell? */
@@ -337,6 +357,7 @@ public final class Printer {
 		Vec3 eyes(boolean low) { if (lift > 0) return mc.player.position().add(0, 1.62 + lift, 0); return low == mc.player.isCrouching() ? mc.player.getEyePosition() : mc.player.position().add(0, low ? Planner.CROUCH_EYE : 1.62, 0); }
 		Shot choose(Work job, BlockPos here, List<BlockPos> path, BlockPos stance, boolean low) { Planner.crouching = low; seeing(); try { return choose1(job, here, path, stance, low); } finally { Planner.crouching = true; Planner.viewYaw = Double.NaN; } }
 		private void seeing() { Planner.viewYaw = mc.player.getYRot(); Planner.viewPitch = mc.player.getXRot(); }
+		private int sweep; private float lastYaw; // which way round the last clicks went
 		Shot choose1(Work job, BlockPos here, List<BlockPos> path, BlockPos stance, boolean low) {
 			Vec3 eye = eyes(low); float yaw = mc.player.getYRot(), pitch = mc.player.getXRot(); Item inHand = mc.player.getMainHandItem().getItem(); boolean moving = path != null, floor = job.first.getY() <= here.getY(); int mine = depth(here); long began = System.nanoTime();
 			record Cand(BlockPos p, double key, double turn) {} List<Cand> l = new ArrayList<>();
@@ -347,8 +368,9 @@ public final class Printer {
 				int up = things != null && !job.pour ? Math.max(0, p.getY() - job.first.getY()) : 0;
 				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
-				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 30 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
+				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
 			}
+			if (!moving) l.replaceAll(c -> { Vec3 q = Vec3.atCenterOf(c.p).subtract(eyes(low)); double x = Mth.wrapDegrees(yaw(q.x, q.z) - yaw); return new Cand(c.p, c.key + (sweep * x < -8 ? 45 - x * sweep * .5 : 0), c.turn); }); // on round the same way rather than back and forth
 			l.sort(Comparator.comparingDouble(Cand::key)); int looked = 0;
 			for (Cand k : l) {
 				BlockPos p = k.p; BlockState w = want.get(p), s = level.getBlockState(p); if (moving) { if (System.nanoTime() - began > 5_000_000 || ++looked > 30) return null; } else { breathe(); eye = eyes(low); }
@@ -395,11 +417,34 @@ public final class Printer {
 			if (slot != mc.player.getInventory().getSelectedSlot()) press(num = mc.options.keyHotbarSlots[slot]);
 			double speed = Math.hypot(mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo) * 20, turning = Math.hypot(vx, vy); boolean swap = num != null, low = mc.player.isCrouching(), air = !mc.player.onGround(), rim = s.job.pour && Steps.sealed(level, s.p, want);
 			press(mc.options.keyUse); clicks++; clickedAt = age; half(); release(mc.options.keyUse); if (num != null) release(num);
-			boolean ok = s.job.pour || level.getBlockState(s.p).getBlock() == s.w.getBlock(); shot = null;
+			boolean ok = s.job.pour || level.getBlockState(s.p).getBlock() == s.w.getBlock(); shot = null; if (ok && !s.job.pour) clicked.add(s.p);
 			extra = o -> { o.addProperty("walkingBlocksPerS", Math.round(speed * 100) / 100.0); o.addProperty("cameraDegPerS", Math.round(turning)); o.addProperty("turnedDeg", Math.round(s.from)); o.addProperty("ticksFromChoice", age - s.since); o.addProperty("slotSwapSameTick", swap); o.addProperty("crouched", low); o.addProperty("inAir", air); if (s.job.pour) o.addProperty("rimClosed", rim); };
 			record(s.p, s.w, s.aim, hit, 0, 1, ok ? null : "nothing appeared"); extra = null;
-			rested = age; if (ok) { sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
+			double round = Mth.wrapDegrees(mc.player.getYRot() - lastYaw); if (Math.abs(round) > 8) sweep = (int) Math.signum(round); lastYaw = mc.player.getYRot(); rested = age; if (ok) { sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
 			return ok;
+		}
+
+		private final Random slips = new Random((seed != 0 ? seed : routes.seed) ^ 0x51195L); private long slipAt; private String lastSlip = "";
+		/** Is it time for a small mistake? Rare, well apart, never the same kind twice running, never high up or at an edge. */
+		boolean slip(String kind) {
+			if (slipAt == 0) slipAt = age + 160 + slips.nextInt(160); if (age < slipAt || kind.equals(lastSlip) || deck != null || raised > 0 || mistakesOff() != null || edge(feet())) return false;
+			slipAt = age + 240 + slips.nextInt(240); lastSlip = kind; mistakesMade++; JsonObject o = new JsonObject(); o.addProperty("mistake on purpose", kind); o.addProperty("at", feet().toShortString()); chose(o); return true;
+		}
+		/** Looks a little past the block, sees it, comes back. Nothing is clicked in between. */
+		void lookPast(Shot s) {
+			double x = Mth.wrapDegrees(s.aim.yaw() - mc.player.getYRot()), y = s.aim.pitch() - mc.player.getXRot(), d = Math.hypot(x, y); if (d < 25 || !slip("looked past it")) return; double k = (7 + slips.nextInt(6)) / d;
+			look(s.aim.yaw() + x * k, Math.clamp(s.aim.pitch() + y * k * .5, -85, 85)); for (int i = 0; i < 16 && off() > 1; i++) tick(); ticks(2);
+		}
+		/** Holds the key a moment too long at a stop, ends up a little past the spot and steps back. Only with level floor two blocks on. */
+		void stepPast(BlockPos stance, Planner.Flood now, double ux, double uz) {
+			BlockPos a = BlockPos.containing(stance.getX() + .5 + ux, stance.getY(), stance.getZ() + .5 + uz), b = BlockPos.containing(stance.getX() + .5 + 2 * ux, stance.getY(), stance.getZ() + .5 + 2 * uz);
+			for (BlockPos c : List.of(a, b, new BlockPos(a.getX(), a.getY(), stance.getZ()), new BlockPos(stance.getX(), a.getY(), a.getZ()))) if (!now.contains(c) || edge(c) || Math.abs(Planner.floorY(level, c) - Planner.floorY(level, stance)) > .01) return; if (edge(stance) || !slip("held the key too long")) return;
+			for (int i = 0; i < 3; i++) { steer(ux, uz, false); tick(); } halt(); ticks(4);
+			for (int i = 0; i < 20 && flat(stance) > .25; i++) { steer(stance.getX() + .5 - mc.player.getX(), stance.getZ() + .5 - mc.player.getZ(), false); tick(); } halt(); ticks(2);
+		}
+		/** Clicks before the crosshair is there: at nothing but air, with a plain block in hand and an empty other hand, so the game does nothing. */
+		void clickEarly(Shot s) {
+			if (mc.player.getMainHandItem().getItem() instanceof BlockItem && mc.player.getOffhandItem().isEmpty() && mc.player.raycastHitResult(1, mc.player).getType() == HitResult.Type.MISS && slip("clicked too early")) { press(mc.options.keyUse); half(); release(mc.options.keyUse); tick(); }
 		}
 
 		/** Everything that can be done from this spot, one click after the other: the next one is chosen while the last one is being answered. */
@@ -415,7 +460,8 @@ public final class Printer {
 				}
 				if (slotOf(shot.item()) < 0) { if (hotbar(shot.item()) < 0) { job.skip.add(shot.p); shot = null; continue; } if (tried) { hold(mc.options.keyShift); ticks(2); } }
 				if (!track()) { shot = null; tick(); continue; }
-				atStart(); for (int i = 0; shot != null && !onTarget(); i++) { tick(); if (!track()) shot = null; else if (i > 6 && age - clickedAt > feel().click() + 2 && off() < .2) { miss(shot); shot = null; } }
+				atStart(); if (shot.since >= age - 1) lookPast(shot);
+				for (int i = 0; shot != null && !onTarget(); i++) { if (i == 1) clickEarly(shot); tick(); if (!track()) shot = null; else if (i > 6 && age - clickedAt > feel().click() + 2 && off() < .2) { miss(shot); shot = null; } }
 				if (shot != null) fire();
 			}
 			ease(); shot = null;
@@ -432,6 +478,7 @@ public final class Printer {
 			}
 		}
 
+		private double flat(BlockPos c) { return Math.hypot(c.getX() + .5 - mc.player.getX(), c.getZ() + .5 - mc.player.getZ()); }
 		/** Every cell the body would touch on a straight line is floor at the same height. */
 		boolean straight(BlockPos to, Planner.Flood now) {
 			double x = mc.player.getX(), z = mc.player.getZ(), dx = to.getX() + .5 - x, dz = to.getZ() + .5 - z, d = Math.hypot(dx, dz); int y = feet().getY(); if (to.getY() != y || d > 40) return false;
@@ -461,13 +508,13 @@ public final class Printer {
 			for (int i = 0; i < 20 && !(mc.gui.screen() instanceof InventoryScreen); i++) tick();
 			if (!(mc.gui.screen() instanceof InventoryScreen)) { inventory = false; return -1; }
 			final int f = from, t = to;
-			input(); ticks(fast ? 1 : 2); // the same request the game sends for a number key pressed over a slot
-			forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, f, t, ContainerInput.SWAP, mc.player)); ticks(fast ? 1 : 3);
-			if (fast && (it == Items.BUCKET || it == Items.WATER_BUCKET)) for (int i = 0, j = 9; i < 9; i++) { // buckets hardly stack: bring up a whole row while the inventory is open
+			input(); ticks(feel().bag()); // the same request the game sends for a number key pressed over a slot
+			forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, f, t, ContainerInput.SWAP, mc.player)); ticks(feel().bag());
+			if ((it == Items.BUCKET || it == Items.WATER_BUCKET)) for (int i = 0, j = 9; i < 9; i++) { // buckets hardly stack: bring up a whole row while the inventory is open
 				if (i == t || inv.getItem(i).is(it)) continue; while (j < 36 && (j == f || !inv.getItem(j).is(it))) j++; if (j >= 36) break;
-				final int a = j++, b = i; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); tick();
+				final int a = j++, b = i; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(Math.max(1, feel().bag() / 2));
 			}
-			forGameThread.add(() -> mc.player.closeContainer()); ticks(fast ? 1 : 2);
+			forGameThread.add(() -> mc.player.closeContainer()); ticks(1);
 			inventory = false;
 			return inv.getItem(t).is(it) ? t : -1;
 		}
@@ -484,17 +531,6 @@ public final class Printer {
 		}
 
 		// ---- building ----
-		String build() {
-			want.forEach((p, s) -> { if (Steps.unsupported(s) && !s.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (fluid or no item)"); });
-			while (true) {
-				BlockPos t = finish(() -> pick(false, false, false), () -> pick(true, false, false)); boolean helped = t != null && byHelp;
-				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; t = pick(helped, round % 4 > 1, round > 3); } // doors only when nothing else can be done: they shut the way in
-				if (t == null) break;
-				if (attempt(t, helped)) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause()); }
-				else { tries.merge(t, last.equals("reach") || last.equals("item") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : placed; triedAt.put(t, at); if (helped) helpedAt.put(t, at); } // another spot is worth trying at once
-			}
-			return summary();
-		}
 		/** Fell into a place without a way out: climb out on a pillar, as a player does. The pillar is removed afterwards from outside. */
 		boolean escape() {
 			Planner.Flood now = around(feet(), null, feet()); if (now.contains(home)) return true; BlockPos best = null; int high = 0, cost = Integer.MAX_VALUE;
@@ -508,7 +544,7 @@ public final class Printer {
 			return false;
 		}
 		String summary() {
-			if (fast) for (int i = 0; i < 4 && !escape(); i++) ticks(5);
+			for (int i = 0; i < 4 && !escape(); i++) ticks(5);
 			releaseAll(); stairs.clear();
 			boolean clean = cleanup(temporary); int left = 0;
 			for (var e : want.entrySet()) {
@@ -523,35 +559,6 @@ public final class Printer {
 		/** Something was built close to p since then (or anywhere, when wide). */
 		boolean changed(BlockPos p, int since, boolean wide) { if (since < 0) return true; if (wide) return since < built.size(); for (int i = since; i < built.size(); i++) if (built.get(i).distManhattan(p) <= 4) return true; return false; }
 
-		/** How far the camera would turn to see the middle of p. */
-		double turnTo(BlockPos p) { Vec3 c = Vec3.atCenterOf(p).subtract(mc.player.getEyePosition()); return Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - mc.player.getYRot()), pitch(c) - mc.player.getXRot()); }
-		/** Lowest first, doors last, inside before the outer wall, next to what stands already; then along the row or wall: the neighbour of the last block, with little turning and no gaps left behind. helped: second round, with temporary blocks. */
-		BlockPos pick(boolean helped, boolean wide, boolean doors) {
-			BlockPos best = null, me = feet(), last = built.isEmpty() ? null : built.getLast(); long score = Long.MAX_VALUE; Vec3 eye = mc.player.getEyePosition(); int low = Integer.MAX_VALUE;
-			int[] lows = things == null ? null : new int[things.order.size()]; if (lows != null) { Arrays.fill(lows, Integer.MAX_VALUE); for (var e : want.entrySet()) { int i = things.of.get(e.getKey()).number; if (e.getKey().getY() < lows[i] && level.getBlockState(e.getKey()).canBeReplaced() && tries.getOrDefault(e.getKey(), 0) < 12 && !(e.getValue().getBlock() instanceof DoorBlock)) lows[i] = e.getKey().getY(); } }
-			int first = Integer.MAX_VALUE;
-			if (walls && things == null) for (var e : want.entrySet()) if (e.getKey().getY() < low && level.getBlockState(e.getKey()).canBeReplaced() && tries.getOrDefault(e.getKey(), 0) < 12 && !(e.getValue().getBlock() instanceof DoorBlock)) low = e.getKey().getY();
-			for (var e : want.entrySet()) {
-				BlockPos p = e.getKey(); BlockState w = e.getValue(), s = level.getBlockState(p); if (only != null && things.of.get(p) != only) continue;
-				if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) || !doors && w.getBlock() instanceof DoorBlock) continue;
-				if (s.canBeReplaced() && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
-				if (!Steps.railSafe(level, p, w, want) && s.isAir()) { why.put(p, "a rail here would bend towards the line beside it"); continue; }
-				boolean tune = Steps.same(s, w);
-				if (tune && Steps.tune(s, w) == null) continue;
-				if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
-				int n = tries.getOrDefault(p, 0);
-				if (n >= 12) continue;
-				if (!changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue; // same surroundings as last time
-				double far = Vec3.atCenterOf(p).distanceTo(eye); int open = 0; for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos q = p.relative(d); if (want.containsKey(q) && level.getBlockState(q).canBeReplaced()) open++; }
-				int mine = things == null ? 0 : things.of.get(p).number + (tune ? 1 << 20 : 0) + (w.getBlock() instanceof DoorBlock ? 1 << 21 : 0); if (mine > first) continue; if (lows != null) low = lows[things.of.get(p).number];
-				boolean reach = (things == null ? walls : wall(p)) && far < 4 && p.getY() <= low + 2 && (!want.containsKey(p.below()) || !level.getBlockState(p.below()).canBeReplaced()) && (p.getY() == low || touches(p) || !level.getBlockState(p.below()).isAir());
-				long near = Math.round((last == null ? 10 * p.distManhattan(me) : 10 * p.distManhattan(last)) + turnTo(p) / 4 + 3 * open + (far > 4.3 ? 40 : 0));
-				long v = (w.getBlock() instanceof DoorBlock ? 1L << 50 : 0) + (tune ? 1L << 49 : 0) + (reach ? 0 : 1L << 48) + ((long) (p.getY() + 2048) << 36) + (inner(p) == 0 ? 1L << 35 : 0) + (touches(p) ? 0 : 1L << 34) + Math.min(near, 1L << 30);
-				if (mine < first || v < score) { first = mine; score = v; best = p; }
-			}
-			return working(best);
-		}
-
 		boolean attempt(BlockPos t, boolean helped) {
 			climb = helped;
 			BlockState w = want.get(t), s = level.getBlockState(t);
@@ -559,18 +566,15 @@ public final class Printer {
 			BlockState step = Steps.next(level, t, s, w);
 			if (place(t, step, true)) return true;
 			if (helped && !last.equals("item") && viaHelper(t, step)) return true;
-			if (!fast || !helped || count(HELPER.asItem()) >= 8 || temporary.isEmpty() || !freed.add(t)) return false;
+			if (!helped || count(HELPER.asItem()) >= 8 || deck != null || temporary.isEmpty() || !freed.add(t)) return false;
 			say("dig", "temporary blocks are needed elsewhere"); stairs.clear(); cleanup(List.copyOf(temporary)); gather(); bad.remove(t); badHelp.remove(t); return attempt(t, true); // its own stairs hold the dirt
 		}
 		boolean fail(BlockPos t, String kind, String msg) { last = kind; if (want.containsKey(t)) why.put(t, msg); return false; }
 
 		Planner.Flood around(BlockPos from, BlockPos blocked, BlockPos t) {
-			if (fast) { // the build, the way out and a margin: the open country around it only costs time
-				int[] x = {x0, x1, from.getX(), t.getX(), home.getX()}, z = {z0, z1, from.getZ(), t.getZ(), home.getZ()}; Arrays.sort(x); Arrays.sort(z);
-				return Planner.flood(level, from, x[0] - 5, x[4] + 5, z[0] - 5, z[4] + 5, blocked, blocked == null ? 2 : 1, this::breathe);
-			}
-			int r = Math.max(Math.max(Math.abs(from.getX() - t.getX()), Math.abs(from.getZ() - t.getZ())), Math.max(x1 - x0, z1 - z0)) + 8;
-			return Planner.flood(level, from, t, Math.min(r, 64), blocked, blocked == null ? 2 : 1, this::breathe); // the way home must also work in the other direction
+			// the build, the way out and a margin: the open country around it only costs time
+			int[] x = {x0, x1, from.getX(), t.getX(), home.getX()}, z = {z0, z1, from.getZ(), t.getZ(), home.getZ()}; Arrays.sort(x); Arrays.sort(z);
+			return Planner.flood(level, from, x[0] - 5, x[4] + 5, z[0] - 5, z[4] + 5, blocked, blocked == null ? 2 : 1, this::breathe);
 		}
 
 		boolean place(BlockPos t, BlockState w, boolean counts) {
@@ -583,34 +587,39 @@ public final class Printer {
 				BlockPos off = null; for (BlockPos c : now.prev.keySet()) if (now.cost.get(c) > 1 && safe.contains(c) && !c.equals(t) && Planner.standable(level, c) && (off == null || now.cost.get(c) < now.cost.get(off))) off = c;
 				if (off != null && walk(off, now)) now = around(feet(), null, t);
 			}
-			Planner.Click plan = fast && counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
-			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe);
+			Planner.Flood now2 = now; Planner.Click plan = counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
+			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe, feel().vary(), l -> spot(l, c -> now2.cost.get(c)));
 			if (plan == null && Planner.scaffold(stack)) { Planner.crouching = false; try { plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe); } finally { Planner.crouching = true; } } // standing, a click anywhere on the side of a column goes on top of it
-			if (plan == null && fast && counts && bridges && bridge(t, w, stack, now, safe)) return true;
-			if (plan == null && fast && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && !(things != null && tries.getOrDefault(t, 0) < 3 && count(HELPER.asItem()) < (t.getY() - home.getY()) * (t.getY() - home.getY() + 1) / 2) && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
-			if (plan == null && fast && counts && climb && inside != null && t.getY() > inside.getY() && !way(home, inside, null) && steps(t.getY() + 1, t.getY(), safe, true)) return fail(t, "aim", "stairs were needed first");
+			if (plan == null && counts && bridges && bridge(t, w, stack, now, safe)) return true;
+			if (plan == null && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && (helpedAt.containsKey(t) || climbs.getOrDefault(things == null ? null : things.of.get(t), 0) > 3) && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
+			if (plan == null && counts && climb && inside != null && t.getY() > inside.getY() && !way(home, inside, null) && steps(t.getY() + 1, t.getY(), safe, true)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && climb) {
 				var h = Planner.high(level, t, now, safe, tried, Math.min(8, count(HELPER.asItem()) - (w.is(HELPER) ? 1 : 0)), this::breathe, (c, eye) -> Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, true));
 				if (h != null) { plan = h.click(); up = h.up(); }
 			}
 			if (plan == null) bad.remove(t); else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance());
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
-			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = fast && counts && up == 0 ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
-			if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
+			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
+			if (there) routes.stood(plan.stance()); if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
 			if (up > 0 && !raise(up)) { lower(); return fail(t, "walk", "could not climb"); }
 			if (work != null) { // the first block of a group is checked together with the rest
 				long b = System.nanoTime(); stand(work); inSweep += System.nanoTime() - b;
 				if (sent.containsKey(t) || Steps.same(level.getBlockState(t), w)) return true;
 			}
-			boolean ok = use(t, w, plan.stance().above(up), counts);
+			boolean ok = use(t, w, plan.stance().above(up), counts); if (up > 0) climbs.merge(things == null ? null : things.of.get(t), 1, Integer::sum);
+			for (int more = 0; more < 2 && up > 0 && up < 8 && !ok && (last.equals("aim") || last.equals("reach")) && level.getBlockState(t).canBeReplaced() && feet().getY() - t.getY() < 3 && count(HELPER.asItem()) > 0 && level.getBlockState(feet().above(2)).isAir() && !t.equals(feet()); more++) { // not enough: one higher, instead of starting over
+				note("scaffold grows", t, "one block higher, because: " + why.get(t)); if (!raise(1)) break; up++; ok = use(t, w, plan.stance().above(up), counts);
+			}
 			if (up > 0) { if (ok && counts) alsoFromHere(t, plan.stance()); String l = last; lower(); last = l; }
 			return ok;
 		}
+		final Map<Things.Thing, Integer> climbs = new HashMap<>(); // pillars so far for this thing: after a few, stairs are worth it
 		/** While up here: the other blocks of the same layer that can be reached, as long as they leave a way home. */
 		void alsoFromHere(BlockPos t, BlockPos base) {
 			BlockPos here = feet(); List<BlockPos> more = new ArrayList<>();
 			for (BlockPos p : want.keySet()) if (p.getY() == t.getY() && p.distSqr(here) < 20 && !p.equals(t)) more.add(p);
-			more.sort(Comparator.comparingDouble(p -> -p.distSqr(here))); // far ones first, so near ones do not hide them
+			float face = mc.player.getYRot(); java.util.function.ToDoubleFunction<BlockPos> side = p -> Mth.wrapDegrees(yaw(p.getX() - here.getX(), p.getZ() - here.getZ()) - face); double left = more.stream().mapToDouble(side).min().orElse(0), right = more.stream().mapToDouble(side).max().orElse(0); int dir = -left < right ? 1 : -1;
+			more.sort(Comparator.<BlockPos>comparingDouble(p -> dir * Math.rint(side.applyAsDouble(p) / 20)).thenComparingDouble(p -> -p.distSqr(here))); // once round from the nearer end; in each direction the far ones first, so near ones do not hide them
 			for (int pass = 0, n = -1; pass < 4 && n != built.size(); pass++) { n = built.size(); for (BlockPos p : more) {
 				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
 				breathe(); Item item = w.getBlock().asItem(); if (count(item) == 0) continue;
@@ -628,8 +637,8 @@ public final class Printer {
 		boolean bridge(BlockPos t, BlockState w, ItemStack stack, Planner.Flood now, Planner.Flood safe) {
 			BlockPos from = null; net.minecraft.core.Direction out = null;
 			for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-				BlockPos c = t.relative(d.getOpposite()).above(); if (!now.contains(c) || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c) || !level.getBlockState(t.above()).isAir() || !level.getBlockState(t.above(2)).isAir()) continue;
-				Vec3 eye = new Vec3(c.getX() + .5 + d.getStepX() * LEAN, c.getY() + Planner.CROUCH_EYE, c.getZ() + .5 + d.getStepZ() * LEAN);
+				BlockPos c = t.relative(d.getOpposite()).above(); if (!now.contains(c) || !safe.contains(c) || !Planner.standable(level, c) || !level.getBlockState(t.above()).isAir() || !level.getBlockState(t.above(2)).isAir()) continue;
+				Vec3 eye = new Vec3(c.getX() + .5 + d.getStepX() * LEAN, Planner.floorY(level, c) + Planner.CROUCH_EYE, c.getZ() + .5 + d.getStepZ() * LEAN);
 				if ((from == null || now.cost.get(c) < now.cost.get(from)) && Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, false) != null) { from = c; out = d; }
 			}
 			if (from == null || !walk(from, now) || !select(w.getBlock().asItem())) return false;
@@ -641,7 +650,7 @@ public final class Printer {
 				if (a == null) { shot = null; look(yaw(-out.getStepX(), -out.getStepZ()), 78); } else { shot = new Shot(job, p, step, a, since, 0, false); look(a.yaw(), a.pitch()); }
 				if (shot == null || !onTarget()) { half(); tick(); continue; }
 				if (!fire()) break; any = true; last = p; p = p.relative(out); since = age; BlockState n = want.get(p); tick();
-				if (n == null || Placement.secondHalf(n) || Steps.unsupported(n) || n.getBlock() instanceof DoorBlock || !n.isCollisionShapeFullBlock(level, p) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir() || slotOf(n.getBlock().asItem()) < 0) break; step = n;
+				if (n == null || Placement.secondHalf(n) || Steps.unsupported(n) || n.getBlock() instanceof DoorBlock || !n.isCollisionShapeFullBlock(level, p) && !(n.getBlock() instanceof SlabBlock) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir() || slotOf(n.getBlock().asItem()) < 0) break; step = n;
 			}
 			halt(); aiming = false; shot = null; for (int i = 0; i < 30 && !Planner.standable(level, feet()); i++) { steer(-out.getStepX(), -out.getStepZ(), false); tick(); } halt(); ticks(2); return any;
 		}
@@ -651,7 +660,7 @@ public final class Printer {
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(w.getBlock().asItem())) return fail(t, "item", "the item is gone");
 			say("place", w.is(HELPER) ? "a temporary block" : "one careful click"); hold(mc.options.keyShift); ticks(2);
-			if (fast) for (int i = 0; i < 12; i++) { Vec3 was = mc.player.position(); tick(); if (was.distanceTo(mc.player.position()) < .002) break; } // still sliding up a step: the click would go elsewhere
+			for (int i = 0; i < 12; i++) { Vec3 was = mc.player.position(); tick(); if (was.distanceTo(mc.player.position()) < .002) break; } // still sliding up a step: the click would go elsewhere
 			ItemStack stack = mc.player.getMainHandItem().copy(); seeing(); Planner.Click aim;
 			try { aim = Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.viewYaw = Double.NaN; }
 			boolean standing = aim == null && Planner.scaffold(stack);
@@ -664,7 +673,7 @@ public final class Printer {
 			if (standing) Planner.crouching = false; BlockState will; try { will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t); } finally { Planner.crouching = true; }
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
-			while (age - clickedAt < feel().click()) tick(); clicks++; clickedAt = age; long t0 = System.nanoTime();
+			while (age - clickedAt < feel().click()) tick(); clicks++; clickedAt = age; if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime();
 			click(mc.options.keyUse);
 			int n = settle(t); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
@@ -693,6 +702,31 @@ public final class Printer {
 			}
 			hold(mc.options.keyShift); ticks(4); return true;
 		}
+		Things.Thing deck; BlockPos ground; final Set<Things.Thing> decked = new HashSet<>();
+		/** For a platform above reach: one pillar beside it, up to its top side. From then on the top of the pillar counts as the way home, so every rule about getting away again holds up there too. */
+		boolean climbOn(BlockPos t) {
+			if (!decks || things == null || deck != null) return false; Things.Thing g = things.of.get(t); int y = t.getY(); if (g.kind != Things.Kind.PLATFORM || decked.contains(g)) return false;
+			int left = 0; for (BlockPos p : g.cells) if (level.getBlockState(p).canBeReplaced()) left++; if (left < 6) return false;
+			Planner.Flood now = around(feet(), null, t), safe = around(home, null, t); BlockPos best = null; int cost = Integer.MAX_VALUE, dirt = Math.min(8, count(HELPER.asItem())); Set<BlockPos> in = new HashSet<>(g.cells);
+			for (BlockPos p : g.cells) if (safe.contains(p.above())) return false; // it can be walked onto
+			for (BlockPos c : now.prev.keySet()) {
+				int up = y + 1 - c.getY(); if (up < 4 || up > dirt || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue; boolean free = true, beside = false, held = false; for (int i = 0; i < up + 2 && free; i++) free = level.getBlockState(c.above(i)).isAir() && !want.containsKey(c.above(i)); if (!free) continue;
+				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos p = c.atY(y).relative(d); if (!in.contains(p) || !want.get(p).isCollisionShapeFullBlock(level, p) && !(want.get(p).getBlock() instanceof SlabBlock) || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir()) continue; beside = true; held |= !level.getBlockState(p).canBeReplaced() || !level.getBlockState(p.below()).canBeReplaced(); }
+				int v = now.cost.get(c) + (held ? 0 : 12); if (beside && v < cost) { best = c; cost = v; }
+			}
+			if (best == null) return false; decked.add(g); int up = y + 1 - best.getY(); settleSent(); note("way up", best, "one pillar, " + up + " high, for " + left + " blocks of " + g);
+			if (!walk(best, now)) return false; boolean ok = raise(up); if (!ok || !feet().equals(best.above(up))) { raised = 99; lower(); return false; }
+			raised = 0; ground = home; home = perch = feet(); deck = g; return true;
+		}
+		/** Back to the pillar and down. */
+		void comeDown() {
+			settleSent(); Planner.Flood now = around(feet(), null, home); boolean there = feet().equals(home) || walk(home, now) || walk(home, around(feet(), null, home)); for (BlockPos p : deck.cells) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+			home = ground; deck = null; if (there) { raised = 99; lower(); perch = null; } else problems.add("could not get back to the pillar at " + perch.toShortString());
+		}
+		/** It was stopped on top of a platform: down the same pillar before anything else. */
+		private void downAgain() {
+			BlockPos p = perch; perch = null; if (p == null || !temporary.contains(p.below())) return; home = feet(); Planner.Flood now = around(feet(), null, p); if (now.contains(p) && walk(p, now)) { raised = 99; lower(); }
+		}
 		/** Back down by mining our own pillar from the top. */
 		void lower() {
 			if (raised == 0) return; raised = 0; releaseAll();
@@ -712,6 +746,20 @@ public final class Printer {
 			release(mc.options.keyAttack); settle(b);
 		}
 
+		private int inTheWay; final Set<BlockPos> clicked = new HashSet<>(); final Map<BlockPos, Integer> mended = new HashMap<>();
+		/** One of our own blocks stands there the wrong way round and no click can set it right: take it out, so that it is placed again. Blocks that were there before, or of another kind, are left alone. */
+		boolean mend() {
+			for (BlockPos p : List.copyOf(clicked)) {
+				BlockState w = want.get(p), s = level.getBlockState(p); if (w == null || s.getBlock() != w.getBlock() || Steps.same(s, w) || Steps.canGrow(s, w) || Steps.tune(s, w) != null || w.getBlock() instanceof LeavesBlock || s.hasBlockEntity() || mended.getOrDefault(p, 0) > 1) continue;
+				boolean back = !s.requiresCorrectToolForDrops() && (s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) || s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL)); if (count(w) == 0 && !back) { why.put(p, "stands the wrong way round, and there is no spare one to put in its place"); continue; }
+				mended.merge(p, 1, Integer::sum); say("repair", name(s) + " at " + p.toShortString() + " is " + s + " instead of " + w); boolean seen = false; for (int i = 0; i < 4 && !seen; i++) seen = goLook(p);
+				if (seen) { hold(mc.options.keyAttack); for (int n = 0; n < 300 && level.getBlockState(p).getBlock() == s.getBlock() && mc.hitResult instanceof BlockHitResult h && h.getBlockPos().equals(p); n++) tick(); release(mc.options.keyAttack); settle(p); } lower();
+				if (!level.getBlockState(p).isAir()) { why.put(p, "stands the wrong way round and could not be taken out: " + lookWhy); continue; }
+				if (count(w) == 0) pickUp(w.getBlock().asItem()); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); lookBad.remove(p); return true;
+			}
+			return false;
+		}
+
 		/** Ticks until the server answered for this block, or -1. A prediction on screen is not an answer. */
 		int settle(BlockPos t) { for (int n = 0; n < 60; n++) { if (n > 0 && !pending(t)) return n; tick(); } return -1; }
 		boolean pending(BlockPos p) {
@@ -719,9 +767,9 @@ public final class Printer {
 		}
 
 		/** A new neighbour is a new chance for the blocks next to it. */
-		void did(BlockPos p) { built.add(p); if (fast) for (var d : net.minecraft.core.Direction.values()) tries.remove(p.relative(d)); }
+		void did(BlockPos p) { built.add(p); clicked.add(p); for (var d : net.minecraft.core.Direction.values()) tries.remove(p.relative(d)); }
 
-		// ---- fast mode ----
+		// ---- the order of work ----
 		final TreeMap<Integer, List<BlockPos>> rows = new TreeMap<>(); Item shortOf;
 		/** How far in from the way out. Straight strips when the way out is at one side. */
 		long inNext, inWalk, inPlan, inSweep, inWater;
@@ -741,7 +789,7 @@ public final class Printer {
 		boolean leapTo(BlockPos t, BlockState w) {
 			int slot = hotbar(w.getBlock().asItem()); if (slot < 0) return false;
 			ItemStack stack = mc.player.getInventory().getItem(slot).copy(); Planner.Flood now = around(feet(), null, t), safe = around(home, null, t); Planner.Click best = null; double top = 0; Set<BlockPos> no = badLeap.computeIfAbsent(t, k -> new HashSet<>());
-			List<BlockPos> todo = new ArrayList<>(); for (BlockPos p : rows.get(t.getY())) if (p.distSqr(t) < 60 && (plant(want.get(p)) || wall(p) && things.of.get(p) == things.of.get(t)) && level.getBlockState(p).isAir() && ready(p)) todo.add(p);
+			List<BlockPos> todo = new ArrayList<>(); for (BlockPos p : rows.getOrDefault(t.getY(), List.of())) if (p.distSqr(t) < 60 && (plant(want.get(p)) || wall(p) && things.of.get(p) == things.of.get(t)) && level.getBlockState(p).isAir() && ready(p)) todo.add(p);
 			for (BlockPos c : now.prev.keySet()) {
 				if (c.getY() != t.getY() - 2 || Math.abs(c.getX() - t.getX()) > 3 || Math.abs(c.getZ() - t.getZ()) > 3 || !safe.contains(c) || no.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue; boolean free = true; for (int i = 0; i < 4; i++) free &= level.getBlockState(c.above(i)).isAir(); if (!free) continue;
 				Vec3 eye = new Vec3(c.getX() + .5, c.getY() + 1.62 + LEAP, c.getZ() + .5); breathe(); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, true); if (k == null) continue;
@@ -794,19 +842,25 @@ public final class Printer {
 		}
 
 		/** Layer by layer, farthest from the way out first. Stops and says so as soon as something runs out. */
-		String buildFast() {
+		String build() {
+			want.forEach((p, w) -> { if (Steps.unsupported(w) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (fluid or no item)"); });
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
 			while (shortOf == null) {
 				confirm(); eat(); say("choose", "the next block"); BlockPos t = finish(() -> next(false, false, false), () -> next(true, false, false)); boolean helped = t != null && byHelp;
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
+				if (deck != null && (t == null || things.of.get(t) != deck)) { comeDown(); continue; }
 				if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
-				if (t == null) break;
+				if (t == null && mend()) continue;
+				if (t == null && inTheWay++ < 3) { // our own dirt stands where something belongs
+					List<BlockPos> own = temporary.stream().filter(p -> want.containsKey(p) && ours(level.getBlockState(p)) && !want.get(p).is(HELPER)).toList(); if (!own.isEmpty()) { cleanup(own); for (BlockPos p : own) { tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); } continue; }
+				}
+				if (t == null) break; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
-				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && wall(t) && last.equals("reach") && leapTo(t, w); }
+				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && last.equals("reach") && leapTo(t, w); }
 				if (ok) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause()); }
 				if ((System.nanoTime() - started) / 1000000000 > 4) BlueprintMod.LOG.info("slow: {} {} {} s, {} {}", t.toShortString(), name(w), (System.nanoTime() - started) / 1000000000, helped ? "with help" : "", ok ? "ok" : last);
 				if (!strays.isEmpty()) { String l = last; cleanup(List.copyOf(strays)); strays.clear(); last = l; }
@@ -814,6 +868,7 @@ public final class Printer {
 				if (!ok) BlueprintMod.LOG.info("not yet ({} dirt, {} out): {} {}{}, {}: {} from {}", count(HELPER.asItem()), temporary.size(), t.toShortString(), name(w), helped ? " with help" : "", last, why.get(t), feet().toShortString());
 				if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
+			if (deck != null) comeDown();
 			settleSent(); writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again";
@@ -846,7 +901,7 @@ public final class Printer {
 					if (!doors && lastWayIn(p, w)) { why.put(p, "waits until the inside is done"); note("exit kept", p, "waits until the inside is done"); continue; }
 					if (!wide && sealsOff(p)) { why.put(p, "waits for the block behind it"); continue; }
 					if (strict && !w.getCollisionShape(level, p).isEmpty() && closesIn(p)) continue;
-					if ((things == null ? walls : wall(p)) && far == null && !helped && !wide && !doors && Vec3.atCenterOf(p).distanceTo(eye) > 4) { far = p; break search; } // something higher up in reach first
+					if (wall(p) && far == null && !helped && !wide && !doors && Vec3.atCenterOf(p).distanceTo(eye) > 4) { far = p; break search; } // something higher up in reach first
 					return working(p);
 				}
 			}
@@ -861,8 +916,9 @@ public final class Printer {
 			Map<BlockPos, Double> value = new HashMap<>(); Map<BlockPos, Integer> seen = new HashMap<>();
 			for (BlockPos c : cells) { Vec3 e = Planner.eye(level, c, 0); int n = 0; for (BlockPos p : todo) { double d = Math.hypot(p.getX() + .5 - e.x, p.getZ() + .5 - e.z), h = e.y - p.getY(); if (d * d + h * h < 16 && (h > .4 && h < 1 ? d < 3 : h > 0 || d < 2)) n++; } value.put(c, (n + 1) / (now.cost.get(c) * 4.0 + 40 + 2.5 * n)); seen.put(c, n); }
 			cells.sort(Comparator.comparingDouble(c -> -value.get(c)));
-			for (int i = 0; i < cells.size() && i < 60; i++) { breathe(); BlockPos c = cells.get(i); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH, true); if (k != null) { inReach = seen.get(c) + " missing blocks of this layer near " + c.toShortString() + ", " + now.cost.get(c) + " steps away, out of " + cells.size() + " spots"; return k; } }
-			return null;
+			List<Planner.Click> good = new ArrayList<>(); double least = 0; int vary = feel().vary();
+			for (int i = 0; i < cells.size() && i < 60; i++) { BlockPos c = cells.get(i); if (!good.isEmpty() && (vary == 0 || good.size() >= 4 || value.get(c) < least)) break; breathe(); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH, true); if (k != null) { if (good.isEmpty()) least = value.get(c) / (1 + vary / 100.0); good.add(k); } }
+			if (good.isEmpty()) return null; Planner.Click k = spot(good, c -> 1 / value.get(c)); BlockPos c = k.stance(); inReach = seen.get(c) + " missing blocks of this layer near " + c.toShortString() + ", " + now.cost.get(c) + " steps away, out of " + cells.size() + " spots"; return k;
 		}
 		String inReach = "";
 		/** With p there, nobody could get away again from the spot where a missing piston next to it is placed from. */
@@ -890,7 +946,7 @@ public final class Printer {
 			return false;
 		}
 		/** What holds it up is there. Otherwise building over a gap would hide the gap. */
-		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
+		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || w.getBlock() instanceof DoorBlock || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
 		int inner(BlockPos p) { return Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ())); }
 		private Planner.Flood outer; private int outerAt = -1;
 		/** The inside is shut already and p would cover a missing block that can only still be reached past p. */
@@ -940,19 +996,22 @@ public final class Printer {
 		/** roof: the rooms are shut and the last gaps are closed from on top of the walls. */
 		boolean steps(int top, int needed, Planner.Flood safe, boolean roof) {
 			if (roof) top = Math.min(top, rows.lastKey()); else if (inside != null) top = Math.min(top, inside.getY());
+			int had = stairs.stream().mapToInt(BlockPos::getY).max().orElse(Integer.MIN_VALUE); if (!roof) top = had == Integer.MIN_VALUE ? Math.min(top, needed) : Math.min(top, had + 2); // only as high as needed now; one more when that was not enough
 			int h = top - home.getY(), y = home.getY(); for (BlockPos c : safe.prev.keySet()) if (c.getY() >= needed && c.getX() >= x0 && c.getX() <= x1 && c.getZ() >= z0 && c.getZ() <= z1) { note("way up", c.atY(needed), "height " + (needed - y) + " can be walked to already, at " + c.toShortString() + ": no stairs built"); return false; }
-			if (!stairs.isEmpty() && stairs.stream().mapToInt(BlockPos::getY).max().getAsInt() >= top - 1) { note("way up", stairs.iterator().next().atY(top), "our own stairs are there already"); return false; }
-			if (count(HELPER.asItem()) < h * (h + 1) / 2) gather();
-			if (count(HELPER.asItem()) < h * (h + 1) / 2) { problems.add("stairs need " + h * (h + 1) / 2 + " dirt"); shortOf = HELPER.asItem(); return true; }
+			if (had >= top - 1) { note("way up", stairs.iterator().next().atY(top), "our own stairs are there already"); return false; }
 			List<BlockPos> feet = null; int best = Integer.MAX_VALUE;
 			for (int side : new int[]{x0 - 1, x1 + 1}) for (int z = z0; z <= z1; z++) for (int dir = -1; dir <= 1; dir += 2) {
-				List<BlockPos> f = new ArrayList<>(); boolean ok = z + dir * (h - 1) >= z0 && z + dir * (h - 1) <= z1; int d = Math.abs(side - home.getX()) + Math.abs(z - home.getZ()); if (!ok || d >= best) continue;
-				for (int i = 0; i < h && ok; i++) { BlockPos c = new BlockPos(side, y, z + dir * i); ok = Planner.standable(level, c) && safe.contains(c) && !c.equals(home); for (int j = 0; j < i + 4 && ok; j++) ok = level.getBlockState(c.above(j)).isAir() && !want.containsKey(c.above(j)); f.add(c); }
+				List<BlockPos> f = new ArrayList<>(); boolean ok = z + dir * (h - 1) >= z0 && z + dir * (h - 1) <= z1; int d = stairs.contains(new BlockPos(side, y, z)) ? 0 : Math.abs(side - home.getX()) + Math.abs(z - home.getZ()) + 1; if (!ok || d >= best) continue;
+				for (int i = 0; i < h && ok; i++) { BlockPos c = new BlockPos(side, y, z + dir * i); ok = stairs.contains(c) || Planner.standable(level, c) && safe.contains(c) && !c.equals(home); for (int j = 0; j < i + 4 && ok; j++) ok = (level.getBlockState(c.above(j)).isAir() || stairs.contains(c.above(j)) && j <= i) && !want.containsKey(c.above(j)); f.add(c); }
+				if (d == 0 && ok) for (BlockPos b : stairs) ok &= f.stream().anyMatch(c -> c.getX() == b.getX() && c.getZ() == b.getZ()); // the same stairs, one step longer
 				if (ok) { best = d; feet = f; }
 			}
-			if (feet == null) { problems.add("no room for stairs"); return false; } note("way up", feet.get(0), "builds stairs, " + h + " high");
+			if (feet == null) { problems.add("no room for stairs"); return false; }
+			int dirt = 0; for (int i = 0; i < h; i++) for (int j = 0; j <= i; j++) if (!stairs.contains(feet.get(i).above(j))) dirt++;
+			if (count(HELPER.asItem()) < dirt) gather(); if (count(HELPER.asItem()) < dirt) { problems.add("stairs need " + dirt + " more dirt"); shortOf = HELPER.asItem(); return true; }
+			note("way up", feet.get(0).above(h), had == Integer.MIN_VALUE ? "builds stairs, " + h + " high" : "the stairs grow to " + h + " high");
 			for (int j = 0; j < h; j++) for (int i = j; i < h; i++) {
-				BlockPos b = feet.get(i).above(j); temporary.add(b); stairs.add(b); BlueprintMod.saveWork(); boolean ok = false;
+				BlockPos b = feet.get(i).above(j); if (stairs.contains(b) && ours(level.getBlockState(b))) continue; temporary.add(b); stairs.add(b); BlueprintMod.saveWork(); boolean ok = false;
 				for (int n = 0; n < 4 && !ok; n++) ok = place(b, HELPER.defaultBlockState(), false);
 				if (!ok) { if (level.getBlockState(b).isAir()) { temporary.remove(b); BlueprintMod.saveWork(); } problems.add("could not finish the stairs at " + b.toShortString() + ": " + last); return false; }
 				helpers++;
@@ -963,13 +1022,13 @@ public final class Printer {
 		/** Water into placed blocks, as many as can be reached from one spot. */
 		boolean fill(BlockPos t) {
 			if (count(Items.WATER_BUCKET) == 0 && !refill()) { shortOf = Items.WATER_BUCKET; return fail(t, "item", "needs water: carry buckets, with a pool of at least 2x2 that can be walked to"); }
-			Planner.Flood now = around(feet(), null, t); Set<BlockPos> no = lookBad.getOrDefault(t, Set.of()); Planner.Click k = fast ? wettest(t, now, no) : null; if (k == null) k = Planner.reach(level, mc.player, t, now, no);
+			Planner.Flood now = around(feet(), null, t); Set<BlockPos> no = lookBad.getOrDefault(t, Set.of()); Planner.Click k = wettest(t, now, no); if (k == null) k = Planner.reach(level, mc.player, t, now, no);
 			if (k == null) { lookBad.remove(t); return steps(t.getY() + 1, t.getY() + 1, around(home, null, t)) ? fail(t, "aim", "stairs were needed first") : fail(t, "reach", "no spot with a clear view to pour water"); }
 			lookBad.computeIfAbsent(t, q -> new HashSet<>()).add(k.stance()); if (!select(Items.WATER_BUCKET)) return fail(t, "item", "no water bucket");
 			Work job = new Work(t, want.get(t), true, k.stance(), k.hit().getLocation());
 			if (!walk(k.stance(), now, job)) return fail(t, "walk", "could not walk to the spot");
 			if (mc.options.keyShift.isDown()) { say("stand up", "crouched, the water goes beside the block"); release(mc.options.keyShift); ticks(2); }
-			stand(job); if (!fast) settleSent();
+			stand(job);
 			return sent.containsKey(t) || Steps.wet(level.getBlockState(t)) || fail(t, "server", "the water did not go in");
 		}
 		/** The spot with the most dry blocks in view for the time it takes to get there. */
@@ -1023,7 +1082,7 @@ public final class Printer {
 			Planner.Flood now = around(feet(), null, b);
 			if (raised > 0) now = null; // already up here
 			if (now != null) {
-				Set<BlockPos> no = new HashSet<>(lookBad.getOrDefault(b, Set.of())); if (fast) { var safe = around(home, b, b); if (safe.contains(feet())) for (BlockPos c : now.prev.keySet()) if (!safe.contains(c)) no.add(c); }
+				Set<BlockPos> no = new HashSet<>(lookBad.getOrDefault(b, Set.of())); { var safe = around(home, b, b); if (safe.contains(feet())) for (BlockPos c : now.prev.keySet()) if (!safe.contains(c)) no.add(c); }
 				Planner.Click k = Planner.reach(level, mc.player, b, now, no); int up = 0;
 				if (k == null) { var h = Planner.high(level, b, now, now, lookBad.getOrDefault(b, Set.of()), Math.min(8, count(HELPER.asItem())), this::breathe, (c, eye) -> Planner.line(level, mc.player, b, c, eye)); if (h != null) { k = h.click(); up = h.up(); } }
 				if (k == null) { lookBad.remove(b); lookWhy = "no spot with a clear view from " + feet().toShortString() + " among " + now.prev.size(); return false; }
@@ -1038,15 +1097,16 @@ public final class Printer {
 		}
 
 		/** Picks up dirt that lies around the build, by walking over it. Nothing else is fetched. */
-		void gather() {
+		void gather() { pickUp(HELPER.asItem()); }
+		void pickUp(Item it) {
 			Set<Integer> no = new HashSet<>();
 			for (int i = 0; i < 24; i++) {
 				Planner.Flood now = around(feet(), null, feet()), safe = around(home, null, home); BlockPos best = null; int id = 0;
 				for (var e : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(x0 - 5, home.getY() - 2, z0 - 5, x1 + 6, home.getY() + 60, z1 + 6))) {
-					if (!e.getItem().is(HELPER.asItem()) || no.contains(e.getId())) continue; BlockPos c = e.blockPosition();
+					if (!e.getItem().is(it) || no.contains(e.getId())) continue; BlockPos c = e.blockPosition();
 					if (!now.prev.containsKey(c) || !safe.contains(c) || !Planner.standable(level, c)) continue; if (best == null || now.cost.get(c) < now.cost.get(best)) { best = c; id = e.getId(); }
 				}
-				if (best == null) return; no.add(id); int had = count(HELPER.asItem()); say("gather", "our dirt at " + best.toShortString()); walk(best, now); for (int k = 0; k < 12 && count(HELPER.asItem()) == had; k++) tick();
+				if (best == null) return; no.add(id); int had = count(it); say("gather", "our " + new ItemStack(it).getHoverName().getString() + " at " + best.toShortString()); walk(best, now); for (int k = 0; k < 12 && count(it) == had; k++) tick();
 			}
 		}
 		private final Set<BlockPos> freed = new HashSet<>();
@@ -1062,7 +1122,7 @@ public final class Printer {
 				if (put) { helpers++; continue; }
 				String l = last;
 				if (level.getBlockState(s).isAir()) { temporary.remove(s); BlueprintMod.saveWork(); }
-				if (fast) cleanup(col.stream().filter(temporary::contains).toList());
+				cleanup(col.stream().filter(temporary::contains).toList());
 				return fail(t, l, l.equals("item") ? "needs a temporary block: carry some dirt" : "could not place a temporary block");
 			}
 			boolean ok = place(t, w, true); String l = last;

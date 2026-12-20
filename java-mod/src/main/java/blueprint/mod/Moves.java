@@ -32,7 +32,7 @@ final class Moves {
 		if (!level.hasChunkAt(c)) return null; BlockState s = level.getBlockState(c), up = level.getBlockState(c.above()), b = level.getBlockState(c.below()); if (harmful(s) || harmful(up) || harmful(b)) return null;
 		if (s.is(BlockTags.CLIMBABLE)) return new Node(c, 'c', c.getY(), false); var in = s.getCollisionShape(level, c);
 		if (s.getFluidState().is(FluidTags.WATER)) return in.isEmpty() && up.getCollisionShape(level, c.above()).isEmpty() ? new Node(c, 'w', c.getY(), false) : null;
-		double y; if (!in.isEmpty()) { double t = in.max(Direction.Axis.Y); if (t >= 1) return null; y = c.getY() + t; } else { var under = b.getCollisionShape(level, c.below()); if (under.isEmpty() || under.max(Direction.Axis.Y) != 1) return null; y = c.getY(); }
+		double y; if (!in.isEmpty()) { double t = in.max(Direction.Axis.Y); if (t >= 1) return null; y = c.getY() + t; } else { var under = b.getCollisionShape(level, c.below()); double u = under.isEmpty() ? 0 : under.max(Direction.Axis.Y); if (u < 1 || u > 1.5) return null; y = c.getY() + u - 1; } // walls and fences are 1.5 high
 		double x = c.getX() + .5, z = c.getZ() + .5; return room(x, y, z, 1.8) ? new Node(c, 'f', y, false) : room(x, y, z, 1.5) ? new Node(c, 'f', y, true) : null;
 	}
 	/** The place the character is at now, also when only a corner of it still stands on something. */
@@ -134,6 +134,7 @@ final class Moves {
 	// ---- going there ----
 	/** Goes to the cell, whatever it takes. After a knock: stops, waits until it lies still, looks where it is and starts anew. */
 	boolean go(BlockPos to) {
+		if (spot(to) == null && Planner.standable(level, to) && spot(to.below()) != null) to = to.below(); // the walking search calls a half slab by the cell above it
 		why = ""; took = ""; expected = 0; double first = 0;
 		for (int n = 0; n < 8; n++) {
 			if (j.pr().track.takeKnock()) settle();
