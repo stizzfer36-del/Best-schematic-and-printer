@@ -32,7 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -97,7 +97,7 @@ public class ModTest implements FabricClientGameTest {
 	private void look() { ctx.runOnClient(c -> { var b = BlueprintMod.placement; c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, b.visible.keySet().stream().map(net.minecraft.world.phys.Vec3::atCenterOf).reduce(net.minecraft.world.phys.Vec3.ZERO, net.minecraft.world.phys.Vec3::add).scale(1.0 / b.visible.size())); }); ctx.waitTicks(4); }
 
 	// ---- tests ----
-	private void build(String file) {
+	private void build(String file) throws Exception {
 		try (TestSingleplayerContext w = world()) {
 			importIt(file, "1".equals(System.getenv("BP_TURNED")));
 			check("imported", BlueprintMod.placement != null, MenuScreen.info()); if (BlueprintMod.placement == null) return;
@@ -106,14 +106,35 @@ public class ModTest implements FabricClientGameTest {
 			if (pre > 0) { var want = Map.copyOf(BlueprintMod.placement.visible); w.getServer().runOnServer(s -> want.entrySet().stream().filter(e -> e.getKey().getY() < floor + pre && !(e.getValue().getBlock() instanceof net.minecraft.world.level.block.DoorBlock)).sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10); result.addProperty("layersPlacedByTest", pre); }
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
-			give(w, 0); if (!env("BP_SWEEP", "").isEmpty()) { BlueprintMod.printer.fastTurn = Integer.parseInt(env("BP_SWEEP", "900")); BlueprintMod.printer.fastPull = 10 * BlueprintMod.printer.fastTurn; } menu(); if (env("BP_FAST", "0").equals("1")) press("Speed"); check("speed", BlueprintMod.printer.fast == env("BP_FAST", "0").equals("1"), BlueprintMod.printer.fast); press("I've confirmed"); ctx.takeScreenshot("2-menu"); press("Start Printer"); ctx.waitTicks(3);
+			give(w, 0); menu(); if (env("BP_FAST", "0").equals("1")) press("Speed"); check("speed", BlueprintMod.printer.fast == env("BP_FAST", "0").equals("1"), BlueprintMod.printer.fast); press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
 			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
-			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000);
+			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000); if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
 			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
 			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem())) n += s.getCount(); return n; });
 			check("materials_exact", left == 0, "left over: " + left); look(); ctx.takeScreenshot("4-finished");
 		}
 	}
+
+	/** Several small builds in one world, one after the other, each with its own folder of logs. BP_LIST = file:profile[:switch], separated by spaces. */
+	private void feel() throws Exception {
+		Printer pr = BlueprintMod.printer; int n = 0;
+		try (TestSingleplayerContext w = world()) {
+			for (String c : List.of("gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) w.getServer().runCommand(c);
+			for (String item : env("BP_LIST", "house.litematic:fast").split("[ ,]+")) {
+				String[] a = item.split(":"); String name = n + "-" + a[0].replaceAll("\\W.*", "") + "-" + a[1] + (a.length > 2 ? "-" + a[2] : ""); Path dir = run.resolve(name); Files.createDirectories(dir); Path log = BlueprintMod.dir.resolve("logs");
+				w.getServer().runCommand("clear @a"); w.getServer().runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(40 * (n++ + 1), w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender(); Files.deleteIfExists(log.resolve("placements.jsonl")); Files.deleteIfExists(log.resolve("decisions.jsonl"));
+				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); give(w, 0); profile(a[1]); pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.walls = a.length > 2 && a[2].equals("walls"); pr.byThing = a.length < 3 || !a[2].equals("layers") && !a[2].equals("walls");
+				if (n == 1) { menu(); press("I've confirmed"); closeMenu(); } Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(dir, env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0")));
+				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 5; i++) ctx.waitTick(); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
+				System.out.println("BPFILM " + name + " " + Recorder.on.finish()); for (String f : List.of("placements.jsonl", "decisions.jsonl")) if (Files.exists(log.resolve(f))) Files.copy(log.resolve(f), dir.resolve(f), StandardCopyOption.REPLACE_EXISTING);
+				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
+			}
+		}
+	}
+	private void profile(String name) { ctx.runOnClient(c -> {
+		Printer p = BlueprintMod.printer; if (!name.startsWith("own")) { p.pick(Feel.Profile.valueOf(name.toUpperCase(Locale.ROOT))); return; } // own2_900_40_0_0_4 = gait, turn, smooth, click, pause, ahead
+		int[] v = Arrays.stream(name.substring(3).split("_")).mapToInt(Integer::parseInt).toArray(); p.feel.oneByOne(false); p.feel.gait(v[0]); p.feel.turn(v[1]); p.feel.smooth(v[2]); p.feel.click(v[3]); p.feel.pause(v[4]); p.feel.ahead(v[5]); p.pick(Feel.Profile.OWN);
+	}); }
 
 	/** A big blueprint, one area of it, against a list made by a separate reader. BP_PART = x0,z0,x1,z1,top layer (file coordinates). */
 	private void part(String file) throws Exception {
