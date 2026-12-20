@@ -1,0 +1,1 @@
+{ "schemaVersion": 1, "id": "blueprintmod-test", "version": "0.0.1", "name": "Blueprint Mod Test", "environment": "client", "entrypoints": { "fabric-client-gametest": [ "blueprint.test.ModTest" ] } }

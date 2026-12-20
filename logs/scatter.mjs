@@ -1,0 +1,3 @@
+// share of blocks that, when placed, touched nothing already placed in their layer (first of each layer excluded)
+import fs from 'node:fs';const s=new Set(),r={};let t0,t1;for(const l of fs.readFileSync(process.argv[2],'utf8').trim().split('\n')){const o=JSON.parse(l);if(o.failure||o.helper)continue;t0??=o.t;t1=o.t;const[x,y,z]=o.pos.split(', ').map(Number),k=y+' '+o.intended.slice(16).split('}')[0];if(s.has(x+','+y+','+z))continue;const c=r[k]??=[0,0];c[0]++;if(![[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>s.has((x+a)+','+y+','+(z+b))))c[1]++;s.add(x+','+y+','+z)}
+console.log(((t1-t0)/1000|0)+' s');for(const[k,[n,a]]of Object.entries(r))console.log(k,n,'placed,',a,'apart');

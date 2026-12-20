@@ -1,0 +1,80 @@
+package blueprint.mod;
+
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.*;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+
+/** A blueprint put somewhere: move, rotate, mirror, layers, regions, checks and materials. */
+public final class Placement {
+	public enum Layers { ALL, UP_TO, ONLY }
+	public enum Diff { CORRECT, MISSING, WRONG, STATE, EXTRA, UNVERIFIED }
+	public final Blueprint bp; public final java.nio.file.Path file;
+	public BlockPos origin; public Rotation rotation = Rotation.NONE; public Mirror mirror = Mirror.NONE; public Layers layers = Layers.ALL; public int layer;
+	public final Set<Integer> hidden = new HashSet<>();
+	public final Map<BlockPos, BlockState> world = new HashMap<>(), visible = new HashMap<>(); public final Set<BlockPos> air = new HashSet<>();
+	public int minY, maxY, version;
+	/** Optional area (two points, height ignored): everything outside is neither shown nor built. */
+	public BlockPos partA, partB;
+
+	public Placement(Blueprint bp, java.nio.file.Path file, BlockPos origin) { this.bp = bp; this.file = file; this.origin = origin; update(); }
+
+	/** Turning keeps the lowest corner at the origin, so a turned blueprint does not jump away. */
+	public void update() {
+		Map<BlockPos, Blueprint.Cell> t = new HashMap<>(); int x = Integer.MAX_VALUE, z = x;
+		for (var e : bp.cells.entrySet()) { BlockPos p = turn(e.getKey()); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); t.put(p, e.getValue()); }
+		for (BlockPos a : bp.air) { BlockPos p = turn(a); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); }
+		BlockPos o = origin.offset(-x, 0, -z); world.clear(); visible.clear(); air.clear(); minY = Integer.MAX_VALUE; maxY = Integer.MIN_VALUE;
+		for (var e : t.entrySet()) {
+			BlockPos p = e.getKey().offset(o).immutable(); BlockState s = e.getValue().state().mirror(mirror).rotate(rotation);
+			world.put(p, s); minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
+			if (hidden.contains(e.getValue().region()) || !inLayer(p.getY()) || !inPart(p)) continue;
+			visible.put(p, s);
+		}
+		for (BlockPos a : bp.air) { BlockPos p = turn(a).offset(o).immutable(); if (inLayer(p.getY()) && inPart(p)) air.add(p); }
+		version++;
+	}
+	private BlockPos turn(BlockPos p) { return StructureTemplate.transform(p, mirror, rotation, BlockPos.ZERO); }
+	private boolean inLayer(int y) { int r = y - origin.getY(); return layers == Layers.ALL || (layers == Layers.UP_TO ? r <= layer : r == layer); }
+
+	private boolean inPart(BlockPos p) {
+		return partA == null || partB == null || p.getX() >= Math.min(partA.getX(), partB.getX()) && p.getX() <= Math.max(partA.getX(), partB.getX()) && p.getZ() >= Math.min(partA.getZ(), partB.getZ()) && p.getZ() <= Math.max(partA.getZ(), partB.getZ());
+	}
+	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
+	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock); }
+
+	/** Unloaded is its own answer, never air. */
+	public static Diff diff(Level l, BlockPos p, BlockState want) {
+		if (!l.hasChunkAt(p)) return Diff.UNVERIFIED;
+		BlockState s = l.getBlockState(p);
+		return done(s, want) ? Diff.CORRECT : s.isAir() || (s.canBeReplaced() && s.getBlock() != want.getBlock()) ? Diff.MISSING : s.getBlock() == want.getBlock() ? Diff.STATE : Diff.WRONG;
+	}
+	public EnumMap<Diff, List<BlockPos>> verify(Level l) {
+		EnumMap<Diff, List<BlockPos>> m = new EnumMap<>(Diff.class); for (Diff d : Diff.values()) m.put(d, new ArrayList<>());
+		visible.forEach((p, s) -> m.get(diff(l, p, s)).add(p));
+		for (BlockPos p : air) if (!l.hasChunkAt(p)) m.get(Diff.UNVERIFIED).add(p); else if (!l.getBlockState(p).isAir()) m.get(Diff.EXTRA).add(p);
+		return m;
+	}
+
+	/** The half that appears by itself when the other half is placed. */
+	public static boolean secondHalf(BlockState s) {
+		return s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER || s.hasProperty(BlockStateProperties.BED_PART) && s.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
+	}
+	static final List<IntegerProperty> COUNTED = List.of(BlockStateProperties.CANDLES, BlockStateProperties.PICKLES, BlockStateProperties.LAYERS);
+	public static int count(BlockState s) {
+		if (s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE) return 2;
+		for (IntegerProperty p : COUNTED) if (s.hasProperty(p)) return s.getValue(p);
+		return 1;
+	}
+	public Map<Item, Integer> materials(Level l) {
+		Map<Item, Integer> m = new LinkedHashMap<>();
+		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = s.getBlock().asItem(); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
+		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
+		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
+		return m;
+	}
+}

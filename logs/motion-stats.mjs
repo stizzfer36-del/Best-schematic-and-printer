@@ -1,0 +1,15 @@
+// What the recorder saw, counted the same way for every build. usage: node logs/motion-stats.mjs runs/<run>...
+import fs from 'node:fs';
+const wrap=a=>((a+180)%360+360)%360-180;
+for(const r of process.argv.slice(2)){
+ const t=fs.readFileSync(r+'/ticks.tsv','utf8').trim().split('\n').map(l=>{const c=l.split('\t');return{x:+c[1],y:+c[2],z:+c[3],yaw:+c[4],pitch:+c[5],g:+c[6],menu:+c[7],k:c[8]??''}});
+ let dist=0,turn=0,snaps=0,rev=0,stops=0,falls=0,top=null,still=0,fast=0,jumps=0,strafe=0,moveplace=0,last=0,lastAt=-9,moving=0;
+ for(let i=1;i<t.length;i++){const a=t[i-1],b=t[i],d=Math.hypot(b.x-a.x,b.z-a.z);if(d>3)continue;dist+=d;const dy=wrap(b.yaw-a.yaw),m=Math.hypot(dy,b.pitch-a.pitch);turn+=m;if(m>45)snaps++;
+  if(Math.abs(dy)>15){if(last&&Math.sign(dy)!==last&&i-lastAt<=4)rev++;last=Math.sign(dy);lastAt=i}
+  const mv=d>.08;if(moving&&!mv&&d<.02){stops++;moving=0}if(mv)moving=1;if(mv&&(b.k.includes('U')))moveplace++;if(d<.01&&m<.5&&!b.menu)still++;if(d>.24)fast++;if(mv&&/[LR]/.test(b.k))strafe++;if(a.g&&!b.g&&b.k.includes('J'))jumps++;
+  if(b.g){if(top!==null&&top-b.y>1.6)falls++;top=null}else top=Math.max(top??a.y,b.y)}
+ let f='';try{const q=fs.readFileSync(r+'/frames.tsv','utf8').trim().split('\n').map(l=>l.split('\t').map(Number));let v=[],big=0;for(let i=1;i<q.length;i++){const dt=q[i][0]-q[i-1][0],m=Math.hypot(wrap(q[i][1]-q[i-1][1]),q[i][2]-q[i-1][2]);if(dt>0&&dt<200&&m>.05){v.push(m/dt*1000);if(m>20)big++}}v.sort((a,b)=>a-b);f=`frames ${q.length}, jumps over 20 deg in one frame ${big}, turning speed median ${v[v.length>>1]?.toFixed(0)} 99% ${v[Math.floor(v.length*.99)]?.toFixed(0)} deg/s`}catch{}
+ let res={};try{res=JSON.parse(fs.readFileSync(r+'/result.json','utf8'))}catch{const c=fs.readFileSync(r+'/client.log','utf8');res={printerSeconds:+/BPCHECK .* finished .*seconds=(\d+)/.exec(c)?.[1],server_readback:{detail:/server_readback :: (\S+)/.exec(c)?.[1]},no_extra_blocks:{detail:/no_extra_blocks :: (\S+)/.exec(c)?.[1]}}}
+ let pl='';for(const c of [r+'/placements.jsonl'])if(fs.existsSync(c)){const l=fs.readFileSync(c,'utf8').trim().split('\n').map(JSON.parse).filter(x=>!x.failure&&!x.helper);const d=[];for(let i=1;i<l.length;i++)d.push((l[i].t-l[i-1].t)/1000);d.sort((a,b)=>a-b);pl='; between clicks median '+d[d.length>>1]?.toFixed(2)+' s'+', on the move '+l.filter(x=>x.walkingBlocksPerS>.5).length+', failed clicks '+(fs.readFileSync(c,'utf8').match(/"failure"/g)??[]).length}
+ console.log(r.slice(-14),`printer ${res.printerSeconds?.toFixed(0)} s, film ${(t.length/20).toFixed(0)} s, right ${res.server_readback?.detail?.split(' ')[0]}, extra ${res.no_extra_blocks?.detail?.split(' ')[0]}, helpers ${res.helpers}, clicks ${res.clicks}, rounds ${res.restocks}\n  walked ${dist.toFixed(0)} blocks, full stops ${stops}, standing still and not looking ${(still/20).toFixed(0)} s, sprinting ${(fast/20).toFixed(0)} s, strafing ${(strafe/20).toFixed(0)} s, jumps ${jumps}, falls ${falls}, clicks while moving ${moveplace}\n  turned ${turn.toFixed(0)} deg, ticks with over 45 deg ${snaps}, quick reversals ${rev}; ${f}${pl}`);
+}

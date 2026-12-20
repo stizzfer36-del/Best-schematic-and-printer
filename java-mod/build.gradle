@@ -1,0 +1,10 @@
+plugins { id 'net.fabricmc.fabric-loom' version "${loom_version}" }
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+// eula is deliberately false: accepting it is the owner's step.
+fabricApi { configureTests { createSourceSet = true; modId = 'blueprintmod-test'; enableGameTests = false; enableClientGameTests = true; eula = false } }
+tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
+base { archivesName = 'blueprint-mod' }

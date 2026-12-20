@@ -1,0 +1,106 @@
+package blueprint.mod;
+
+import com.google.gson.*;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.nio.file.*;
+import java.util.*;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import org.slf4j.*;
+
+public final class BlueprintMod implements ClientModInitializer {
+	public static final Logger LOG = LoggerFactory.getLogger("blueprintmod");
+	public static final Ghost ghost = new Ghost();
+	public static Path dir;
+	public static Permission permission;
+	public static Printer printer;
+	public static Placement placement;
+	public static KeyMapping menuKey, stopKey;
+	public static BlockPos cornerA, cornerB;
+	/** Start runs after the menu is really gone, because an open menu stops the printer. */
+	static boolean begin;
+	private static Object level;
+
+	@Override public void onInitializeClient() {
+		dir = FabricLoader.getInstance().getGameDir().resolve("blueprints");
+		try { Files.createDirectories(dir); } catch (java.io.IOException e) { LOG.error("blueprints folder", e); }
+		permission = new Permission(FabricLoader.getInstance().getConfigDir().resolve("blueprint-mod.json"));
+		printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl"));
+		var cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("blueprintmod", "main"));
+		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
+		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
+		ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
+		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
+		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+			// A new world object also covers being moved to another server behind the same connection.
+			if (mc.level != level) { level = mc.level; printer.stop("the world changed"); begin = false; arrive(mc); }
+			while (stopKey.consumeClick()) printer.stop("Stop key");
+			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
+			if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); }
+			printer.tick(mc, true);
+			ghost.tick(mc, mc.player == null ? null : placement);
+		});
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> { printer.tick(mc, false); Market.tick(mc); });
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("blueprintmod", "status"), g -> {
+			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); if (placement == null && !printer.on()) return;
+			String s = printer.on() ? "Printer ON  " + printer.placed + " placed   Stop: " + stopKey.getTranslatedKeyMessage().getString() : "Printer " + printer.status;
+			g.fill(4, 4, 12 + mc.font.width(s), 18, printer.on() ? 0xC0A00000 : 0x80000000); g.text(mc.font, s, 8, 7, 0xFFFFFFFF); String d = printer.doing;
+			if (printer.on() && !d.isEmpty()) { g.fill(4, 19, 12 + mc.font.width(d), 32, 0x80000000); g.text(mc.font, d, 8, 22, 0xFFD0D0D0); }
+		});
+	}
+
+	/** New world or server: printer off, permission looked up for this exact place, unfinished work shown again as a ghost only. */
+	private static void arrive(Minecraft mc) {
+		placement = null; cornerA = cornerB = null; printer.temporary.clear(); permission.arrive(Permission.locate(mc)); printer.status = "off";
+		JsonObject w = permission.work(); if (mc.level == null || w == null) return;
+		try {
+			for (JsonElement e : w.getAsJsonArray("temporary")) printer.temporary.add(pos(e));
+			if (!w.has("file")) return;
+			Path f = dir.resolve(w.get("file").getAsString()).normalize(); if (!f.startsWith(dir) || !Files.exists(f)) return;
+			Placement p = new Placement(Formats.read(f), f, pos(w.get("origin")));
+			p.rotation = Rotation.valueOf(w.get("rotation").getAsString()); p.mirror = Mirror.valueOf(w.get("mirror").getAsString());
+			p.layers = Placement.Layers.valueOf(w.get("layers").getAsString()); p.layer = w.get("layer").getAsInt(); if (w.has("partA")) { p.partA = pos(w.get("partA")); p.partB = pos(w.get("partB")); }
+			p.update(); placement = p;
+		} catch (Exception e) { LOG.warn("Could not restore the last blueprint here", e); }
+	}
+	private static BlockPos pos(JsonElement e) { JsonArray a = e.getAsJsonArray(); return new BlockPos(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()); }
+	private static JsonArray arr(BlockPos p) { JsonArray a = new JsonArray(); a.add(p.getX()); a.add(p.getY()); a.add(p.getZ()); return a; }
+
+	static void saveWork() {
+		JsonObject o = new JsonObject(); Placement p = placement;
+		if (p != null) { o.addProperty("file", p.file.getFileName().toString()); if (p.partA != null && p.partB != null) { o.add("partA", arr(p.partA)); o.add("partB", arr(p.partB)); } o.add("origin", arr(p.origin)); o.addProperty("rotation", p.rotation.name()); o.addProperty("mirror", p.mirror.name()); o.addProperty("layers", p.layers.name()); o.addProperty("layer", p.layer); }
+		JsonArray t = new JsonArray(); printer.temporary.forEach(b -> t.add(arr(b))); o.add("temporary", t);
+		permission.work(o);
+	}
+
+	public static List<Path> files() {
+		try (var s = Files.list(dir)) { return s.filter(f -> Formats.READ.stream().anyMatch(x -> f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(x))).sorted().toList(); }
+		catch (java.io.IOException e) { return List.of(); }
+	}
+	public static void load(Path f) throws Exception {
+		Minecraft mc = Minecraft.getInstance(); Blueprint b = Formats.read(f);
+		printer.stop("another blueprint was loaded");
+		placement = new Placement(b, f, mc.player.blockPosition().relative(mc.player.getDirection(), 3)); saveWork();
+	}
+	public static void changed() { printer.stop("the blueprint moved"); placement.update(); saveWork(); }
+
+	public static Path capture(String ext) throws Exception {
+		var l = Minecraft.getInstance().level; BlockPos a = BlockPos.min(cornerA, cornerB), b = BlockPos.max(cornerA, cornerB), size = b.subtract(a).offset(1, 1, 1);
+		if ((long) size.getX() * size.getY() * size.getZ() > 2_000_000) throw new IllegalArgumentException("area too large");
+		SortedMap<BlockPos, BlockState> m = new TreeMap<>();
+		for (BlockPos p : BlockPos.betweenClosed(a, b)) { if (!l.hasChunkAt(p)) throw new IllegalArgumentException("part of the area is not loaded"); m.put(p.subtract(a).immutable(), l.getBlockState(p)); }
+		return Formats.write(dir, "capture", ext, m, size);
+	}
+	static Component t(String k, Object... a) { return Component.translatable("blueprintmod." + k, a); }
+}

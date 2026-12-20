@@ -1,0 +1,3 @@
+import fs from 'node:fs';const l=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);const h={};let gaps=[];
+for(let i=1;i<l.length;i++){const d=(l[i].t-l[i-1].t)/1000,sameSt=l[i].stance===l[i-1].stance,k=(sameSt?'same spot':'moved')+' '+l[i].intended.slice(16,30);(h[k]??=[0,0]);h[k][0]++;h[k][1]+=d;gaps.push([d,i])}
+console.log(Object.entries(h).map(([k,[n,s]])=>k+': '+n+' rows '+s.toFixed(0)+' s').join('\n'));gaps.sort((a,b)=>b[0]-a[0]);console.log(gaps.slice(0,12).map(([d,i])=>d.toFixed(1)+' s before '+l[i].pos+' '+l[i].intended.slice(16,30)+' at '+l[i].stance+' prev '+l[i-1].stance).join('\n'));
