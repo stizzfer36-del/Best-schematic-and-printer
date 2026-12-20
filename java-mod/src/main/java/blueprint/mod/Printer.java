@@ -568,27 +568,29 @@ public final class Printer {
 			for (List<BlockPos> row : rows.values()) { for (BlockPos p : row) if (next.size() < 250 && level.getBlockState(p).getBlock() != want.get(p).getBlock() && !Placement.secondHalf(want.get(p))) next.add(p); if (next.size() >= 250) break; }
 			Map<Item, Integer> use = new HashMap<>(); for (BlockPos p : next) use.merge(Steps.item(want.get(p)), 1, Integer::sum); use.remove(Items.AIR); List<Item> first = new ArrayList<>(use.keySet()); first.removeIf(i -> count(i) == 0); first.sort(Comparator.comparingInt(i -> -use.get(i))); if (first.size() > 8) first = new ArrayList<>(first.subList(0, 8)); if (count(HELPER.asItem()) > 0 && !first.contains(HELPER.asItem())) first.add(HELPER.asItem());
 			List<Item> bring = new ArrayList<>(); for (Item i : first) { boolean here = false; for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) bring.add(i); } int junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
-			if (bring.size() < 2 && junk == 0 && halves < 3 || !openBag("order for the coming layer")) return; laidOut = age;
+			if (bring.size() < 2 && junk == 0 && halves < 3 || !junkAway(junk) || !openBag("order for the coming layer")) return; laidOut = age;
 			for (int i = 0; i < l.size(); i++) if (c.isJunk(l.get(i))) bagClick(place(i), 1, ContainerInput.THROW);
 			for (int i = l.size() - 1; i > 0; i--) { for (int j = 0; j < i; j++) { ItemStack s = l.get(i), t = l.get(j); if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) break; if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue; bagClick(place(i), 0, ContainerInput.PICKUP); bagClick(place(j), 0, ContainerInput.PICKUP); if (!mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(i), 0, ContainerInput.PICKUP); } }
 			for (Item i : bring) { int from = -1, to = -1; for (int k = 9; k < 36 && from < 0; k++) if (l.get(k).is(i)) from = k; if (from < 0) continue; for (int k = 0; k < 9 && to < 0; k++) if (l.get(k).isEmpty()) to = k; for (int k = 8; k >= 0 && to < 0; k--) if (l.get(k).getItem() instanceof BlockItem && !first.contains(l.get(k).getItem())) to = k; if (to < 0) break; bagClick(from, to, ContainerInput.SWAP); } // tools and food stay where the player keeps them
 			closeBag(); BlueprintMod.LOG.info("care: laid out {} items, threw out {} junk stacks, {} half stacks before, {} now", bring.size(), junk, halves, halves());
 		}
+		/** Thrown things fly where the character looks: away from the build, so that they are not picked up again. */
+		private boolean junkAway(int junk) { if (junk > 0) { releaseAll(); turn((float) Math.toDegrees(Math.atan2(-(mc.player.getX() - (x0 + x1 + 1) / 2.0), mc.player.getZ() - (z0 + z1 + 1) / 2.0)), -20, 40, 3); } return true; }
 		int halves() { Map<Item, Integer> n = new HashMap<>(); int more = 0; for (ItemStack s : bag()) if (!s.isEmpty() && s.getCount() < s.getMaxStackSize() && n.merge(s.getItem(), 1, Integer::sum) > 1) more++; return more; }
 
 		/** Between two blocks. Below seven points the game does not let the character sprint, below 18 it does not heal. */
 		/** Plain food only. */
-		static final Set<Item> FOOD = Set.of(Items.BREAD, Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_CHICKEN, Items.COOKED_MUTTON, Items.COOKED_RABBIT, Items.COOKED_COD, Items.COOKED_SALMON, Items.BAKED_POTATO, Items.CARROT, Items.APPLE, Items.GOLDEN_CARROT);
+		static final Set<Item> FOOD = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.GOLDEN_CARROT, Items.COOKED_MUTTON, Items.COOKED_SALMON, Items.COOKED_CHICKEN, Items.COOKED_RABBIT, Items.BREAD, Items.COOKED_COD, Items.BAKED_POTATO, Items.CARROT, Items.APPLE))); // the most filling first: that is the order in which it is taken from a chest
 		private final Set<Object> asked = new HashSet<>(); // fetched or looked for once already
 		/** Between two blocks: what the character needs and has no more of comes from the marked chests. Each thing is looked for once; what is known to lie there is fetched again. */
 		void restock() {
 			Care c = BlueprintMod.care; var p = mc.player; if (!supply.any()) return;
-			if (c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) < 0 && !asked.contains("no totem") && (supply.knows(Items.TOTEM_OF_UNDYING) || asked.add("totem"))) { supply.bring(Items.TOTEM_OF_UNDYING, 2); BlueprintMod.LOG.info("care: {} totems from the chests", count(Items.TOTEM_OF_UNDYING)); if (count(Items.TOTEM_OF_UNDYING) == 0) asked.add("no totem"); care(); }
+			if (c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) < 0 && !asked.contains("no totem") && (supply.knows(Items.TOTEM_OF_UNDYING) || asked.add("totem"))) { supply.bring(Items.TOTEM_OF_UNDYING, 2); int have = count(Items.TOTEM_OF_UNDYING) + (Care.saves(p.getOffhandItem()) ? 1 : 0); BlueprintMod.LOG.info("care: {} totems from the chests", have); if (have == 0) asked.add("no totem"); care(); }
 			if (c.armour()) for (var at : BODY) {
 				ItemStack now = p.getItemBySlot(at); boolean worn = !now.isEmpty() && Care.worn(now) && Care.guard(now, at) > 0; if (!now.isEmpty() && !worn || find(i -> !Care.worn(i) && Care.guard(i, at) > 0) >= 0) continue;
 				if (worn && asked.add(at)) supply.look(now.getItem()); Item best = null; double top = 0;
 				for (Item i : supply.known()) { double v = Care.guard(new ItemStack(i), at); if (v > top && !asked.contains(i)) { top = v; best = i; } }
-				if (best != null) { asked.add(best); BlueprintMod.LOG.info("care: {} from the chests: {}", best, supply.bring(best, count(best) + 1)); caredAt = -99; care(); }
+				if (best != null) { asked.add(best); supply.bring(best, count(best) + 1); caredAt = -99; care(); boolean on = p.getItemBySlot(at).is(best) && !Care.worn(p.getItemBySlot(at)); BlueprintMod.LOG.info("care: {} from the chests: {}", best, on ? "put on" : "not put on"); if (on) problems.removeIf(x -> x.endsWith("no other one in the bag")); }
 			}
 		}
 		/** Nothing to eat in the bag: the food in the chests that fills best, else a look into those not opened yet. */
