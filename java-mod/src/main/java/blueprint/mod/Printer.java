@@ -29,6 +29,8 @@ public final class Printer {
 	public volatile String doing = "";
 	/** Fast: several blocks from one spot, quicker turning, the server's answers are checked after each group instead of after each block. */
 	public boolean fast;
+	/** Build free-hanging decks by leaning out over the edge, crouched. Off: from pillars and temporary blocks. */
+	public boolean bridges = true;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
 	private final Permission permission;
 	private final Path log;
@@ -505,6 +507,7 @@ public final class Printer {
 			Planner.Click plan = fast && counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
 			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe);
 			if (plan == null && Planner.scaffold(stack)) { Planner.crouching = false; try { plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe); } finally { Planner.crouching = true; } } // standing, a click anywhere on the side of a column goes on top of it
+			if (plan == null && fast && counts && bridges && bridge(t, w, stack, now, safe)) return true;
 			if (plan == null && fast && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && fast && counts && climb && inside != null && t.getY() > inside.getY() && !way(home, inside, null) && steps(t.getY() + 1, t.getY(), safe, true)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && climb) {
@@ -542,6 +545,28 @@ public final class Printer {
 		int count(Item it) { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(it)) n += s.getCount(); return n; }
 		boolean select(Item it) { int slot = hotbar(it); if (slot < 0) return false; if (mc.player.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]); return true; }
 
+		/** Out over nothing: crouched at the very edge, leaning out, the side of the block underfoot comes into view. Clicks it, walks on over the new block, and so on. */
+		boolean bridge(BlockPos t, BlockState w, ItemStack stack, Planner.Flood now, Planner.Flood safe) {
+			BlockPos from = null; net.minecraft.core.Direction out = null;
+			for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+				BlockPos c = t.relative(d.getOpposite()).above(); if (!now.contains(c) || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c) || !level.getBlockState(t.above()).isAir() || !level.getBlockState(t.above(2)).isAir()) continue;
+				Vec3 eye = new Vec3(c.getX() + .5 + d.getStepX() * LEAN, c.getY() + Planner.CROUCH_EYE, c.getZ() + .5 + d.getStepZ() * LEAN);
+				if ((from == null || now.cost.get(c) < now.cost.get(from)) && Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, false) != null) { from = c; out = d; }
+			}
+			if (from == null || !walk(from, now) || !select(w.getBlock().asItem())) return false;
+			say("bridge", "crouched, leaning out over the edge at " + from.toShortString()); Work job = new Work(t, w, false, from, Vec3.atCenterOf(t)); BlockPos p = t, last = null; BlockState step = w; long since = age; boolean any = false;
+			while (age - since < 60) {
+				atStart(); hold(mc.options.keyShift); double ahead = (mc.player.getX() - p.getX() - .5) * out.getStepX() + (mc.player.getZ() - p.getZ() - .5) * out.getStepZ() + .5; // 0 at the edge
+				if (ahead < .27 && (last == null || !pending(last))) steer(out.getStepX(), out.getStepZ(), false); else halt(); // never out onto a block the server has not confirmed
+				Planner.Click a = Planner.aimFrom(level, mc.player, new ItemStack(step.getBlock().asItem()), p, step, p.above().relative(out.getOpposite()), mc.player.getEyePosition(), Planner.REACH, false);
+				if (a == null) { shot = null; look(yaw(-out.getStepX(), -out.getStepZ()), 78); } else { shot = new Shot(job, p, step, a, since, 0, false); look(a.yaw(), a.pitch()); }
+				if (shot == null || !onTarget()) { half(); tick(); continue; }
+				if (!fire()) break; any = true; last = p; p = p.relative(out); since = age; BlockState n = want.get(p); tick();
+				if (n == null || Placement.secondHalf(n) || Steps.unsupported(n) || n.getBlock() instanceof DoorBlock || !n.isCollisionShapeFullBlock(level, p) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir() || !level.getBlockState(p.above(2)).isAir() || slotOf(n.getBlock().asItem()) < 0) break; step = n;
+			}
+			halt(); aiming = false; shot = null; for (int i = 0; i < 30 && !Planner.standable(level, feet()); i++) { steer(-out.getStepX(), -out.getStepZ(), false); tick(); } halt(); ticks(2); return any;
+		}
+		static final double LEAN = .75;
 		private Planner.Click upright(ItemStack stack, BlockPos t, BlockState w, BlockPos stance) { Planner.crouching = false; try { return Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.crouching = true; } }
 		/** From where the character stands now: aim, check the real crosshair, click once, wait for the server. */
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
