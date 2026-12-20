@@ -1,0 +1,130 @@
+package blueprint.test;
+
+import blueprint.mod.*;
+import com.google.gson.*;
+import java.nio.file.*;
+import java.util.*;
+import net.fabricmc.fabric.api.client.gametest.v1.context.*;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Pictures of every screen, the ghost and the HUD, the layout check, and the frame rate of a big ghost. Works on the old and the new look alike. */
+final class Look {
+	static final String LONG = "my very long blueprint name from a forum post v2 final (3).litematic";
+	private final ModTest t; private final ClientGameTestContext ctx; private final JsonObject result;
+	Look(ModTest t, ClientGameTestContext ctx, JsonObject result) { this.t = t; this.ctx = ctx; this.result = result; }
+
+	// ---- sizes ----
+	private record Size(int w, int h, int scale) { @Override public String toString() { return w + "x" + h + "-s" + scale; } }
+	private int max(int w, int h) { return Math.max(1, Math.min(w / 320, h / 240)); }
+	private List<Size> sizes() {
+		List<Size> l = new ArrayList<>(); l.add(new Size(320, 240, 1)); l.add(new Size(640, 480, 2));
+		for (int[] w : new int[][]{{854, 480}, {1280, 720}, {1920, 1080}}) for (int s = 1; s <= max(w[0], w[1]); s++) l.add(new Size(w[0], w[1], s)); return l;
+	}
+	private void size(Size s) {
+		ctx.getInput().resizeWindow(s.w, s.h); ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
+		int got = ctx.computeOnClient(c -> (int) c.getWindow().getGuiScale()); if (got != s.scale) throw new AssertionError("scale " + got + " instead of " + s);
+	}
+	private static final Size NORMAL = new Size(854, 480, 2), BIG = new Size(1920, 1080, 4);
+
+	// ---- layout check ----
+	static List<AbstractWidget> widgets(ContainerEventHandler c) { List<AbstractWidget> l = new ArrayList<>(); for (GuiEventListener x : c.children()) { if (x instanceof AbstractWidget a && a.isVisible()) l.add(a); if (x instanceof ContainerEventHandler i) l.addAll(widgets(i)); } return l; }
+	/** No two widgets overlap, none is outside the screen (one inside a scrolling area: none is outside its width). */
+	private List<String> layout() {
+		return ctx.computeOnClient(c -> {
+			List<String> bad = new ArrayList<>(); var s = c.gui.screen(); Map<AbstractWidget, AbstractWidget> in = new IdentityHashMap<>(); List<AbstractWidget> all = widgets(s);
+			for (AbstractWidget a : all) if (a instanceof ContainerEventHandler i) for (AbstractWidget k : widgets(i)) in.put(k, a);
+			for (AbstractWidget a : all) {
+				String n = a.getMessage().getString() + "@" + a.getX() + "," + a.getY() + " " + a.getWidth() + "x" + a.getHeight(); AbstractWidget p = in.get(a);
+				if (a.getX() < 0 || a.getRight() > s.width || p == null && (a.getY() < 0 || a.getBottom() > s.height)) bad.add("outside: " + n); if (p != null && (a.getX() < p.getX() || a.getRight() > p.getRight())) bad.add("outside its area: " + n);
+				if (a.getWidth() < 1 || a.getHeight() < 1) bad.add("no size: " + n);
+				for (AbstractWidget b : all) if (a != b && System.identityHashCode(a) <= System.identityHashCode(b) && in.get(a) == in.get(b) && a.getX() < b.getRight() && b.getX() < a.getRight() && a.getY() < b.getBottom() && b.getY() < a.getBottom()) bad.add("overlap: " + n + " / " + b.getMessage().getString());
+			}
+			if (all.isEmpty()) bad.add("no widgets"); return bad;
+		});
+	}
+	private void page(String name, Size s, List<String> bad) { size(s); for (String l : layout()) bad.add(name + " " + s + " " + l); ctx.waitTicks(2); ctx.takeScreenshot(name + "-" + s); }
+	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(NORMAL); t.check("layout_" + name, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); }
+
+	// ---- pictures ----
+	void pictures() throws Exception {
+		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING);
+		try (TestSingleplayerContext w = t.world()) {
+			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false");
+			size(NORMAL); t.menu(); everySize("menu-empty");
+			t.pick(LONG); t.press("Import"); everySize("menu-loaded"); t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
+			t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
+			LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
+			ghosts(w); hud(w);
+		} finally { Files.deleteIfExists(BlueprintMod.dir.resolve(LONG)); }
+	}
+	private void cam(TestSingleplayerContext w, double x, double y, double z, double tx, double ty, double tz) {
+		w.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.2f %.2f %.2f", x, y - 1.62, z)); ctx.waitTicks(4); ctx.runOnClient(c -> c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, new net.minecraft.world.phys.Vec3(tx, ty, tz))); ctx.waitTicks(6);
+	}
+	private void shots(String name) { for (Size s : List.of(NORMAL, BIG)) { size(s); ctx.waitTicks(20); ctx.takeScreenshot(name + "-" + s.w); } size(NORMAL); }
+	/** The house half built, with every kind of mistake in it. Test set-up by command. */
+	private void ghosts(TestSingleplayerContext w) {
+		w.getServer().runCommand("gamemode spectator @a"); Placement p = BlueprintMod.placement; BlockPos o = p.origin; Map<BlockPos, BlockState> want = Map.copyOf(p.visible);
+		int[] hi = {0, 0, 0}; for (BlockPos q : want.keySet()) { hi[0] = Math.max(hi[0], q.getX() - o.getX()); hi[1] = Math.max(hi[1], q.getY() - o.getY()); hi[2] = Math.max(hi[2], q.getZ() - o.getZ()); }
+		double cx = o.getX() + hi[0] / 2.0 + .5, cy = o.getY() + hi[1] / 2.0, cz = o.getZ() + hi[2] / 2.0 + .5;
+		cam(w, cx - 7, cy + 5, cz - 9, cx, cy, cz); shots("ghost-missing-grass"); cam(w, cx - 5, o.getY() + .3, cz - 7, cx, cy + 4, cz); shots("ghost-missing-sky");
+		w.getServer().runCommand("fill " + (o.getX() - 6) + " " + (o.getY() - 1) + " " + (o.getZ() + hi[2] + 3) + " " + (o.getX() + hi[0] + 8) + " " + (o.getY() + 9) + " " + (o.getZ() + hi[2] + 3) + " stone");
+		cam(w, cx - 3, cy + 1, cz - 9, cx, cy, cz); shots("ghost-missing-stone");
+		List<BlockPos> l = new ArrayList<>(want.keySet()); l.sort(Comparator.comparingInt((BlockPos q) -> q.getY()).thenComparing((a, b) -> a.compareTo(b))); int[] made = {0, 0, 0, 0};
+		w.getServer().runOnServer(s -> {
+			var v = w.getConnection().getServerLevel(); int n = 0;
+			for (BlockPos q : l) { BlockState x = want.get(q), y = x; if (q.getY() > o.getY() + hi[1] / 2) break; n++;
+				if (n % 11 == 5) { y = Blocks.GOLD_BLOCK.defaultBlockState(); made[1]++; } else if (n % 17 == 3) { made[3]++; continue; } else made[0]++;
+				v.setBlock(q, y, 2 | 16); }
+			for (BlockPos q : l) { BlockState x = want.get(q), y = x.rotate(Rotation.CLOCKWISE_90); if (!y.equals(x) && !(x.getBlock() instanceof DoorBlock) && made[2] < 8) { v.setBlock(q, y, 2 | 16); made[2]++; } }
+			int extra = 0; for (BlockPos q : p.air) if (extra < 5 && q.getY() > o.getY() && (q.getX() + q.getZ()) % 3 == 0) { v.setBlock(q, Blocks.PUMPKIN.defaultBlockState(), 2 | 16); extra++; }
+			System.out.println("BPINFO ghost picture: right " + made[0] + ", wrong " + made[1] + ", turned " + made[2] + ", extra " + extra);
+		});
+		ctx.waitTicks(20); cam(w, cx - 5, cy + 4, cz - 7, cx, cy - .5, cz); shots("ghost-states"); cam(w, cx - 3, cy + 1, cz - 5, cx - .5, cy - .5, cz); shots("ghost-states-near");
+		// the same set, taken away again, so the HUD and the Printer start on clean ground
+		w.getServer().runOnServer(s -> { var v = w.getConnection().getServerLevel(); for (BlockPos q : BlockPos.betweenClosed(o.offset(-7, 0, -3), o.offset(hi[0] + 9, 10, hi[2] + 4))) v.setBlock(q, Blocks.AIR.defaultBlockState(), 2 | 16); });
+	}
+	private void hud(TestSingleplayerContext w) {
+		BlockPos o = BlueprintMod.placement.origin; w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-3, 0, -3)); t.look(); ctx.runOnClient(c -> { for (int i = 1; i < 12; i++) c.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("Chat line " + i + " so that overlaps with the chat would show")); });
+		List<String> bad = new ArrayList<>(); for (Size s : sizes()) { size(s); ctx.waitTicks(4); ctx.takeScreenshot("hud-rest-" + s); } size(NORMAL);
+		t.give(w, 0); w.getServer().runCommand("clear @a minecraft:glass_pane"); t.menu(); t.press("Speed"); t.press("Start Printer"); t.waitPlaced(60); boolean on = BlueprintMod.printer.on();
+		for (Size s : sizes()) { size(s); ctx.waitTicks(2); ctx.takeScreenshot("hud-printing-" + s); } t.check("hud_pictures_while_printing", on && BlueprintMod.printer.on(), BlueprintMod.printer.status + " placed " + BlueprintMod.printer.placed);
+		size(NORMAL); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); t.check("stopped_again", !BlueprintMod.printer.on(), BlueprintMod.printer.status);
+	}
+
+	// ---- speed ----
+	private static final long[] STAMP = new long[1 << 20]; private static volatile int stamps;
+	/** Called from the frame hook of the test. */
+	static void frame() { int n = stamps; if (n < STAMP.length) { STAMP[n] = System.nanoTime(); stamps = n + 1; } }
+	private static JsonObject sum(int from) {
+		int to = stamps; JsonObject o = new JsonObject(); if (to - from < 3) return o; long[] d = new long[to - from - 1]; for (int i = 0; i < d.length; i++) d[i] = STAMP[from + i + 1] - STAMP[from + i]; Arrays.sort(d); double sec = (STAMP[to - 1] - STAMP[from]) / 1e9;
+		o.addProperty("seconds", Math.round(sec * 10) / 10.0); o.addProperty("frames", d.length); o.addProperty("fps", Math.round(d.length / sec * 10) / 10.0); o.addProperty("medianMs", d[d.length / 2] / 1e6); o.addProperty("p99Ms", d[(int) (d.length * .99)] / 1e6); o.addProperty("longestMs", d[d.length - 1] / 1e6); return o;
+	}
+	private JsonObject measure(String name, int ticks) { int from = stamps; ctx.waitTicks(ticks); JsonObject o = sum(from); o.addProperty("ghostFaces", BlueprintMod.ghost.quads()); o.addProperty("at", java.time.Instant.now().toString()); result.add(name, o); System.out.println("BPFPS " + name + " " + o); return o; }
+	/** Waits until the ghost has not changed for three seconds; returns when it changed last. */
+	private long settled(int maxTicks) { int q = -1, r = -1; long last = System.nanoTime(); for (int i = 0; i < maxTicks; i++) { int a = ctx.computeOnClient(c -> BlueprintMod.ghost.quads()), b = BlueprintMod.ghost.rebuilds; if (a != q || b != r) { q = a; r = b; last = System.nanoTime(); } else if (a > 0 && System.nanoTime() - last > 3_000_000_000L) break; ctx.waitTick(); } return last; }
+
+	void speed(String file) {
+		try (TestSingleplayerContext w = t.world()) {
+			for (String c : List.of("gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) w.getServer().runCommand(c);
+			String[] win = ModTest.env("BP_PART", "854x480").split("x"); Size s = new Size(Integer.parseInt(win[0]), Integer.parseInt(win[1]), max(Integer.parseInt(win[0]), Integer.parseInt(win[1]))); size(s);
+			ctx.runOnClient(c -> { c.options.renderDistance().set(12); c.options.framerateLimit().set(260); c.options.enableVsync().set(false); }); ctx.waitTicks(100); w.getConnection().waitForChunksRender();
+			result.addProperty("window", s.toString()); measure("noBlueprint", 100);
+			t.menu(); t.pick(file); int from = stamps; long t0 = System.nanoTime(); t.press("Import"); t.closeMenu(); long shown = settled(6000); result.addProperty("secondsUntilGhostComplete", Math.round((shown - t0) / 1e7) / 100.0); JsonObject b = sum(from); result.add("whileBuildingGhost", b); System.out.println("BPFPS complete after " + (shown - t0) / 1e9 + " s, " + b);
+			Placement p = BlueprintMod.placement; t.check("imported", p != null && p.visible.size() > 1000, p == null ? "" : p.visible.size()); BlockPos o = p.origin; int[] hi = {0, 0, 0}; for (BlockPos q : p.visible.keySet()) { hi[0] = Math.max(hi[0], q.getX() - o.getX()); hi[1] = Math.max(hi[1], q.getY() - o.getY()); hi[2] = Math.max(hi[2], q.getZ() - o.getZ()); }
+			w.getServer().runCommand("gamemode spectator @a"); double cx = o.getX() + hi[0] / 2.0, cz = o.getZ() + hi[2] / 2.0;
+			// "near": just outside the long side, the middle of the farm in front. "whole": far enough to have every block in view.
+			cam(w, o.getX() - 6, o.getY() + hi[1] + 6, cz, cx, o.getY() + 12, cz); settled(1200); ctx.takeScreenshot("farm-near"); for (int i = 1; i <= 3; i++) measure("near" + i, 240);
+			cam(w, o.getX() - 45, o.getY() + hi[1] + 45, cz, cx, o.getY(), cz); settled(1200); ctx.takeScreenshot("farm-whole"); for (int i = 1; i <= 3; i++) measure("whole" + i, 240);
+			// The real Printer at work inside the whole ghost.
+			w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-4, 0, -4)); settled(1200); Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> { Map<net.minecraft.world.item.Item, Integer> r = new LinkedHashMap<>(); p.visible.entrySet().stream().filter(e -> e.getKey().getY() == o.getY()).forEach(e -> r.merge(e.getValue().getBlock().asItem(), 1, Integer::sum)); return r; });
+			m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + Math.min(n, 512))); w.getServer().runCommand("give @a minecraft:dirt 40"); ctx.waitTicks(5);
+			t.menu(); t.press("I've confirmed"); t.press("Speed"); t.press("Start Printer"); ctx.waitTicks(60); measure("printing", 1200); ctx.takeScreenshot("farm-printing"); t.check("printer_placed", BlueprintMod.printer.placed > 10, BlueprintMod.printer.placed + " " + BlueprintMod.printer.status + " " + BlueprintMod.printer.doing);
+			if (BlueprintMod.printer.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3);
+		}
+	}
+}
