@@ -13,6 +13,19 @@ public abstract class Practice {
 	/** One listing. price is always for all of it. look: what is written on it when it is not what it seems. */
 	public static final class Lot { public final String id, who; public final int n; public final double price; public final Stack real; public boolean gone; public Lot(String id, int n, double price, String who, Stack real) { this.id = id; this.n = n; this.price = price; this.who = who; this.real = real; } boolean good() { return real.plain(); } }
 
+	/** A dialog as the game has them: text, shown items, fields, buttons. A button gets what is filled in, by the name of the field. */
+	public interface Say { void on(Map<String, String> v); }
+	/** does: what the client can see of the action. */
+	public record Press(String label, List<String> tip, String does, Say act) {}
+	public static final class Dlg {
+		public final String title; public final List<String> text = new ArrayList<>(), keys = new ArrayList<>(); public final List<Stack> items = new ArrayList<>(); public final List<View.Field> fields = new ArrayList<>(); public final List<Press> press = new ArrayList<>(); public Dlg(String title, String... text) { this.title = title; this.text.addAll(List.of(text)); }
+		public Dlg item(Stack s) { items.add(s); return this; } private Dlg field(String key, String kind, String label, String v, double a, double b, double c, String... choices) { fields.add(new View.Field(keys.size(), kind, label, v, a, b, c, List.of(choices))); keys.add(key); return this; }
+		public Dlg ask(String key, String label) { return field(key, "text", label, "", 0, 32, 0); } public Dlg slider(String key, String label, int a, int b, int step, int now) { return field(key, "slider", label, "" + now, a, b, step); } public Dlg choice(String key, String label, String... c) { return field(key, "choice", label, c[0], 0, 0, 0, c); } public Dlg tick(String key, String label, boolean on) { return field(key, "switch", label, "" + on, 0, 0, 0); }
+		public Dlg button(String label, String tip, Say act) { press.add(new Press(label, tip == null ? List.of() : List.of(tip), "custom", act)); return this; } public Dlg web(String label, Say act) { press.add(new Press(label, List.of(), "link", act)); return this; }
+	}
+	public record Link(String text, Act act) {}
+
+	public Dlg dialog; /** Links in the last chat lines. */ public final List<Link> links = new ArrayList<>();
 	public Body body; public Box box; /** null, "sign", "anvil" or "chat": the shop waits for text. */ public String input; public List<View.Trade> trades;
 	public double money; public final double start; public double spent; public int clicks, wrong, commands; public final List<String> deals = new ArrayList<>(), harm = new ArrayList<>(); public final Map<String, Integer> got = new TreeMap<>();
 	protected Practice(double money) { this.money = start = money; }
@@ -35,7 +48,12 @@ public abstract class Practice {
 	public void click(int at, int button) {
 		clicks++; if (box == null || at < 0 || at >= box.item.length) { wrong++; return; } Act a = box.act[at]; if (a == null) { wrong++; return; } a.on(button);
 	}
-	public void closed() { box = null; trades = null; if (!"chat".equals(input)) input = null; }
+	/** A button of the open dialog, with what is filled in. The client closes the dialog by itself. */
+	public void press(int at, List<String> values) { clicks++; Dlg d = dialog; if (d == null || at < 0 || at >= d.press.size()) { wrong++; return; } Map<String, String> m = new HashMap<>(); for (int i = 0; i < d.keys.size(); i++) m.put(d.keys.get(i), values.get(i)); dialog = null; d.press.get(at).act.on(m); }
+	public void link(int at) { clicks++; if (at < 0 || at >= links.size()) { wrong++; return; } links.get(at).act.on(0); }
+	/** A chat line with something to click in it. */
+	protected void say(String line, Object... textAndAct) { body.say(line); for (int i = 0; i < textAndAct.length; i += 2) links.add(new Link((String) textAndAct[i], (Act) textAndAct[i + 1])); }
+	public void closed() { box = null; dialog = null; trades = null; if (!"chat".equals(input)) input = null; }
 
 	// ---- for the shops ----
 	protected void dud() { wrong++; }

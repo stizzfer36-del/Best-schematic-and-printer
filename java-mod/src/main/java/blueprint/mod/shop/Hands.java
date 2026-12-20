@@ -13,8 +13,12 @@ public interface Hands {
 	/** The commands the server offers this player: name, and the fixed words that may follow ("<...>" for free text). */
 	Map<String, List<String>> commands();
 	void command(String line);
-	/** 0 = left, 1 = right button. Only slots of the server's side; the caller makes sure of that. */
+	/** 0 = left, 1 = right button. A slot of the server's side, a button of a dialog, or a link in a book or in chat. */
 	void click(int slot, int button);
+	/** Fills in a field of a dialog. */
+	void set(int field, String value);
+	/** The game's own names of all things, and which they are: for shops that only write the name. */
+	Map<String, String> names();
 	/** Chooses a trade and takes it once. */
 	void trade(int at);
 	/** Into the open sign or anvil (which is then finished), or into chat when nothing is open. */
