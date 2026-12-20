@@ -106,7 +106,7 @@ public class ModTest implements FabricClientGameTest {
 			if (pre > 0) { var want = Map.copyOf(BlueprintMod.placement.visible); w.getServer().runOnServer(s -> want.entrySet().stream().filter(e -> e.getKey().getY() < floor + pre && !(e.getValue().getBlock() instanceof net.minecraft.world.level.block.DoorBlock)).sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10); result.addProperty("layersPlacedByTest", pre); }
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
-			give(w, 0); menu(); if (env("BP_FAST", "0").equals("1")) press("Speed"); check("speed", BlueprintMod.printer.fast == env("BP_FAST", "0").equals("1"), BlueprintMod.printer.fast); press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
+			give(w, 0); menu(); closeMenu(); profile(env("BP_PROFILE", "fast")); menu(); check("profile", BlueprintMod.printer.feel.profile().name().equalsIgnoreCase(env("BP_PROFILE", "fast")), BlueprintMod.printer.feel.profile()); press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
 			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000); if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
 			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
@@ -115,6 +115,11 @@ public class ModTest implements FabricClientGameTest {
 		}
 	}
 
+	/** The test as a disobedient server: turns one placed log round, and later takes one placed block away, as if the click had been refused. */
+	private void fault(TestSingleplayerContext w, Printer pr, Map<BlockPos, BlockState> plan, List<String> made) {
+		if (pr.placed < plan.size() * (made.size() + 2) / 4 || made.size() > 1) return; var axis = net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS; boolean turn = made.isEmpty();
+		String done = w.getServer().computeOnServer(s -> { var l = w.getConnection().getServerLevel(); for (BlockPos p : new TreeSet<>(plan.keySet())) { BlockState b = l.getBlockState(p); if (!b.equals(plan.get(p)) || b.hasProperty(axis) != turn) continue; BlockState to = turn ? b.setValue(axis, net.minecraft.core.Direction.Axis.X) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(); l.setBlock(p, to, 3); return p.toShortString() + " " + b + " -> " + to; } return null; }); if (done != null) { made.add(done); System.out.println("BPINFO fault " + done); }
+	}
 	/** Several small builds in one world, one after the other, each with its own folder of logs. BP_LIST = file:profile[:switch], separated by spaces. */
 	private void feel() throws Exception {
 		Printer pr = BlueprintMod.printer; int n = 0;
@@ -123,9 +128,9 @@ public class ModTest implements FabricClientGameTest {
 			for (String item : env("BP_LIST", "house.litematic:fast").split("[ ,]+")) {
 				String[] a = item.split(":"); String name = n + "-" + a[0].replaceAll("\\W.*", "") + "-" + a[1] + (a.length > 2 ? "-" + a[2] : ""); Path dir = run.resolve(name); Files.createDirectories(dir); Path log = BlueprintMod.dir.resolve("logs");
 				w.getServer().runCommand("clear @a"); w.getServer().runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(40 * (n++ + 1), w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender(); Files.deleteIfExists(log.resolve("placements.jsonl")); Files.deleteIfExists(log.resolve("decisions.jsonl"));
-				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); give(w, 0); profile(a[1]); pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.walls = a.length > 2 && a[2].equals("walls"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers") && !a[2].equals("walls");
+				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); boolean wrong = a.length > 2 && a[2].equals("fault"); give(w, wrong ? 1 : 0); profile(a[1]); Map<BlockPos, BlockState> plan = Map.copyOf(BlueprintMod.placement.visible); List<String> faults = new ArrayList<>(); pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers");
 				if (n == 1) { menu(); press("I've confirmed"); closeMenu(); } Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(dir, env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0")));
-				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 5; i++) ctx.waitTick(); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
+				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
 				System.out.println("BPFILM " + name + " " + Recorder.on.finish()); for (String f : List.of("placements.jsonl", "decisions.jsonl")) if (Files.exists(log.resolve(f))) Files.copy(log.resolve(f), dir.resolve(f), StandardCopyOption.REPLACE_EXISTING);
 				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
 			}
@@ -149,7 +154,7 @@ public class ModTest implements FabricClientGameTest {
 	}
 	private void profile(String name) { ctx.runOnClient(c -> {
 		Printer p = BlueprintMod.printer; if (!name.startsWith("own")) { p.pick(Feel.Profile.valueOf(name.toUpperCase(Locale.ROOT))); return; } // own2_900_40_0_0_4 = gait, turn, smooth, click, pause, ahead
-		int[] v = Arrays.stream(name.substring(3).split("_")).mapToInt(Integer::parseInt).toArray(); p.feel.oneByOne(false); p.feel.gait(v[0]); p.feel.turn(v[1]); p.feel.smooth(v[2]); p.feel.click(v[3]); p.feel.pause(v[4]); p.feel.ahead(v[5]); p.pick(Feel.Profile.OWN);
+		int[] v = Arrays.stream(name.substring(3).split("_")).mapToInt(Integer::parseInt).toArray(); p.feel.gait(v[0]); p.feel.turn(v[1]); p.feel.smooth(v[2]); p.feel.click(v[3]); p.feel.pause(v[4]); p.feel.ahead(v[5]); p.pick(Feel.Profile.OWN);
 	}); }
 
 	/** A big blueprint, one area of it, against a list made by a separate reader. BP_PART = x0,z0,x1,z1,top layer (file coordinates). */
@@ -165,10 +170,10 @@ public class ModTest implements FabricClientGameTest {
 			check("every_block_read_the_same", same == all.size() && pl.visible.size() == all.size(), same + "/" + all.size() + " " + off);
 			result.addProperty("fpsWholeGhost", (Number) ctx.computeOnClient(c -> (Integer) c.getFps())); ctx.runOnClient(c -> c.player.setYRot(-60)); ctx.waitTicks(200); ctx.takeScreenshot("1-whole-ghost"); result.addProperty("fpsWholeGhostLater", (Number) ctx.computeOnClient(c -> (Integer) c.getFps())); result.addProperty("ghostFaces", BlueprintMod.ghost.quads());
 			// Test set-up: move to the two points, and to the working side; a 2x2 pool to refill from.
-			tp(w, o.offset(a[0], 0, a[1])); menu(); press("Point 1"); closeMenu(); tp(w, o.offset(a[2], 0, a[3])); menu(); press("Point 2"); press("Build:"); press("Layers"); for (int i = 0; i < a[4]; i++) press("Layer +"); press("Speed"); ctx.takeScreenshot("2-menu"); closeMenu();
+			tp(w, o.offset(a[0], 0, a[1])); menu(); press("Point 1"); closeMenu(); tp(w, o.offset(a[2], 0, a[3])); menu(); press("Point 2"); press("Build:"); press("Layers"); for (int i = 0; i < a[4]; i++) press("Layer +"); ctx.takeScreenshot("2-menu"); closeMenu(); profile("fast");
 			int mid = (a[1] + a[3]) / 2; BlockPos home = o.offset(a[0] - 5, 0, a[3] - 4), pool = home.offset(-4, -1, 0); w.getServer().runCommand("fill " + xyz(pool) + " " + xyz(pool.offset(1, 0, 1)) + " minecraft:water"); tp(w, home);
 			Map<BlockPos, String> want = new HashMap<>(); all.forEach((p, n) -> { if (p.getX() >= a[0] && p.getX() <= a[2] && p.getZ() >= a[1] && p.getZ() <= a[3] && p.getY() <= a[4]) want.put(p.offset(o), n); });
-			check("part_chosen", pl.visible.keySet().equals(want.keySet()) && pr.fast, want.size() + " blocks, " + (a[4] + 1) + " layers"); look(); ctx.waitTicks(40); ctx.takeScreenshot("3-part-ghost");
+			check("part_chosen", pl.visible.keySet().equals(want.keySet()), want.size() + " blocks, " + (a[4] + 1) + " layers"); look(); ctx.waitTicks(40); ctx.takeScreenshot("3-part-ghost");
 			w.getServer().runCommand("give @a minecraft:dirt 40"); w.getServer().runCommand("give @a minecraft:bucket 20"); w.getServer().runCommand("give @a minecraft:bread 32"); menu(); press("I've confirmed"); closeMenu();
 			if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); }
 			int placed = 0, clicks = 0, filled = 0, helpers = 0, rounds = 0; double build = 0; Set<String> problems = new LinkedHashSet<>(); long limit = System.nanoTime() + Long.parseLong(env("BP_MINUTES", "60")) * 60_000_000_000L;
