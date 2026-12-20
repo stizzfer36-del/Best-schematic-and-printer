@@ -39,6 +39,11 @@ public final class Printer {
 	public int mistakesMade;
 	/** What came of every fight of this run: expected and measured. */
 	public final List<JsonObject> fights = new ArrayList<>();
+	/** The danger meter, 0 to 100, and its reason in one line. 0 while the Printer is off. See Danger for the limits. */
+	public int danger() { Job j = job; return j == null ? 0 : j.fight.meter; }
+	public String dangerWhy() { Job j = job; return j == null ? "" : j.fight.meterWhy; }
+	/** Only for tests: plays the same situation with another choice (fight, hold, heal, run), to see whether it would have been better. Empty: it decides itself. */
+	public String force = "";
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
 	/** One thing after the other (platform, wall, machine), each finished before the next. Off: the whole blueprint layer by layer. */

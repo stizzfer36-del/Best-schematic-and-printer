@@ -32,7 +32,7 @@ import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.predicates.*;
 
 /**
- * The arithmetic of a fight, nothing else: who may be fought, what a blow does in each direction, and how each way of fighting would go, worked out tick by tick.
+ * The arithmetic of a fight, nothing else: who may be fought, and what a blow does in each direction. How it would go is played forward in Danger.
  * Armour, toughness, enchantments, effects, reach, attack speed and explosions come from the game's own formulas, attributes and data. Only what the game keeps inside the mobs' behaviour code is written down here (see Shots).
  */
 final class Combat {
@@ -163,38 +163,8 @@ final class Combat {
 		var p = s.get(DataComponents.POTION_CONTENTS); if (p != null) p.getAllEffects().forEach(add); return v[0];
 	}
 
-	// ---- how it would go ----
+	// ---- how to fight ----
 	enum Way { CRIT, HIT, SWEEP, SPRINT, BOW, SHIELD, NARROW, TOWER }
 	record Plan(Way way, Weapon weapon, Weapon bow) { String name() { return way.name().toLowerCase(Locale.ROOT); } }
-	/** ticks: until the last one is dead. taken: health lost until then. first: tick at which health would be down to the limit, or -1. */
-	record Outcome(int ticks, double taken, int first, boolean done) { }
-	static final int HORIZON = 1200;
-	/** Measured in the real client, not from the game: how often a mob close by gets a hit in for every blow of the character, and how many arrows hit somebody who walks straight on or who dodges. */
-	static final double SLIP = .25, HITS = .85, HITS_DODGER = .4;
-	/** A small fight on a line, tick by tick: everybody comes nearer at his own pace, blows fall when they are ready and in reach. room: blocks free to step back into. */
-	static Outcome run(LocalPlayer me, List<Foe> foes, Plan plan, double room, double health, boolean shield) {
-		int n = foes.size(); double[] at = new double[n], hp = new double[n], hit = new double[n], side = new double[n], bow = new double[n]; int[] next = new int[n], shot = new int[n], fuse = new int[n], back = new int[n]; boolean crit = plan.way == Way.CRIT; double walk = pace(me);
-		for (int i = 0; i < n; i++) { Foe f = foes.get(i); at[i] = f.away; hp[i] = f.health; hit[i] = Math.max(.01, blow(me, plan.weapon, f.e, crit)); side[i] = plan.way == Way.SWEEP ? sweep(me, plan.weapon, f.e) : 0; bow[i] = plan.bow == null ? 0 : blow(me, plan.bow, f.e, false); shot[i] = f.shots == null ? 0 : f.shots.every / 2; }
-		double ready = plan.weapon.slot > 8 ? 15 : 2, draw = 0, taken = 0, last = 0; int safe = -99, first = -1, left = n; double full = crit ? Math.max(plan.weapon.delay, 12) : Math.max(plan.weapon.delay, 10); // a jump takes 12 ticks, and a target shrugs off a second blow within 10
-		boolean still = plan.way == Way.NARROW || plan.way == Way.TOWER || plan.way == Way.SHIELD; if (plan.way == Way.TOWER) ready = 45; // two blocks under the feet first
-		for (int t = 0; t < HORIZON; t++) {
-			int near = -1; for (int i = 0; i < n; i++) if (hp[i] > 0 && (near < 0 || at[i] < at[near])) near = i; if (near < 0) return new Outcome(t, taken, first, true); Foe k = foes.get(near); ready--; double step = 0;
-			double keep = k.creeper ? 3.05 : Math.min(2.6, k.reach + .9);
-			if (plan.bow != null && at[near] > 4.5) { if (++draw >= plan.bow.delay + 3) { draw = 0; hp[near] -= bow[near] * (k.shots == null ? HITS : HITS_DODGER); back[near] = 4; } } // not every arrow hits
-			else if (at[near] <= 3.1 && ready <= 0 && !(k.e instanceof Phantom && t % 120 > 8)) { if (plan.way != Way.TOWER || k.tall) for (int i = 0; i < n; i++) if (hp[i] > 0 && at[i] < 3.5 && (plan.way != Way.NARROW || i == near)) taken += SLIP * foes.get(i).damage * (plan.way == Way.SHIELD && shield ? .5 : 1); if (first < 0 && taken >= health) first = t; hp[near] -= hit[near]; ready = full; back[near] = 4; if (plan.way == Way.SPRINT) back[near] = 8; if (side[near] > 0) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.3) { hp[i] -= side[i]; back[i] = 4; } }
-			else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.6) { step = -walk * .6; room += walk * .3; } } // towards him for the blow, and no way back in a jump
-			else if (!still && at[near] < keep && room > 0) { step = walk * .55; room -= step; }
-			int front = 0;
-			for (int i = 0; i < n; i++) {
-				if (hp[i] <= 0) continue; Foe f = foes.get(i); at[i] += step; if (back[i] > 0) { back[i]--; at[i] += .22; } else if (at[i] > .9 && !(f.shots != null && at[i] < f.shots.range) && fuse[i] == 0) at[i] -= f.pace;
-				if (plan.way == Way.NARROW && at[i] < 1.5 && front++ > 0) at[i] = 2.1; double dmg = 0;
-				if (f.creeper) { if (at[i] < 3 || fuse[i] > 0) fuse[i] += at[i] > 7 ? -1 : 1; if (fuse[i] >= 30) { dmg = shield && plan.way == Way.SHIELD ? 0 : blast(me, (Creeper) f.e, at[i]); hp[i] = 0; } }
-				else if (at[i] <= f.reach && --next[i] <= 0 && !(plan.way == Way.TOWER && !f.tall && t > 45)) { next[i] = f.every; dmg = f.damage * (plan.way == Way.SHIELD && shield ? .35 : 1); }
-				if (f.e instanceof Phantom && t % 120 > 8) dmg = 0; // it circles high up and comes down about every six seconds: measured
-				if (f.shots != null && at[i] <= f.shots.range && --shot[i] <= 0) { shot[i] = f.shots.every; boolean dodge = !still && at[i] * walk / f.shots.speed > .6; dmg = Math.max(dmg, f.shots.damage * (shield && !dodge ? .3 : dodge ? .2 : .9)); }
-				if (dmg > 0) { if (t - safe < 10) { double more = Math.max(0, dmg - last); taken += more; last = Math.max(last, dmg); } else { taken += dmg; last = dmg; safe = t; } if (first < 0 && taken >= health) first = t; }
-			}
-		}
-		return new Outcome(HORIZON, taken, first, false);
-	}
+
 }

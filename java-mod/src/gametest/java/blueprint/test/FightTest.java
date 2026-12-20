@@ -15,14 +15,14 @@ import net.minecraft.world.phys.*;
 /** Small fights on flat ground, one after the other in one world. Everything is set up by command before the Printer is switched on; from then on only the character acts. The seed turns the place and the distance of the mobs. */
 final class FightTest {
 	private final ModTest t; private final ClientGameTestContext ctx; private final Printer pr = BlueprintMod.printer; private int at; private TestSingleplayerContext w;
-	private static final int SEEDS = Integer.parseInt(System.getenv().getOrDefault("BP_SEEDS", "3")); private static final Set<String> ONLY = new HashSet<>(List.of(System.getenv().getOrDefault("BP_FIGHTS", "").split("[ ,]+")));
+	private static final int SEEDS = Integer.parseInt(System.getenv().getOrDefault("BP_SEEDS", "3")); private static final int FIRST = Integer.parseInt(System.getenv().getOrDefault("BP_SEED0", "0")); private static final Set<String> ONLY = new HashSet<>(List.of(System.getenv().getOrDefault("BP_FIGHTS", "").split("[ ,]+")));
 	FightTest(ModTest t, ClientGameTestContext ctx) { this.t = t; this.ctx = ctx; }
 
 	/** kit: what the character has. mobs: "type distance [nbt]". want: the first decisions that are right. win: all of them must die. */
 	private record Case(String name, List<String> kit, List<String> mobs, int health, Set<String> want, boolean win, List<String> ground) { }
 	private static final List<String> IRON = List.of("armor.head iron_helmet", "armor.chest iron_chestplate", "armor.legs iron_leggings", "armor.feet iron_boots", "hotbar.0 iron_sword", "hotbar.1 bread 16"), NAKED = List.of("hotbar.0 wooden_sword", "hotbar.1 bread 8");
 	private static List<String> and(List<String> a, String... more) { List<String> l = new ArrayList<>(a); l.addAll(List.of(more)); return l; }
-	private static final Set<String> FIGHT = Set.of("fight", "hold");
+	private static final Set<String> FIGHT = Set.of("fight", "hold"), ANY = Set.of("fight", "hold", "heal", "run");
 	private static final String BOW = "equipment:{mainhand:{id:\"minecraft:bow\",count:1}}", AXE = "equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}", CROSS = "equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}", ADULT = "IsBaby:0b";
 	private static Case mob(String name, String... mobs) { return new Case(name, IRON, List.of(mobs), 20, FIGHT, true, List.of()); }
 	private static final List<Case> CASES = List.of(
@@ -33,6 +33,9 @@ final class FightTest {
 		new Case("hold_high_ground", and(NAKED, "hotbar.2 dirt 8"), List.of("zombie 11 " + ADULT, "zombie 12 " + ADULT, "zombie 13 " + ADULT), 20, Set.of("hold"), true, List.of()),
 		new Case("hold_doorway", NAKED, List.of("zombie 11 " + ADULT, "zombie 12 " + ADULT, "zombie 13 " + ADULT), 20, Set.of("hold"), false, List.of("-3 0 -1 -1 2 -1", "-3 0 1 -1 2 1", "-3 0 0 -3 2 0")),
 		new Case("heal_first", and(IRON, "hotbar.2 golden_apple 2"), List.of("zombie 12 " + ADULT, "zombie 13 " + ADULT), 5, Set.of("heal"), true, List.of()),
+		// not looked at while fitting the danger meter
+		new Case("new_two_skeletons", IRON, List.of("skeleton 9 " + BOW, "skeleton 12 " + BOW), 20, ANY, false, List.of()), new Case("new_zombies_and_creeper", IRON, List.of("zombie 9 " + ADULT, "creeper 11", "zombie 13 " + ADULT), 20, ANY, false, List.of()), new Case("new_husks_weak", and(NAKED, "armor.chest leather_chestplate"), List.of("husk 9 " + ADULT, "husk 11 " + ADULT), 16, ANY, false, List.of()),
+		new Case("new_vindicators_shield", and(IRON, "weapon.offhand shield"), List.of("vindicator 9 " + AXE, "vindicator 12 " + AXE), 20, ANY, false, List.of()), new Case("new_spider_and_skeleton", and(IRON, "armor.chest air", "armor.legs air"), List.of("spider 8", "skeleton 12 " + BOW), 20, ANY, false, List.of()), new Case("new_diamond_crowd", List.of("armor.head diamond_helmet", "armor.chest diamond_chestplate", "armor.legs diamond_leggings", "armor.feet diamond_boots", "hotbar.0 diamond_sword", "hotbar.1 bread 16"), List.of("zombie 8 " + ADULT, "zombie 9 " + ADULT, "husk 10 " + ADULT, "spider 11", "zombie 12 " + ADULT), 20, ANY, false, List.of()),
 		new Case("run", List.of("hotbar.1 bread 8"), List.of("zombie 8 " + ADULT, "zombie 8 " + ADULT, "zombie 9 " + ADULT, "zombie 9 " + ADULT, "zombie 10 " + ADULT, "zombie 10 " + ADULT), 8, Set.of("run"), false, List.of()));
 
 	void cmd(String s) { if (pr.on()) System.out.println("BPCOMMAND WHILE PRINTING " + s); w.getServer().runCommand(s); }
@@ -49,22 +52,28 @@ final class FightTest {
 		try (TestSingleplayerContext world = t.world()) {
 			w = world; for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule mob_griefing false", "gamerule immediate_respawn true", "time set midnight", "difficulty " + System.getenv().getOrDefault("BP_DIFFICULTY", "normal"))) cmd(c);
 			boolean off = ctx.computeOnClient(c -> { try { var k = Care.class.getDeclaredConstructor(java.nio.file.Path.class); k.setAccessible(true); return !k.newInstance(java.nio.file.Path.of("no-such-file.json")).fight(); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }); t.check("fight_off_by_default", off, "a new player has it off"); ctx.runOnClient(c -> BlueprintMod.care.fight(true));
-			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
+			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } t.check("danger_in_range", inside >= fought * .9, inside + " of " + fought + " fights lost what was predicted"); if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
 		}
 	}
 	private static boolean wants(String n) { return ONLY.contains("") || ONLY.contains(n); }
 
 	private void fight(Case c) {
-		int good = 0, won = 0; double left = 0, sec = 0, lost = 0, esec = 0, elost = 0; List<String> said = new ArrayList<>();
-		for (int seed = 0; seed < SEEDS; seed++) {
+		for (String f : System.getenv().getOrDefault("BP_FORCE", "own").split("[ ,]+")) fight(c, f);
+	}
+	private static int inside, fought;
+	/** force: "own" lets it decide, anything else plays the same situation with that choice. */
+	private void fight(Case c, String force) {
+		boolean own = force.equals("own"); ctx.runOnClient(m -> pr.force = own ? "" : force); int in = 0, all = 0, dead = 0; int good = 0, won = 0; double left = 0, sec = 0, lost = 0, esec = 0, elost = 0; List<String> said = new ArrayList<>();
+		for (int seed = FIRST; seed < FIRST + SEEDS; seed++) {
 			BlockPos o = arena(); for (String g : c.ground) { String[] a = g.split(" "); cmd("fill " + (o.getX() + i(a[0])) + " " + (o.getY() + i(a[1])) + " " + (o.getZ() + i(a[2])) + " " + (o.getX() + i(a[3])) + " " + (o.getY() + i(a[4])) + " " + (o.getZ() + i(a[5])) + " minecraft:stone"); }
 			kit(c.kit, c.health); double angle = c.ground.isEmpty() ? seed * 2.4 + .4 : Math.PI / 2 + (seed - 1) * .5; int n = 0; for (String m : c.mobs) summon(o, m, angle + n++ * .35, seed % 3); guard();
 			int calm = 0; float least = 20; for (int k = 0; k < 20 * 70 && calm < 30 && pr.on(); k++) { ctx.waitTick(); if (k % 4 == 0) { least = Math.min(least, health()); if (least <= 0) break; } calm = pr.doing.startsWith("guard") && !pr.fights.isEmpty() ? calm + 1 : 0; }
 			String status = pr.status; stop(); float hp = health(); int rest = alive(); double s = 0, l = 0; List<String> did = new ArrayList<>(); for (JsonObject f : pr.fights) { s += num(f, "seconds"); l += num(f, "lost"); did.add(f.get("decisions").getAsString()); }
-			String first = did.isEmpty() ? "none" : did.getFirst().split("[ ,]")[0]; boolean win = rest == 0 && hp > 0, ok = hp > 0 && c.want.contains(first) && (win || !c.win); if (win) won++; if (ok) good++; left += hp; sec += s; lost += l; if (!pr.fights.isEmpty()) { esec += num(pr.fights.getFirst(), "expected_seconds"); elost += num(pr.fights.getFirst(), "expected_lost"); }
+			String first = did.isEmpty() ? "none" : did.getFirst().split("[ ,]")[0]; boolean win = rest == 0 && hp > 0, ok = hp > 0 && c.want.contains(first) && (win || !c.win); if (win) won++; if (ok) good++; left += hp; sec += s; lost += l; if (!pr.fights.isEmpty()) { esec += num(pr.fights.getFirst(), "expected_seconds"); elost += num(pr.fights.getFirst(), "expected_lost"); JsonObject f = pr.fights.getFirst(); double q = num(f, "lost"); all++; if (q >= num(f, "expected_least") - .5 && q <= num(f, "expected_most") + .5) in++; } if (hp <= 0) dead++;
 			said.add(String.format(Locale.ROOT, "%s[%s; %.0f left, %.1f s, lost %.1f%s]", ok ? "" : "BAD ", String.join(" / ", did), hp, s, l, rest > 0 ? ", " + rest + " still there, " + status : "")); if (hp <= 0) { ctx.waitTicks(10); if (ctx.computeOnClient(m -> m.gui.screen() != null)) ctx.runOnClient(m -> { m.player.respawn(); m.gui.setScreen(null); }); ctx.waitTicks(10); }
 		}
-		t.check("fight_" + c.name, good == SEEDS, String.format(Locale.ROOT, "right %d/%d, won %d, health left %.1f, seconds %.1f (expected %.1f), lost %.1f (expected %.1f) %s", good, SEEDS, won, left / SEEDS, sec / SEEDS, esec / SEEDS, lost / SEEDS, elost / SEEDS, said));
+		inside += in; fought += all; ctx.runOnClient(m -> pr.force = ""); String head = String.format(Locale.ROOT, "in range %d/%d, died %d, ", in, all, dead); if (!own) { System.out.println("BPREPLAY " + c.name + " " + force + ": " + String.format(Locale.ROOT, "won %d/%d, died %d, health left %.1f, lost %.1f, seconds %.1f %s", won, SEEDS, dead, left / SEEDS, lost / SEEDS, sec / SEEDS, said)); return; }
+		t.check("fight_" + c.name, good == SEEDS, head + String.format(Locale.ROOT, "right %d/%d, won %d, health left %.1f, seconds %.1f (expected %.1f), lost %.1f (expected %.1f) %s", good, SEEDS, won, left / SEEDS, sec / SEEDS, esec / SEEDS, lost / SEEDS, elost / SEEDS, said));
 	}
 	private static int i(String s) { return Integer.parseInt(s); }
 
