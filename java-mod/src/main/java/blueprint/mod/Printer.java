@@ -343,7 +343,7 @@ public final class Printer {
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
 				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; sprintFrom = rhythm.sprintFrom(age); nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
-				if (d < nearest - (d < .6 ? .02 : .05)) { nearest = d; stuck = 0; } else if (p.onGround() && (d > .6 || ++stuck > 40)) break; // no nearer for a second (two, close to the spot): something is in the way
+				if (d < nearest - (d < .6 ? .01 : .05)) { nearest = d; stuck = 0; } else if (p.onGround() && (d > .6 ? ++stuck > 20 : ++stuck > 150)) break; // no nearer for a second (longer, close to the spot where it steps slowly): something is in the way
 				if (spent++ > limit) break;
 				double rest = d; for (int i = at; i + 1 < path.size() && rest < 12; i++) rest += Math.sqrt(path.get(i).distSqr(path.get(i + 1)));
 				if (whole < 0) whole = rest; // a short trip needs no look at the way: the feet go sideways just as well
