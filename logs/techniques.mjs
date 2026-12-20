@@ -4,6 +4,10 @@ import fs from 'node:fs';const R=process.argv[2].replace(/\/$/,'')+'/',rd=f=>fs.
 const D=rd('decisions.jsonl').map(JSON.parse),P=rd('placements.jsonl').map(JSON.parse),log=rd('client.log'),wrap=a=>((a+180)%360+360)%360-180;
 const T=rd('ticks.tsv').map(l=>{const c=l.split('\t');return{n:+c[0],x:+c[1],y:+c[2],z:+c[3],yaw:+c[4],pitch:+c[5],g:+c[6],menu:+c[7],k:c[8]??'',t:+c[9],slot:+c[10],pic:+c[11]}});
 for(let i=1;i<T.length;i++){const a=T[i-1],b=T[i];b.v=Math.hypot(b.x-a.x,b.z-a.z);if(b.v>3)b.v=0;b.turn=Math.hypot(wrap(b.yaw-a.yaw),b.pitch-a.pitch)}if(T[0])T[0].v=T[0].turn=0;
+// keys in ticks.tsv: F B L R move, J jump, C crouch, S sprint, U use, A attack. Older recordings have no clock: every click holds the exact place it was made from, so the tick is the next one at that place. Keys and ground come from that tick too.
+if(T[0]&&!(T[0].t>0)){let i=0,from=0;const row=(t,x,y,z)=>{const due=T[from].t?from+(t-T[from].t)/52:i;let best=-1;for(let j=i;j<T.length&&j<i+9000;j++)if(Math.abs(T[j].x-x)<.0011&&Math.abs(T[j].y-y)<.0011&&Math.abs(T[j].z-z)<.0011&&(best<0||Math.abs(j-due)<Math.abs(best-due)))best=j;return best};
+ for(const p of P){const j=row(p.t,p.x,p.y,p.z);if(j<0)continue;for(let k=from;k<j;k++)T[k].t=T[from].t?T[from].t+(p.t-T[from].t)*(k-from)/(j-from):p.t-50*(j-k);T[j].t=p.t;i=from=j;p.tick=j;p.crouched??=T[j].k.includes('C');p.inAir??=!T[j].g;if(p.clicked===p.pos&&/waterlogged=true/.test(p.intended)&&p.input!=='x')p.rimClosed??='not logged'}
+ for(let k=from+1;k<T.length;k++)T[k].t=T[from].t+50*(k-from);const s=+process.argv[4]||4;T.forEach((k,n)=>k.pic=Math.floor(n/s)+1);console.log('old recording: '+P.filter(p=>p.tick>=0).length+' of '+P.length+' clicks found in the ticks, one picture every '+s+' ticks assumed, slot changes not logged')}
 // the film holds one picture every so many ticks; "pic" counts pictures taken, so a dropped one does not shift the time
 const last=T.at(-1),every=last?.pic?Math.max(1,Math.round(T.length/last.pic)):0,film=last?.pic>0;
 const at=t=>{let lo=0,hi=T.length-1;while(lo<hi){const m=lo+hi>>1;T[m].t<t?lo=m+1:hi=m}return T[lo]};
@@ -17,7 +21,7 @@ const doing=(...w)=>D.filter(d=>w.includes(d.do)),check=w=>D.filter(d=>d.check==
 const total=Math.max(1,blocks.length),pc=n=>Math.round(100*n/total)+'%';
 fromD('walking short steps',doing('walk'));
 fromD('sprinting clear corridors',doing('sprint'),(T.filter(k=>k.g&&k.v>.24).length/20).toFixed(0)+' s at sprint speed on the ground');
-{const j=doing('sprint and jump');let air=0;for(let i=1;i<T.length;i++)if(T[i-1].g&&!T[i].g&&T[i].k.includes('J')&&T[i].k.includes('C'))air++;fromD('sprint-jumping on long stretches',j,air+' take-offs with sprint and jump down')}
+{const j=doing('sprint and jump');let air=0;for(let i=1;i<T.length;i++)if(T[i-1].g&&!T[i].g&&T[i].k.includes('J')&&T[i].k.includes('S'))air++;fromD('sprint-jumping on long stretches',j,air+' take-offs with sprint and jump down')}
 {const c=doing('crouch');const by={};c.forEach(x=>{const k=/edge/.test(x.why)?'at an edge':'to see lower or because the block opens';by[k]=(by[k]??0)+1});fromD('crouching at edges',c.filter(x=>/edge/.test(x.why)));const o=blocks.filter(p=>p.crouched&&/hopper|chest|lever|repeater|comparator|dispenser|note_block|crafting|furnace|door|bed|barrel/.test(p.observed+p.intended));fromD('crouching to see lower, or at blocks that open',c.filter(x=>!/edge/.test(x.why)),blocks.filter(p=>p.crouched).length+' crouched clicks in all');}
 fromP('standing for buckets',pours.filter(p=>!p.crouched),pours.filter(p=>p.crouched).length+' poured crouched');
 fromT('looking while moving',T.filter(k=>k.v>.08&&k.turn>1),'of '+(T.filter(k=>k.v>.08).length/20).toFixed(0)+' s moving');
@@ -30,7 +34,7 @@ fromD('jumping and placing',doing('jump and place'),blocks.filter(p=>p.inAir).le
 fromD('sneak-bridging',doing('bridge'));fromD('pillaring',doing('pillar'));
 {const w=check('way up');fromD('reusing a way up',w.filter(x=>!x.what.startsWith('builds')),w.filter(x=>x.what.startsWith('builds')).length+' stairs built');let up=[],y0=T[0]?.y,low=T[0];for(const k of T){if(!k.g)continue;if(k.y<y0+.6)low=k;else if(low&&k.y>y0+1.9){up.push(k);low=null}}add('climbs from the ground to 2 or higher',up.length,mid(up),mid(up)&&`at y ${mid(up).y} near ${mid(up).x} ${mid(up).z}`)}
 {const l=check('looked ahead');const n=l.map(x=>+x.what.split(' ')[0]);fromD('looking ahead: spot chosen by the work around it',l,'on average '+(n.reduce((a,b)=>a+b,0)/Math.max(1,n.length)).toFixed(1)+' missing blocks near the spot')}
-fromD('checking the rim before water',check('rim open'),pours.filter(p=>p.rimClosed).length+' of '+pours.length+' pours with a closed rim');
+fromD('checking the rim before water',check('rim open'),pours.filter(p=>p.rimClosed===true).length+' of '+pours.length+' pours with a closed rim'+(pours.some(p=>p.rimClosed==='not logged')?' (not logged then)':''));
 fromD('keeping an exit open',check('exit kept'),log.filter(l=>/shut in/.test(l)).length+' times shut in');
 fromD('braking before a stop',doing('brake'));
 {const q=rd('frames.tsv').map(l=>l.split('\t').map(Number));let v=[],big=0;for(let i=1;i<q.length;i++){const dt=q[i][0]-q[i-1][0],m=Math.hypot(wrap(q[i][1]-q[i-1][1]),q[i][2]-q[i-1][2]);if(dt>0&&dt<200&&m>.05){v.push(m/dt*1000);if(m>20)big++}}v.sort((a,b)=>a-b);const e=mid(T.filter(k=>k.turn>10));add('smooth camera turns',q.length?`${q.length} frames, median ${v[v.length>>1]?.toFixed(0)} deg/s, 99% under ${v[Math.floor(v.length*.99)]?.toFixed(0)}, ${big} frames turned over 20 deg`:'no frames recorded',e,e&&`ticks.tsv ${e.n}: ${e.turn.toFixed(1)} deg in this tick`)}
