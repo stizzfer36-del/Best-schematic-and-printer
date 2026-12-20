@@ -21,6 +21,7 @@ import org.slf4j.*;
 public final class BlueprintMod implements ClientModInitializer {
 	public static final Logger LOG = LoggerFactory.getLogger("blueprintmod");
 	public static final Ghost ghost = new Ghost();
+	private static final HudPanel panel = new HudPanel();
 	public static Path dir;
 	public static Permission permission;
 	public static Printer printer;
@@ -49,14 +50,11 @@ public final class BlueprintMod implements ClientModInitializer {
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); }
 			printer.tick(mc, true);
-			ghost.tick(mc, mc.player == null ? null : placement);
+			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { printer.tick(mc, false); Market.tick(mc); });
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("blueprintmod", "status"), g -> {
-			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); if (placement == null && !printer.on()) return;
-			String s = printer.on() ? "Printer ON  " + printer.placed + " placed   Stop: " + stopKey.getTranslatedKeyMessage().getString() : "Printer " + printer.status;
-			g.fill(4, 4, 12 + mc.font.width(s), 18, printer.on() ? 0xC0A00000 : 0x80000000); g.text(mc.font, s, 8, 7, 0xFFFFFFFF); String d = printer.doing;
-			if (printer.on() && !d.isEmpty()) { g.fill(4, 19, 12 + mc.font.width(d), 32, 0x80000000); g.text(mc.font, d, 8, 22, 0xFFD0D0D0); }
+			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); panel.draw(g, mc);
 		});
 	}
 

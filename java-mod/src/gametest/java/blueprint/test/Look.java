@@ -33,6 +33,12 @@ final class Look {
 
 	// ---- layout check ----
 	static List<AbstractWidget> widgets(ContainerEventHandler c) { List<AbstractWidget> l = new ArrayList<>(); for (GuiEventListener x : c.children()) { if (x instanceof AbstractWidget a && a.isVisible()) l.add(a); if (x instanceof ContainerEventHandler i) l.addAll(widgets(i)); } return l; }
+	/** Scrolls until the widget with this label is in view, as the mouse wheel would. */
+	static void show(ContainerEventHandler screen, String label) {
+		for (GuiEventListener x : screen.children()) if (x instanceof net.minecraft.client.gui.components.AbstractScrollArea s && x instanceof ContainerEventHandler i) for (AbstractWidget a : widgets(i)) if (a.active && a.getMessage().getString().startsWith(label)) {
+			if (a.getY() < s.getY()) s.setScrollAmount(s.scrollAmount() + a.getY() - s.getY() - 4); else if (a.getBottom() > s.getBottom()) s.setScrollAmount(s.scrollAmount() + a.getBottom() - s.getBottom() + 4); return;
+		}
+	}
 	/** No two widgets overlap, none is outside the screen (one inside a scrolling area: none is outside its width). */
 	private List<String> layout() {
 		return ctx.computeOnClient(c -> {

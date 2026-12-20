@@ -6,13 +6,19 @@ import java.nio.file.*;
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.layouts.*;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 
-/** One page: import, move, layers, checks, capture, printer. */
+/**
+ * One page: titled groups in as many columns as fit, scrolling when they do not, and the Printer's own controls always in view at the bottom.
+ * To add a row: call row(...) inside a group, or start a new group(...). Widths and places follow by themselves.
+ */
 public final class MenuScreen extends Screen {
 	private static int file;
 	private static List<String> info = List.of();
@@ -20,40 +26,80 @@ public final class MenuScreen extends Screen {
 	@Override public boolean isPauseScreen() { return false; }
 	public static List<String> info() { return info; }
 
-	private void b(int x, int y, int w, String key, boolean on, Runnable r, Object... a) {
-		Button b = Button.builder(BlueprintMod.t(key, a), q -> { r.run(); rebuild(); }).bounds(x, y, w, 18).build();
-		b.active = on; addRenderableWidget(b);
+	// ---- building blocks ----
+	private record Cell(double share, AbstractWidget w) {}
+	private final class Group { final String title; final List<List<Cell>> rows = new ArrayList<>(); Group(String t) { title = t; } Group row(Cell... c) { rows.add(List.of(c)); return this; } int high() { int h = 11; for (List<Cell> r : rows) h += 2 + r.getFirst().w.getHeight(); return h; } }
+	private final List<Group> groups = new ArrayList<>(); private ScrollableLayout area; private double at; private boolean open;
+	private static final int ROW = 18, GAP = 2, SPLIT = 8, NARROW = 188, WIDE = 220;
+	private Group group(String key) { Group g = new Group(key); groups.add(g); return g; }
+	/** A button that takes its share of the row. Its tooltip is the text "blueprintmod.KEY.tip". */
+	private Cell b(double share, String key, boolean on, Runnable r, Object... a) {
+		Button b = Button.builder(BlueprintMod.t(key, a), q -> { List<String> was = info; r.run(); if (info != was) open = info.size() > 1; rebuild(); }).size(10, ROW).build(); b.active = on;
+		if (Language.getInstance().has("blueprintmod." + key + ".tip")) b.setTooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))); return new Cell(share, b);
 	}
-	private void rebuild() { if (minecraft.gui.screen() == this) { clearWidgets(); init(); } }
-	private void move(Direction d) { placement.origin = placement.origin.relative(d); changed(); }
+	private Cell label(double share, String s) { return new Cell(share, new Parts.Label(font, s, 10, ROW, 0xFFFFFFFF, 1, true) ); }
+	private static int widths(List<Cell> row, int w) { double all = 0, sum = 0; for (Cell c : row) all += c.share; int in = w - GAP * (row.size() - 1), x = 0; for (Cell c : row) { sum += c.share; int to = (int) Math.round(in * sum / all); c.w.setWidth(to - x); x = to; } return w; }
+	private static LinearLayout line(List<Cell> row, int w) { widths(row, w); LinearLayout l = LinearLayout.horizontal().spacing(GAP); for (Cell c : row) l.addChild(c.w); return l; }
+	private LinearLayout column(List<Group> of, int w) {
+		LinearLayout c = LinearLayout.vertical().spacing(SPLIT); for (Group g : of) { LinearLayout l = LinearLayout.vertical().spacing(GAP); Parts.Title t = new Parts.Title(font, BlueprintMod.t(g.title), w); t.deep = g.high(); l.addChild(t); for (List<Cell> r : g.rows) l.addChild(line(r, w)); c.addChild(l); } return c;
+	}
+	private void add(LayoutElement l, int x, int y) { l.setPosition(x, y); if (l instanceof Layout a) a.arrangeElements(); l.visitWidgets(this::addRenderableWidget); }
+	private void rebuild() { if (minecraft.gui.screen() == this) { if (area != null) at = area.getScrollAmount(); clearWidgets(); init(); } }
+	private void move(Direction d) { placement.origin = placement.origin.relative(d, minecraft.hasShiftDown() ? 10 : 1); changed(); }
 	private static String set(BlockPos p) { return p == null ? "-" : "ok"; }
 	private static String low(Enum<?> e) { return e.name().toLowerCase(Locale.ROOT).replace('_', ' '); }
 
 	@Override protected void init() {
-		final int x = 8, r = 20; int y = 22; List<Path> f = files(); file = f.isEmpty() ? 0 : Math.floorMod(file, f.size());
-		Placement p = placement; boolean has = p != null;
-		b(x, y, 18, "prev", f.size() > 1, () -> file--); b(x + 20, y, 150, "file", false, () -> {}, f.isEmpty() ? "-" : f.get(file).getFileName().toString()); b(x + 172, y, 18, "next", f.size() > 1, () -> file++);
-		b(x + 194, y, 60, "import", !f.isEmpty(), () -> importFile(f.get(file))); y += r;
-		b(x, y, 30, "x-", has, () -> move(Direction.WEST)); b(x + 32, y, 30, "x+", has, () -> move(Direction.EAST)); b(x + 64, y, 30, "y-", has, () -> move(Direction.DOWN));
-		b(x + 96, y, 30, "y+", has, () -> move(Direction.UP)); b(x + 128, y, 30, "z-", has, () -> move(Direction.NORTH)); b(x + 160, y, 30, "z+", has, () -> move(Direction.SOUTH));
-		b(x + 194, y, 60, "here", has, () -> { placement.origin = minecraft.player.blockPosition(); changed(); }); y += r;
-		b(x, y, 94, "rotate", has, () -> { placement.rotation = placement.rotation.getRotated(Rotation.CLOCKWISE_90); changed(); }, has ? p.rotation.ordinal() * 90 : 0);
-		b(x + 96, y, 94, "mirror", has, () -> { placement.mirror = Mirror.values()[(placement.mirror.ordinal() + 1) % 3]; changed(); }, has ? low(p.mirror) : "-");
-		b(x + 194, y, 60, "clear", has, () -> { printer.stop("the blueprint was cleared"); placement = null; saveWork(); info = List.of(); }); y += r;
-		b(x, y, 94, "layers", has, () -> { placement.layers = Placement.Layers.values()[(placement.layers.ordinal() + 1) % 3]; changed(); }, has ? low(p.layers) + (p.layers == Placement.Layers.ALL ? "" : " " + p.layer) : "-");
-		b(x + 96, y, 46, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }); b(x + 144, y, 46, "layer+", has, () -> { placement.layer++; changed(); });
-		b(x + 194, y, 60, "region", has && p.bp.regions.size() > 1, this::nextRegion, !has || p.hidden.isEmpty() ? "all" : "one"); y += r;
-		b(x, y, 94, "materials", has, this::materials); b(x + 96, y, 94, "verify", has, this::verify);
-		b(x + 194, y, 60, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"); y += r;
-		b(x, y, 62, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)); b(x + 64, y, 62, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB));
+		List<Path> f = files(); file = f.isEmpty() ? 0 : Math.floorMod(file, f.size()); Placement p = placement; boolean has = p != null; groups.clear();
+		group("g.file").row(b(1, "prev", f.size() > 1, () -> file--), label(8, f.isEmpty() ? "-" : f.get(file).getFileName().toString()), b(1, "next", f.size() > 1, () -> file++))
+			.row(b(1, "import", !f.isEmpty(), () -> importFile(f.get(file))), b(1.2, "region", has && p.bp.regions.size() > 1, this::nextRegion, !has || p.hidden.isEmpty() ? "all" : "one"), b(1, "clear", has, () -> { printer.stop("the blueprint was cleared"); placement = null; saveWork(); info = List.of(); }));
+		group("g.place").row(b(1, "x-", has, () -> move(Direction.WEST)), b(1, "x+", has, () -> move(Direction.EAST)), b(1, "y-", has, () -> move(Direction.DOWN)), b(1, "y+", has, () -> move(Direction.UP)), b(1, "z-", has, () -> move(Direction.NORTH)), b(1, "z+", has, () -> move(Direction.SOUTH)))
+			.row(b(1, "here", has, () -> { placement.origin = minecraft.player.blockPosition(); changed(); }), b(1.4, "rotate", has, () -> { placement.rotation = placement.rotation.getRotated(Rotation.CLOCKWISE_90); changed(); }, has ? p.rotation.ordinal() * 90 : 0),
+				b(1.3, "mirror", has, () -> { placement.mirror = Mirror.values()[(placement.mirror.ordinal() + 1) % 3]; changed(); }, !has || p.mirror == Mirror.NONE ? "off" : p.mirror == Mirror.FRONT_BACK ? "X" : "Z"));
+		group("g.check").row(b(1, "materials", has, this::materials), b(1, "verify", has, this::verify)).row(new Cell(1, new Parts.Legend(font, 10)));
+		group("g.area").row(b(2, "layers", has, () -> { placement.layers = Placement.Layers.values()[(placement.layers.ordinal() + 1) % 3]; changed(); }, has ? low(p.layers) + (p.layers == Placement.Layers.ALL ? "" : " " + p.layer) : "-"),
+				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
+			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)))
+			.row(b(1, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"));
 		boolean c = cornerA != null && cornerB != null;
-		b(x + 128, y, 62, "savelm", c, () -> save(".litematic")); b(x + 194, y, 60, "savenbt", c, () -> save(".nbt")); y += r + 4;
-		Checkbox box = Checkbox.builder(BlueprintMod.t("allowed"), font).pos(x, y).selected(permission.allowed()).onValueChange((q, v) -> { permission.set(v); if (!v) printer.stop("permission was removed"); rebuild(); }).build();
-		box.active = permission.here() != null; addRenderableWidget(box); y += r;
-		b(x, y, 94, "start", has && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }); b(x + 96, y, 94, "stop", true, () -> printer.stop("Stop button"));
-		b(x + 194, y, 60, "speed", !printer.on(), () -> printer.fast = !printer.fast, printer.fast ? "fast" : "calm"); y += r;
-		addRenderableWidget(Button.builder(BlueprintMod.t("market"), q -> minecraft.gui.setScreen(new MarketScreen())).bounds(x, y, 94, 18).build());
+		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
+		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));
+		place();
 	}
+	/** Puts everything where it belongs for this window. */
+	private void place() {
+		final int m = 8, in = width - 2 * m; var here = permission.here(); String where = "Here: " + (here == null ? "unknown" : here.id() + (here.remembered() ? "" : " (this visit only)")); int t = font.width(title);
+		add(new Parts.Label(font, title.getString(), t, 10, 0xFFFFFFFF, 0, false), m, 5); int w = Math.min(font.width(where), in - t - 16); add(new Parts.Label(font, where, w, 10, 0xFFAAB2BC, 2, false), width - m - w, 5);
+		// the Printer, always in view
+		Checkbox box = Checkbox.builder(BlueprintMod.t("allowed"), font).selected(permission.allowed()).onValueChange((q, v) -> { permission.set(v); if (!v) printer.stop("permission was removed"); rebuild(); }).build(); box.active = here != null; box.setTooltip(Tooltip.create(BlueprintMod.t("allowed.tip")));
+		Cell speed = b(1, "speed", !printer.on(), () -> printer.fast = !printer.fast, printer.fast ? "fast" : "calm"), start = b(1.6, "start", placement != null && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }), stop = b(1, "stop", true, () -> printer.stop("Stop button"));
+		int tick = box.getWidth(), y; boolean one = in >= tick + 12 + 230; foot = height - (one ? 41 : 61); y = foot + 5; String say = info.size() == 1 ? info.getFirst() : "", status = "Printer: " + printer.status; int half = say.isEmpty() ? in : Math.min(font.width(status), in / 2 - 4);
+		add(new Parts.Label(font, status, half, 10, printer.on() ? 0xFFFF7766 : 0xFFDDE3EA, 0, false), m, y); if (!say.isEmpty()) add(new Parts.Label(font, say, in - half - 8, 10, say.startsWith("Not ") ? 0xFFFFC91F : 0xFF8FE08F, 2, false), m + half + 8, y);
+		y += 13; add(box, m, y); if (one) add(line(List.of(speed, start, stop), Math.min(280, in - tick - 12)), width - m - Math.min(280, in - tick - 12), y); else { widths(List.of(speed), Math.min(90, in - tick - 6)); add(speed.w, width - m - speed.w.getWidth(), y); add(line(List.of(start, stop), in), m, y + 20); }
+		// the groups, and beside them the last list when there is room for it
+		int top = 20, high = foot - top - 4, bar = 10; boolean side = in >= 2 * NARROW + 3 * 12 + 170 + bar; boolean show = side || open; int cols = in - bar < 2 * NARROW + 12 || show && !side ? 1 : 2; if (show && in < NARROW + 190) cols = 0;
+		int list = !show ? 0 : cols == 0 ? in : cols == 1 ? Math.max(170, in - NARROW - bar - 12) : in - bar - 2 * Math.min(WIDE, (in - bar - 24 - 170) / 2) - 24, each = cols == 0 ? 0 : Math.min(cols == 1 && !show ? in - bar : WIDE, (in - bar - (show ? list + 12 : 0) - 12 * (cols - 1)) / cols);
+		if (cols > 0) {
+			LinearLayout all = LinearLayout.horizontal().spacing(12); int sum = groups.stream().mapToInt(g -> g.high() + SPLIT).sum(), so = 0, from = 0;
+			for (int i = 0, k = 1; i <= groups.size(); i++) { if (i == groups.size() || k < cols && so + groups.get(i).high() / 2 > sum / cols) { all.addChild(column(groups.subList(from, i), each)); from = i; so = 0; k++; } if (i < groups.size()) so += groups.get(i).high() + SPLIT; }
+			LinearLayout pad = LinearLayout.vertical(); pad.addChild(SpacerElement.height(3)); pad.addChild(all); pad.addChild(SpacerElement.height(3)); LinearLayout wide = LinearLayout.horizontal(); wide.addChild(SpacerElement.width(3)); wide.addChild(pad); wide.addChild(SpacerElement.width(3));
+			area = new ScrollableLayout(minecraft, wide, high); area.setMaxHeight(high); area.arrangeElements(); int x = show ? m - 3 : (width - area.getWidth()) / 2; area.setPosition(Math.max(0, x), top); area.visitWidgets(this::addRenderableWidget); area.setScrollAmount(at);
+		} else area = null;
+		if (show) list(width - m - list, top, list, high, !side);
+	}
+	private int foot;
+	/** The last answer, one line per entry. */
+	private void list(int x, int y, int w, int h, boolean close) {
+		record Row(String s, ItemStack item) {} List<Row> l = new ArrayList<>(); boolean items = !pictures.isEmpty(); List<String> say = info.isEmpty() ? List.of(BlueprintMod.t("list.empty").getString()) : info;
+		for (String s : say) if (pictures.containsKey(s)) l.add(new Row(s, pictures.get(s))); else font.getSplitter().splitLines(s, w - 18, net.minecraft.network.chat.Style.EMPTY).forEach(q -> l.add(new Row(q.getString(4096), null)));
+		add(new Parts.ListArea(w, close ? h - 20 : h, l.size(), items ? 18 : 10, BlueprintMod.t("list"), (g, i, rx, ry, rw, over) -> {
+			Row q = l.get(i); int c = q.s.startsWith("!") ? 0xFFFFC91F : 0xFFDDE3EA; if (q.item == null) { g.text(font, q.s, rx, ry + (items ? 4 : 0), c); return; }
+			int k = q.s.lastIndexOf(": "); String name = q.s.substring(2, k), n = q.s.substring(k + 2); int nw = font.width(n); g.item(q.item, rx, ry); g.text(font, HudPanel.cut(font, name, rw - 24 - nw), rx + 20, ry + 4, c); g.text(font, n, rx + rw - nw, ry + 4, c); if (over) g.setTooltipForNextFrame(Component.literal(name + ": you have " + n.replace(" / ", ", it needs ")), g.mouseX(), g.mouseY());
+		}), x, y);
+		if (close) { Button b = Button.builder(BlueprintMod.t("close"), q -> { open = false; rebuild(); }).size(w, ROW).tooltip(Tooltip.create(BlueprintMod.t("close.tip"))).build(); add(b, x, y + h - ROW); }
+	}
+	/** Pictures for the lines of the material list. */
+	private static final Map<String, ItemStack> pictures = new HashMap<>();
 
 	private void importFile(Path f) {
 		try { load(f); List<String> l = new ArrayList<>(); l.add("Loaded " + placement.bp.cells.size() + " blocks"); l.addAll(placement.bp.warnings); info = l; }
@@ -67,16 +113,16 @@ public final class MenuScreen extends Screen {
 		changed();
 	}
 	private void materials() {
-		List<String> l = new ArrayList<>();
+		List<String> l = new ArrayList<>(); pictures.clear();
 		placement.materials(minecraft.level).forEach((i, n) -> {
 			int have = 0; for (ItemStack s : minecraft.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount();
-			l.add((have >= n ? "  " : "! ") + new ItemStack(i).getHoverName().getString() + ": " + have + " / " + n);
+			l.add((have >= n ? "  " : "! ") + new ItemStack(i).getHoverName().getString() + ": " + have + " / " + n); pictures.put(l.getLast(), new ItemStack(i));
 		});
 		if (l.isEmpty()) l.add("Nothing left to place");
 		info = l;
 	}
 	private void verify() {
-		List<String> l = new ArrayList<>();
+		List<String> l = new ArrayList<>(); pictures.clear();
 		placement.verify(minecraft.level).forEach((d, q) -> { l.add(low(d) + ": " + q.size()); if (d != Placement.Diff.CORRECT && d != Placement.Diff.MISSING) q.stream().limit(3).forEach(k -> l.add("   " + k.toShortString())); });
 		printer.problems.stream().limit(8).forEach(l::add); info = l;
 	}
@@ -85,9 +131,6 @@ public final class MenuScreen extends Screen {
 	}
 
 	@Override public void extractRenderState(GuiGraphicsExtractor g) {
-		super.extractRenderState(g); g.text(font, title, 8, 8, 0xFFFFFFFF); int y = 40; final int x = 270; var here = permission.here();
-		g.text(font, "Here: " + (here == null ? "unknown" : here.id() + (here.remembered() ? "" : " (this visit only)")), x, 8, 0xFFAAAAAA);
-		g.text(font, "Printer: " + printer.status, x, 24, printer.on() ? 0xFFFF5555 : 0xFFFFFFFF);
-		for (String l : info) { g.text(font, l, x, y, l.startsWith("!") ? 0xFFFFAA00 : 0xFFDDDDDD); y += 10; if (y > height - 12) break; }
+		g.fill(0, foot, width, height, 0x90000000); g.fill(0, foot, width, foot + 1, 0xFF2C7FB8); super.extractRenderState(g);
 	}
 }

@@ -50,11 +50,11 @@ public class ModTest implements FabricClientGameTest {
 	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
 	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
 	private AbstractWidget find(String label) {
-		return ctx.computeOnClient(c -> { for (AbstractWidget a : Look.widgets(c.gui.screen())) if (a.getMessage().getString().startsWith(label)) return a; return null; });
+		return ctx.computeOnClient(c -> { AbstractWidget no = null; for (AbstractWidget a : Look.widgets(c.gui.screen())) if (a.getMessage().getString().startsWith(label)) { if (a.active) return a; if (no == null) no = a; } return no; }); // a title may start with the same word
 	}
 	/** Real cursor move and real left click. */
 	void press(String label) {
-		AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
+		ctx.runOnClient(c -> Look.show(c.gui.screen(), label)); ctx.waitTick(); AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
 		double s = ctx.computeOnClient(c -> (double) c.getWindow().getGuiScale()); boolean box = label.startsWith("I've");
 		ctx.getInput().setCursorPos((w.getX() + (box ? 6 : w.getWidth() / 2.0)) * s, (w.getY() + w.getHeight() / 2.0) * s); ctx.waitTick(); ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); ctx.waitTicks(2);
 	}
@@ -213,7 +213,7 @@ public class ModTest implements FabricClientGameTest {
 			importIt("redstone.nbt", false); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin;
 			w.getServer().runOnServer(s -> want.entrySet().stream().sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10);
 			menu(); press("Verifier"); check("verifier_all_correct", MenuScreen.info().contains("correct: " + want.size()) && MenuScreen.info().contains("missing: 0") && MenuScreen.info().contains("wrong: 0"), MenuScreen.info());
-			ctx.runOnClient(c -> { BlueprintMod.cornerA = o; BlueprintMod.cornerB = o.offset(7, 2, 5); }); closeMenu(); menu(); press(".litematic"); String lm = MenuScreen.info().get(0); press("Save .nbt"); String nb = MenuScreen.info().get(0);
+			ctx.runOnClient(c -> { BlueprintMod.cornerA = o; BlueprintMod.cornerB = o.offset(7, 2, 5); }); closeMenu(); menu(); press("Save .litematic"); String lm = MenuScreen.info().get(0); press("Save .nbt"); String nb = MenuScreen.info().get(0);
 			check("capture_litematic_round_trip", same.of("redstone.nbt", lm.replace("Saved ", "")), lm); check("capture_nbt_round_trip", same.of("redstone.nbt", nb.replace("Saved ", "")), nb); closeMenu(); for (String s : List.of(lm, nb)) { String n = s.replace("Saved ", ""); Files.copy(BlueprintMod.dir.resolve(n), run.resolve(n)); } // the Bedrock tests read these
 			w.getServer().runOnServer(s -> { var l = w.getConnection().getServerLevel(); l.setBlock(o, net.minecraft.world.level.block.Blocks.BEDROCK.defaultBlockState(), 2 | 16); l.setBlock(o.offset(1, 0, 0), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2 | 16); l.setBlock(o.offset(3, 2, 3), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2 | 16); l.setBlock(o.offset(0, 1, 0), want.get(o.offset(0, 1, 0)).rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_180), 2 | 16); }); ctx.waitTicks(10);
 			menu(); press("Verifier"); check("verifier_finds_each_mistake", MenuScreen.info().containsAll(List.of("missing: 1", "wrong: 1", "state: 1")), MenuScreen.info()); closeMenu(); look(); ctx.waitTicks(10); ctx.takeScreenshot("mistakes");
