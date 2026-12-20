@@ -75,6 +75,7 @@ final class Gather {
 		else if(!s.is(BlockTags.LOGS)&&!stone.contains(s.getBlock().asItem())&&!soil.contains(s.getBlock().asItem()))return false;
 		for(Direction d:Direction.values()){
 			var q=p.relative(d); if(!j.level.hasChunkAt(q))return false;
+			if(!j.sight.knows(q))continue; // what is behind a block shows when it is gone
 			var n=j.level.getBlockState(q);
 			if(!n.getFluidState().isEmpty()||n.is(Blocks.TNT)||n.getBlock() instanceof FallingBlock&&d==Direction.UP||j.level.getBlockEntity(q)!=null)return false;
 		}
@@ -204,33 +205,34 @@ final class Gather {
 		}
 		return j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty();
 	}
+	/** Blocks with this drop (or logs) that the character has seen. Only the quarry the owner marked is gone through cell by cell: there everything goes. */
 	List<BlockPos> candidates(Item need,boolean logs){
 		List<BlockPos> out=new ArrayList<>();
 		boolean local=j.survival.active&&!ready();
 		if(!local&&!ready())return out;
-		var center=j.feet();boolean strata=need!=null&&Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need);
-		int range=need==Items.WHEAT_SEEDS||logs||need!=null&&new ItemStack(need).is(ItemTags.LOGS)?32:strata?20:14;
-		int down=local&&strata?Math.min(128,center.getY()-j.level.getMinY()):8,maxDistance=local&&strata?160:48,examined=0;
-		BlockPos lo=local?new BlockPos(center.getX()-range,Math.max(j.level.getMinY(),center.getY()-down),center.getZ()-range):BlockPos.min(a,b);
-		BlockPos hi=local?center.offset(range,9,range):BlockPos.max(a,b);
-		for(var p:BlockPos.betweenClosed(lo,hi)){
-			if((++examined&2047)==0)j.breathe();
-			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(j.feet())>maxDistance)continue;
-			var s=j.level.getBlockState(p);
-			if(!(logs?s.is(BlockTags.LOGS):need==null||drop(s)==need)||!safe(p))continue;
-			if(local){
-				if(j.survival.stations.contains(p))continue;
-				boolean exposed=false;
-				for(Direction d:Direction.values())if(j.level.getBlockState(p.relative(d)).isAir()){exposed=true;break;}
-				if(!exposed)continue;
-				if(s.is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
-			}
-			out.add(p.immutable());
-		}
 		var at=j.feet();
-		if(need!=null||logs)out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
-		else out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));
+		if(need==null&&!logs){
+			if(!ready())return out;
+			for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(!failed.contains(p)&&p.distManhattan(at)<=48&&safe(p))out.add(p.immutable());
+			out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));
+			return out;
+		}
+		for(var p:j.sight.all(s->logs?s.is(BlockTags.LOGS):drop(s)==need)){
+			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(at)>(local?64:48)||!safe(p))continue;
+			if(local?j.survival.stations.contains(p):!insideMarked(p))continue;
+			if(local&&j.sight.get(p).is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
+			out.add(p);
+		}
+		out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
 		return out;
+	}
+	private BlockPos looked;private long lookedAt=-9999;
+	/** Turns once round on the spot, as anybody does who looks for something. False: did that here already. */
+	boolean lookAround(){
+		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
+		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
+		for(int i=1;i<=4;i++){j.turn(yaw+90*i,15,60,2);j.ticks(3);}
+		return true;
 	}
 	String clear(){
 		busy=true;int n=0;
@@ -259,7 +261,7 @@ final class Gather {
 	}
 	boolean fetch(){
 		if((!auto&&!j.survival.active)||busy||j.shortOf==null)return false;
-		busy=true;
+		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;
 		try{
 			int minimum=Math.max(1,j.shortBy);
 			if(j.survival.active){
@@ -268,7 +270,7 @@ final class Gather {
 			}
 			if(j.count(j.shortOf)<minimum&&!obtain(j.shortOf,minimum,0))return false;
 			j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));return true;
-		}finally{busy=false;}
+		}finally{busy=false;Planner.seen=seen;}
 	}
 	private static Item item(String name){
 		for(Item i:BuiltInRegistries.ITEM)if(BuiltInRegistries.ITEM.getKey(i).toString().equals("minecraft:"+name))return i;
@@ -282,6 +284,7 @@ final class Gather {
 		for(int pass=0;pass<4;pass++){
 			int before=j.count(need);
 			var targets=candidates(need,false);
+			if(targets.isEmpty()&&lookAround())targets=candidates(need,false);
 			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
 			for(BlockPos p:targets){
 				if(!dig(p,false)&&!(approach(p)&&dig(p,false))){
@@ -311,7 +314,7 @@ final class Gather {
 				for(var stack:j.bag())if(stack.is(ItemTags.PLANKS)&&stack.getCount()>=slots.length){in=stack.getItem();break;}
 				if(in==null){
 					for(var stack:j.bag())if(stack.is(ItemTags.LOGS)){in=planks(stack.getItem());if(in!=null)break;}
-					if(in==null)for(var p:candidates(null,true)){in=planks(drop(j.level.getBlockState(p)));if(in!=null)break;}
+					if(in==null){if(candidates(null,true).isEmpty())lookAround();for(var p:candidates(null,true)){in=planks(drop(j.level.getBlockState(p)));if(in!=null)break;}}
 				}
 			}else if(need==Items.STONE_BRICKS)in=Items.STONE;
 			else if(need==Items.SANDSTONE)in=Items.SAND;

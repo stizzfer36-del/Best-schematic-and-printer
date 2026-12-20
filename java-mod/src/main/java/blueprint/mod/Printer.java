@@ -103,7 +103,7 @@ public final class Printer {
 	public boolean survive(Placement plan) {
 		if(on())return false;
 		errand=j->{
-			j.shopping=false; j.caring=false; j.home=j.feet(); j.survival.active=true;
+			j.shopping=false; j.caring=false; j.home=j.feet(); j.survival.active=true; Planner.seen=j.sight::knows;
 			return j.survival.run();
 		};
 		boolean ok=start(plan,plan==null); if(!ok)errand=null;return ok;
@@ -124,7 +124,7 @@ public final class Printer {
 		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
-		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
+		Planner.seen = null; Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
 		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
 		return true;
 	}
@@ -139,7 +139,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		job = null; j.dead = true; j.releaseAll(); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		job = null; j.dead = true; Planner.seen = null; j.releaseAll(); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -180,7 +180,7 @@ public final class Printer {
 
 	// ---- worker ----
 	final class Job implements Runnable {
-		final Gather gather = new Gather(this); final Survival survival = new Survival(this);
+		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this);
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
 		final Thread thread = new Thread(this, "blueprint-printer");
@@ -196,7 +196,7 @@ public final class Printer {
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
 		Job(Minecraft mc, Placement pl, String place) {
-			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); thread.setDaemon(true);
+			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; sight = Sight.of(mc); Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); thread.setDaemon(true);
 			for (BlockPos p : want.keySet()) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); }
 			if (pl == null) { BlockPos at = goal != null ? goal : mc.player.blockPosition(); x0 = x1 = at.getX(); z0 = z1 = at.getZ(); }
 		}
@@ -234,7 +234,7 @@ public final class Printer {
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
-			status = end; doing = ""; job = null;
+			status = end; doing = ""; job = null; Planner.seen = null;
 			synchronized (lock) { workerTurn = false; lock.notifyAll(); }
 		}
 		private void waitTurn() {
@@ -244,7 +244,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto) sight.look(mc); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */

@@ -1,0 +1,117 @@
+package blueprint.mod;
+
+import it.unimi.dsi.fastutil.longs.*;
+import java.util.*;
+import java.util.function.Predicate;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.*;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+
+/**
+ * What the character has really seen: one remembered block per cell, filled by rays from the eye through the picture on the screen.
+ * A block is known when a ray reaches one of its faces, the face is lit, and the block is large enough on the screen to be recognised. Everything else stays unknown,
+ * also when the game has it loaded: where to dig, where to walk and what to look for is decided from here only.
+ */
+final class Sight {
+	/** Rays per tick, spread evenly over the picture. The pattern never repeats, so that small things are found within a few ticks. */
+	static final int RAYS = 600;
+	/** A block smaller than this on the screen, in pixels, is not recognised. */
+	static final double PIXELS = 8;
+	/** Light a face needs: at 0 the picture is black. */
+	static final int LIGHT = 1;
+	private static Sight now;
+	/** One memory per visit of a world. */
+	static Sight of(Minecraft mc) { if (now == null || now.level != mc.level) now = new Sight(mc.level); return now; }
+	static void forget() { now = null; }
+
+	final ClientLevel level; final Long2ObjectOpenHashMap<BlockState> cells = new Long2ObjectOpenHashMap<>();
+	private final Map<Block, LongOpenHashSet> where = new HashMap<>(); private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(), from = new BlockPos.MutableBlockPos();
+	private long drawn; int changes; long rays, cost;
+	/** For tests and the panel: every block of these kinds that was ever seen. */
+	final Map<BlockPos, BlockState> ores = new LinkedHashMap<>();
+	private Sight(ClientLevel level) { this.level = level; }
+
+	// ---- what is known ----
+	BlockState get(BlockPos p) { return cells.get(p.asLong()); }
+	boolean knows(BlockPos p) { return cells.containsKey(p.asLong()); }
+	/** Seen, and nothing in the way of the body. */
+	boolean open(BlockPos p) { BlockState s = get(p); return s != null && s.getFluidState().isEmpty() && s.getCollisionShape(level, p).isEmpty(); }
+	boolean solid(BlockPos p) { BlockState s = get(p); return s != null && !s.getCollisionShape(level, p).isEmpty(); }
+	boolean lava(BlockPos p) { BlockState s = get(p); return s != null && s.getFluidState().is(FluidTags.LAVA); }
+	boolean wet(BlockPos p) { BlockState s = get(p); return s != null && !s.getFluidState().isEmpty(); }
+	boolean falls(BlockPos p) { BlockState s = get(p); return s != null && s.getBlock() instanceof FallingBlock; }
+	/** All seen blocks this is true for. */
+	List<BlockPos> all(Predicate<BlockState> is) {
+		List<BlockPos> l = new ArrayList<>(); for (var e : where.entrySet()) { if (e.getValue().isEmpty()) continue; for (LongIterator i = e.getValue().iterator(); i.hasNext(); ) { long k = i.nextLong(); if (is.test(cells.get(k))) l.add(BlockPos.of(k)); } } return l;
+	}
+	boolean any(Predicate<Block> is) { for (var e : where.entrySet()) if (!e.getValue().isEmpty() && is.test(e.getKey())) return true; return false; }
+
+	/** The character knows this cell because it dug it, filled it or stands in it. */
+	void touch(BlockPos p) { if (level.hasChunkAt(p)) put(p.asLong(), level.getBlockState(p)); }
+	private void put(long k, BlockState s) {
+		BlockState was = cells.put(k, s); if (was == s) return; changes++;
+		if (was != null && was.getBlock() == s.getBlock()) return; BlockPos p = BlockPos.of(k);
+		if (was != null && !was.isAir()) { var l = where.get(was.getBlock()); if (l != null) l.remove(k); ores.remove(p); }
+		if (!s.isAir()) { where.computeIfAbsent(s.getBlock(), b -> new LongOpenHashSet()).add(k); if (Ore.of(s) != null) ores.put(p, s); }
+	}
+
+	// ---- looking ----
+	/** Once per tick: what is on the screen now. */
+	void look(Minecraft mc) {
+		var p = mc.player; if (p == null || mc.level != level || mc.gui.screen() != null) return; long began = System.nanoTime();
+		BlockPos feet = BlockPos.containing(p.getX(), p.getY() + .01, p.getZ()); touch(feet); touch(feet.above()); if (p.onGround()) touch(BlockPos.containing(p.getX(), p.getY() - .01, p.getZ()));
+		double far = far(mc), tan = Math.tan(Math.toRadians(mc.options.fov().get()) / 2), wide = tan * mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
+		Vec3 eye = p.getEyePosition(), f = Vec3.directionFromRotation(p.getXRot(), p.getYRot()), r = Vec3.directionFromRotation(0, p.getYRot() + 90), u = r.cross(f);
+		for (int i = 0; i < RAYS; i++) { // the same steps of two irrational numbers cover the picture evenly, whatever the count
+			drawn++; double a = drawn * .7548776662466927 % 1 * 2 - 1, b = drawn * .5698402909980532 % 1 * 2 - 1;
+			ray(eye, f.x + r.x * a * wide + u.x * b * tan, f.y + r.y * a * wide + u.y * b * tan, f.z + r.z * a * wide + u.z * b * tan, far);
+		}
+		rays += RAYS; cost += System.nanoTime() - began;
+	}
+	/** A closer look into a cell that is in view anyway: just dug open, or aimed at. */
+	void into(Minecraft mc, BlockPos c) {
+		var p = mc.player; Vec3 eye = p.getEyePosition(); double far = far(mc);
+		for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) for (int k = 0; k < 5; k++) { Vec3 d = new Vec3(c.getX() + .04 + i * .23, c.getY() + .04 + j * .23, c.getZ() + .04 + k * .23).subtract(eye); if (onScreen(mc, d)) ray(eye, d.x, d.y, d.z, far); }
+	}
+	/** Is this direction inside the picture? */
+	static boolean onScreen(Minecraft mc, Vec3 d) {
+		var p = mc.player; Vec3 f = Vec3.directionFromRotation(p.getXRot(), p.getYRot()), r = Vec3.directionFromRotation(0, p.getYRot() + 90), u = r.cross(f); double z = d.dot(f); if (z <= 0) return false;
+		double tan = Math.tan(Math.toRadians(mc.options.fov().get()) / 2), wide = tan * mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()); return Math.abs(d.dot(u)) <= z * tan && Math.abs(d.dot(r)) <= z * wide;
+	}
+	/** How far blocks are recognised now: as far as they are drawn and large enough on the screen. */
+	static double far(Minecraft mc) {
+		var p = mc.player; if (p.hasEffect(MobEffects.BLINDNESS) || p.hasEffect(MobEffects.DARKNESS)) return 4; if (p.isEyeInFluid(FluidTags.LAVA)) return 1; if (p.isEyeInFluid(FluidTags.WATER)) return 16;
+		return Math.min(mc.options.getEffectiveRenderDistance() * 16, mc.getWindow().getHeight() / (2 * Math.tan(Math.toRadians(mc.options.fov().get()) / 2)) / PIXELS);
+	}
+	/** Light in this cell: what makes the faces around it visible. */
+	private boolean lit(BlockPos c) { return level.getBrightness(LightLayer.BLOCK, c) >= LIGHT || level.getBrightness(LightLayer.SKY, c) - (level.isDarkOutside() ? 11 : 0) >= LIGHT || night; }
+	private boolean night;
+	/** Follows one line of sight from cell to cell until something hides what is behind it. */
+	private void ray(Vec3 o, double dx, double dy, double dz, double far) {
+		double n = Math.sqrt(dx * dx + dy * dy + dz * dz); if (n < 1e-9) return; dx /= n; dy /= n; dz /= n; night = Minecraft.getInstance().player.hasEffect(MobEffects.NIGHT_VISION);
+		int x = (int) Math.floor(o.x), y = (int) Math.floor(o.y), z = (int) Math.floor(o.z), sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, water = 0;
+		double tx = dx == 0 ? 1e9 : ((sx > 0 ? x + 1 : x) - o.x) / dx, ty = dy == 0 ? 1e9 : ((sy > 0 ? y + 1 : y) - o.y) / dy, tz = dz == 0 ? 1e9 : ((sz > 0 ? z + 1 : z) - o.z) / dz, ax = dx == 0 ? 1e9 : Math.abs(1 / dx), ay = dy == 0 ? 1e9 : Math.abs(1 / dy), az = dz == 0 ? 1e9 : Math.abs(1 / dz);
+		from.set(x, y, z); boolean light = lit(from);
+		for (double t = 0; t <= far; ) {
+			at.set(x, y, z); if (level.isOutsideBuildHeight(y) || !level.hasChunkAt(at)) return; long k = at.asLong(); BlockState s = level.getBlockState(at);
+			if (s.isAir()) { light = lit(at); if (light) put(k, s); }
+			else {
+				boolean shines = s.getLightEmission() > 0, seen = light || shines;
+				if (s.isSolidRender()) { if (seen) put(k, s); return; }
+				if (s.getBlock() instanceof LiquidBlock) { if (s.getFluidState().is(FluidTags.LAVA)) { put(k, s); return; } if (seen) put(k, s); if (++water > 12) return; light = lit(at); }
+				else { // a torch, a slab, a plant: seen when the line goes through its cell lit, and hides what is behind it when the line meets it
+					if (seen || lit(at)) put(k, s); var shape = s.getShape(level, at); if (s.getBlock() instanceof LeavesBlock) return;
+					if (!shape.isEmpty() && s.canOcclude()) { Vec3 a = new Vec3(o.x + dx * t, o.y + dy * t, o.z + dz * t); if (shape.clip(a, a.add(dx * 1.8, dy * 1.8, dz * 1.8), at.immutable()) != null) return; }
+					light = lit(at);
+				}
+			}
+			if (tx < ty && tx < tz) { x += sx; t = tx; tx += ax; } else if (ty < tz) { y += sy; t = ty; ty += ay; } else { z += sz; t = tz; tz += az; }
+		}
+	}
+}

@@ -49,6 +49,11 @@ public class ModTest implements FabricClientGameTest {
 					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
 					new blueprint.mod.FoodHuntCheck(ctx, w, this::check).run();
 				}
+			} else if (TEST.equals("mine")) {
+				try (TestSingleplayerContext w = world()) {
+					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					new blueprint.mod.MineCheck(ctx, w, this::check).run();
+				}
 			} else if (TEST.equals("gather")) {
 				try (TestSingleplayerContext w=world()){
 					importIt("tiny.nbt",false); menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
