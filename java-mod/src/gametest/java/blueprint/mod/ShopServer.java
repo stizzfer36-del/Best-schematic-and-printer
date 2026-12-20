@@ -2,7 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.shop.View;
 import blueprint.test.shop.Practice;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import io.netty.channel.*;
 import java.util.*;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -55,10 +55,10 @@ public final class ShopServer implements Practice.Body {
 		return new Commands(d -> {
 			Commands.registerVanillaCommands(d, Commands.CommandSelection.INTEGRATED, Commands.createValidationContext());
 			p.offered().forEach((name, subs) -> {
-				if (d.getRoot().getChild(name) != null) return; var l = Commands.literal(name).executes(c -> run(name)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + StringArgumentType.getString(c, "text"))));
-				for (String s : subs) if (!s.startsWith("<")) l.then(Commands.literal(s).executes(c -> run(name + " " + s)).then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> run(name + " " + s + " " + StringArgumentType.getString(c, "text"))))); d.register(l);
+				if (d.getRoot().getChild(name) != null) return; var l = Commands.literal(name).executes(c -> run(name)).then(Commands.argument("text", StringArgument.greedyString()).executes(c -> run(name + " " + StringArgument.getString(c, "text"))));
+				for (String s : subs) if (!s.startsWith("<")) l.then(Commands.literal(s).executes(c -> run(name + " " + s)).then(Commands.argument("text", StringArgument.greedyString()).executes(c -> run(name + " " + s + " " + StringArgument.getString(c, "text"))))); d.register(l);
 			});
-			if (links) for (String s : List.of("shopclick", "shoplink")) d.register(Commands.literal(s).then(Commands.argument("n", StringArgumentType.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgumentType.getString(c, "n")); if (s.equals("shoplink")) p.link(n); else { Object o = shown; shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; })));
+			if (links) for (String s : List.of("shopclick", "shoplink")) d.register(Commands.literal(s).then(Commands.argument("n", StringArgument.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgument.getString(c, "n")); if (s.equals("shoplink")) p.link(n); else { Object o = shown; shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; })));
 		});
 	}
 	private static final List<String> BOXES = List.of("suggestionBox", "parseBox");
