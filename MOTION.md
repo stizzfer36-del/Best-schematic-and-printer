@@ -43,7 +43,27 @@ call 1400 better, and it makes the camera sharper. Careful mode turns at 360°/s
 Each choice is written to `decisions.jsonl` with its reason and place. Each click is in `placements.jsonl` with the spot,
 reach, walking speed, camera speed and ticks from choice to click.
 
-Left out: holding the button (slower, see above), and bridging or pillaring as a way to travel (no build here needed it).
+- Builds a free-hanging deck crouched, leaning out over the edge (bridge fixture: 57/57 in 33 s, no temporary blocks, one run;
+  the old way was stopped at 44 s with 47 placed and 8 temporary blocks, so its full time is not known).
+
+Left out: holding the button (slower, see above), and bridging or pillaring only as a way to travel.
+
+## Speed profiles (`Feel.java`, saved in `config/blueprint-feel.json`)
+| | gait | turn °/s | smooth ms | ticks between clicks | rest ticks | looks ahead | vary |
+|---|---|---|---|---|---|---|---|
+| calm (one block at a time) | walk | 360 | 120 | 4 | 2 | 0 | 10% |
+| normal | sprint | 540 | 80 | 2 | 2 | 3 blocks | 10% |
+| fast | sprint and jump | 900 | 40 | 0 | 0 | 4 blocks | 10% |
+
+Own values: getters and setters of the same names in `printer.feel`; `printer.pick(profile)` chooses.
+The turning formula, computed at 60 pictures a second: no turn goes past its end; a 45° turn settles in 317, 233 and 167 ms
+(before: 267 ms calm, 133 ms fast). Smoothing softens small turns only a little; long fast turns are as sharp as before.
+
+## Not the same way every time (`Routes.java`)
+Finds up to 9 ways, gives each a time in seconds, and takes one by chance among those at most "vary" percent slower than the
+best. Used cells and jumps are less likely, a step that failed is left out until something is built. Same seed, same choices
+as long as the situations are the same. The extra seconds for jumps, drops, corners and edges are estimates; every trip logs
+expected against walked. Every choice is in `decisions.jsonl` ("choice"). 0 = always the best.
 
 ## Blocks that change after the click
 | Block | What the game does | What the Printer does | Checked in the real game |
@@ -58,8 +78,8 @@ Left out: holding the button (slower, see above), and bridging or pillaring as a
 | Slime | moves with a piston | placed after what it rests on | cane bay |
 | Waterlogged slabs | water runs out of an open side | pours only when all sides are closed | 200 in the cane bay |
 | Sugar cane | needs water beside the block below | waits for the water | cane bay |
-| Doors | two halves | one click, second half checked | house |
-| Beds | two halves | not tested | no |
-| Scaffolding | falls without support | not tested | no |
+| Doors | two halves, hinge follows the neighbour | one click, second half checked; double doors get both hinges | house, furniture |
+| Beds | head lands one block further on, as the player looks | looks the right way, never stands where the head lands | 54-block furniture fixture, both speeds |
+| Scaffolding | clicked crouched it goes on the clicked side, standing it goes on top of the column or ahead | works out the spot by the game's own rule | furniture, both speeds |
 | Leaves | can decay | placed as "persistent" by hand | cane bay, with random growth switched off |
 | Hoppers, chests, levers | open or switch when clicked | crouches first | cane bay, redstone |
