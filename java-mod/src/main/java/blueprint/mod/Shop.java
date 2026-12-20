@@ -66,7 +66,7 @@ public final class Shop {
 		open(); Placement p = BlueprintMod.placement; if (server.isEmpty() || p == null) return null; String k = p.file.getFileName() + " at " + p.origin.toShortString(); if (!file.has("builds")) { if (!make) return null; file.add("builds", new JsonObject()); } JsonObject all = file.getAsJsonObject("builds"); if (!all.has(k)) { if (!make) return null; all.add(k, new JsonObject()); } return all.getAsJsonObject(k);
 	}
 	/** Null when it may buy here, otherwise why not. */
-	public String why() { if (!on()) return "the shop is switched off"; if (!BlueprintMod.permission.allowed()) return "the Printer is not allowed here"; return OwnPlace.why(); }
+	public String why() { if (!on()) return "the shop is switched off"; if (!BlueprintMod.permission.allowed()) return "the Printer is not allowed here"; return null; }
 	public List<String> learned() { open(); return known.told(); } Known known() { open(); return known; } Shopper shopper() { return shopper; } ShopHands hands() { return hands; }
 	public void forget() { open(); known = new Known(); shopper = null; list = List.of(); save(); }
 

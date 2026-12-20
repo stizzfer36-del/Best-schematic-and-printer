@@ -1,5 +1,9 @@
 # Versions
 
+## 0.8.4 (2026-12-20) for Minecraft 26.4.1, 26.4, 26.3 and 26.2
+
+- Shop works anywhere the Printer is allowed here: single-player, LAN, Realms and servers, including where you are not an operator. It is still off until you switch it on, still needs the allowed-here tick and a spending limit, and still keeps its per-server limit and spending count.
+
 ## 0.8.3 (2026-12-20) for Minecraft 26.4.1, 26.4, 26.3 and 26.2
 
 New
