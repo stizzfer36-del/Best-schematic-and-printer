@@ -67,7 +67,7 @@ public final class Shop {
 	public List<String> learned() { open(); return known.told(); } Known known() { open(); return known; } Shopper shopper() { return shopper; } ShopHands hands() { return hands; }
 	public void forget() { open(); known = new Known(); shopper = null; list = List.of(); save(); }
 
-	/** Only for tests: this is missing, whatever the blueprint says. */ List<Shopper.Wish> pretend;
+	/** Only for tests: this is missing, whatever the blueprint says. */ List<Shopper.Wish> pretend; /** Only for tests: no order is on its way. */ void noOrders() { JsonObject b = build(true); if (b != null) { b.remove("ordered"); save(); } }
 
 	// ---- the two buttons ----
 	/** What is missing for the visible part of the blueprint, less what he carries. */
