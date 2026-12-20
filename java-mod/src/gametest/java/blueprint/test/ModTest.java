@@ -17,12 +17,12 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Uses the installed mod the way a player does: menu key, mouse clicks on buttons, then watches the server's world. */
 public class ModTest implements FabricClientGameTest {
-	private final JsonObject result = new JsonObject(); private final List<String> failed = new ArrayList<>();
-	private ClientGameTestContext ctx; private Path run, fixtures;
+	final JsonObject result = new JsonObject(); private final List<String> failed = new ArrayList<>();
+	ClientGameTestContext ctx; Path run, fixtures;
 	private static final String TEST = env("BP_TEST", "build"), RATE = env("BP_RATE", "20");
-	private static String env(String k, String d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : v; }
+	static String env(String k, String d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : v; }
 
-	private void check(String name, boolean ok, Object detail) {
+	void check(String name, boolean ok, Object detail) {
 		JsonObject o = new JsonObject(); o.addProperty("pass", ok); o.addProperty("detail", String.valueOf(detail)); result.add(name, o);
 		System.out.println("BPCHECK " + (ok ? "PASS " : "FAIL ") + name + " :: " + detail); if (!ok) failed.add(name);
 	}
@@ -32,7 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -43,31 +43,31 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	// ---- helpers ----
-	private TestSingleplayerContext world() {
+	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + RATE); return w;
 	}
-	private void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
-	private void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
+	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
+	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
 	private AbstractWidget find(String label) {
 		return ctx.computeOnClient(c -> { for (var w : c.gui.screen().children()) if (w instanceof AbstractWidget a && a.getMessage().getString().startsWith(label)) return a; return null; });
 	}
 	/** Real cursor move and real left click. */
-	private void press(String label) {
+	void press(String label) {
 		AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
 		double s = ctx.computeOnClient(c -> (double) c.getWindow().getGuiScale()); boolean box = label.startsWith("I've");
 		ctx.getInput().setCursorPos((w.getX() + (box ? 6 : w.getWidth() / 2.0)) * s, (w.getY() + w.getHeight() / 2.0) * s); ctx.waitTick(); ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); ctx.waitTicks(2);
 	}
 	private void pick(String file) { for (int i = 0; i < 40 && find(file) == null; i++) press(">"); if (find(file) == null) { debug(); throw new AssertionError("not listed: " + file); } }
 	private void debug() { System.out.println("BPDEBUG " + ctx.computeOnClient(m -> m.gui.screen() + " mouse " + m.mouseHandler.getScaledXPos(m.getWindow()) + "," + m.mouseHandler.getScaledYPos(m.getWindow()) + " grabbed " + m.mouseHandler.isMouseGrabbed() + (m.gui.screen() == null ? "" : m.gui.screen().children().stream().map(x -> x instanceof AbstractWidget w ? w.getMessage().getString() + "@" + w.getX() + "," + w.getY() + (w.active ? "" : " off") : "?").toList()) + BlueprintMod.files())); ctx.takeScreenshot("failure"); }
-	private BlockState server(TestSingleplayerContext w, BlockPos p) { return w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getBlockState(p)); }
+	BlockState server(TestSingleplayerContext w, BlockPos p) { return w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getBlockState(p)); }
 	/** Test set-up: exactly the listed materials plus dirt for temporary blocks, handed out before the printer starts. */
-	private void give(TestSingleplayerContext w, int spare) {
+	void give(TestSingleplayerContext w, int spare) {
 		Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> BlueprintMod.placement.materials(c.level));
 		w.getServer().runCommand("give @a minecraft:dirt 8");
 		m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + (n + spare))); ctx.waitTicks(5);
 	}
-	private void importIt(String file, boolean turn) {
+	void importIt(String file, boolean turn) {
 		menu(); pick(file); press("Import"); if (turn) { press("Rotate"); press("Mirror"); } closeMenu();
 	}
 	private int waitPrinter(int ticks) { int n = 0; while (BlueprintMod.printer.on() && n < ticks) { ctx.waitTicks(5); n += 5; } return n; }
@@ -94,7 +94,7 @@ public class ModTest implements FabricClientGameTest {
 		for (BlockPos p : BlockPos.betweenClosed(lo[0] - 6, lo[1], lo[2] - 6, hi[0] + 6, hi[1] + 4, hi[2] + 6)) if (!want.containsKey(p) && !server(w, p).isAir()) extra.add(p.immutable());
 		check(label + "_no_extra_blocks", extra.isEmpty(), extra);
 	}
-	private void look() { ctx.runOnClient(c -> { var b = BlueprintMod.placement; c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, b.visible.keySet().stream().map(net.minecraft.world.phys.Vec3::atCenterOf).reduce(net.minecraft.world.phys.Vec3.ZERO, net.minecraft.world.phys.Vec3::add).scale(1.0 / b.visible.size())); }); ctx.waitTicks(4); }
+	void look() { ctx.runOnClient(c -> { var b = BlueprintMod.placement; c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, b.visible.keySet().stream().map(net.minecraft.world.phys.Vec3::atCenterOf).reduce(net.minecraft.world.phys.Vec3.ZERO, net.minecraft.world.phys.Vec3::add).scale(1.0 / b.visible.size())); }); ctx.waitTicks(4); }
 
 	// ---- tests ----
 	private void build(String file) {
@@ -157,14 +157,14 @@ public class ModTest implements FabricClientGameTest {
 			for (int[] v : new int[][]{{a[0] - 9, 9, mid}, {a[0] + 9, 12, a[3] + 8}, {a[0] + 9, 4, a[3] - 10}}) { w.getServer().runCommand("gamemode spectator @a"); tp(w, o.offset(v[0], v[1], v[2])); look(); ctx.waitTicks(20); ctx.takeScreenshot("5-finished"); }
 		}
 	}
-	private static String xyz(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
-	private void tp(TestSingleplayerContext w, BlockPos p) { w.getServer().runCommand("tp @a " + (p.getX() + .5) + " " + p.getY() + " " + (p.getZ() + .5)); ctx.waitTicks(10); }
+	static String xyz(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
+	void tp(TestSingleplayerContext w, BlockPos p) { w.getServer().runCommand("tp @a " + (p.getX() + .5) + " " + p.getY() + " " + (p.getZ() + .5)); ctx.waitTicks(10); }
 	/** The approved exceptions, judged here without the mod's own rule: no loose piston head, and a piston stored pushed out stands there pulled in. */
 	private static boolean skipped(BlockState s, String want) {
 		if (matches(s, want, false)) return false; if (want.startsWith("piston_head[")) return s.isAir();
 		return want.matches("(sticky_)?piston\\[.*extended=true.*") && matches(s, want.replace("extended=true", "extended=false"), false);
 	}
-	private static boolean matches(BlockState s, String want, boolean age) {
+	static boolean matches(BlockState s, String want, boolean age) {
 		if (s == null) return false; String have = s.toString(); int b = want.indexOf('['); if (!have.startsWith("Block{minecraft:" + (b < 0 ? want : want.substring(0, b)) + "}")) return false; if (b < 0) return true;
 		Set<String> h = new HashSet<>(List.of(have.substring(have.indexOf('[') + 1, have.length() - 1).split(","))); for (String kv : want.substring(b + 1, want.length() - 1).split(",")) if (!h.contains(kv) && (age || !kv.startsWith("age="))) return false; return true;
 	}

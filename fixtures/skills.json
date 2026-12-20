@@ -1,0 +1,812 @@
+[
+ {
+  "name": "tnt",
+  "feed": [
+   20,
+   {
+    "entity": "tnt",
+    "box": [
+     0,
+     0,
+     0,
+     6,
+     4,
+     4
+    ],
+    "min": 0,
+    "max": 0
+   },
+   "setblock {0,0,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   30,
+   {
+    "watch": "lit",
+    "min": 1,
+    "max": 1,
+    "after": 7
+   },
+   90,
+   {
+    "entity": "tnt",
+    "box": [
+     0,
+     0,
+     0,
+     6,
+     4,
+     4
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "block": [
+     3,
+     0,
+     1
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     4,
+     0,
+     1
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     3,
+     0,
+     0
+    ],
+    "is": "air"
+   }
+  ],
+  "watch": [
+   {
+    "id": "lit",
+    "entity": "tnt",
+    "box": [
+     0,
+     0,
+     0,
+     6,
+     4,
+     4
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tnt-order",
+  "feed": [
+   60,
+   {
+    "block": [
+     2,
+     1,
+     0
+    ],
+    "is": "tnt"
+   },
+   "setblock {0,0,0} minecraft:air",
+   20,
+   {
+    "watch": "lit",
+    "min": 1,
+    "max": 1
+   },
+   90,
+   {
+    "block": [
+     2,
+     0,
+     0
+    ],
+    "is": "air"
+   }
+  ],
+  "watch": [
+   {
+    "id": "lit",
+    "entity": "tnt",
+    "box": [
+     0,
+     0,
+     0,
+     6,
+     4,
+     4
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tnt-duper",
+  "feed": [],
+  "run": false,
+  "source": "the owner's basalt farm, x 28-31, y 36-38, z 28-31"
+ },
+ {
+  "name": "flying-machine",
+  "feed": [
+   "setblock {13,1,0} minecraft:obsidian",
+   "setblock {13,1,1} minecraft:obsidian",
+   "setblock {-1,1,0} minecraft:stone",
+   260,
+   {
+    "block": [
+     9,
+     1,
+     0
+    ],
+    "is": "observer[facing=west,powered=false]"
+   },
+   {
+    "block": [
+     10,
+     1,
+     0
+    ],
+    "is": "piston[extended=false,facing=east]"
+   },
+   {
+    "block": [
+     11,
+     1,
+     0
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     12,
+     1,
+     0
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     9,
+     1,
+     1
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     10,
+     1,
+     1
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     11,
+     1,
+     1
+    ],
+    "is": "sticky_piston[extended=false,facing=west]"
+   },
+   {
+    "block": [
+     12,
+     1,
+     1
+    ],
+    "is": "observer[facing=east,powered=false]"
+   }
+  ]
+ },
+ {
+  "name": "flying-honey",
+  "feed": [
+   "setblock {0,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   12,
+   {
+    "block": [
+     3,
+     1,
+     1
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     3,
+     1,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     2,
+     1,
+     2
+    ],
+    "is": "honey_block"
+   },
+   {
+    "block": [
+     2,
+     1,
+     3
+    ],
+    "is": "quartz_block"
+   },
+   "setblock {0,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   12,
+   {
+    "block": [
+     2,
+     1,
+     1
+    ],
+    "is": "slime_block"
+   },
+   {
+    "block": [
+     2,
+     1,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     2,
+     1,
+     2
+    ],
+    "is": "honey_block"
+   }
+  ]
+ },
+ {
+  "name": "piston-door",
+  "feed": [
+   "setblock {0,3,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   15,
+   {
+    "block": [
+     3,
+     0,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     4,
+     0,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     3,
+     1,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     4,
+     1,
+     0
+    ],
+    "is": "iron_block"
+   },
+   "setblock {0,3,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   15,
+   {
+    "block": [
+     3,
+     0,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     4,
+     0,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     3,
+     1,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     4,
+     1,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     2,
+     0,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     5,
+     1,
+     0
+    ],
+    "is": "iron_block"
+   }
+  ]
+ },
+ {
+  "name": "extender",
+  "feed": [
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   {
+    "block": [
+     5,
+     0,
+     0
+    ],
+    "is": "iron_block"
+   },
+   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {4,1,1} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   {
+    "block": [
+     3,
+     0,
+     0
+    ],
+    "is": "iron_block"
+   },
+   {
+    "block": [
+     4,
+     0,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     5,
+     0,
+     0
+    ],
+    "is": "air"
+   }
+  ]
+ },
+ {
+  "name": "observer-chain",
+  "feed": [
+   "setblock {0,0,0} minecraft:stone",
+   40,
+   {
+    "watch": "lamp",
+    "min": 1,
+    "after": 8
+   },
+   {
+    "block": [
+     6,
+     0,
+     0
+    ],
+    "is": "redstone_lamp[lit=false]"
+   }
+  ],
+  "watch": [
+   {
+    "id": "lamp",
+    "block": [
+     6,
+     0,
+     0
+    ],
+    "is": "redstone_lamp[lit=true]"
+   }
+  ]
+ },
+ {
+  "name": "clock",
+  "feed": [
+   20,
+   {
+    "watch": "pulse",
+    "min": 0,
+    "max": 0
+   },
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   100,
+   {
+    "watch": "pulse",
+    "min": 15
+   },
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   20,
+   {
+    "block": [
+     4,
+     0,
+     0
+    ],
+    "is": "redstone_wire[power=0]"
+   }
+  ],
+  "watch": [
+   {
+    "id": "pulse",
+    "block": [
+     4,
+     0,
+     0
+    ],
+    "is": "redstone_wire[power=13]"
+   }
+  ]
+ },
+ {
+  "name": "note-target",
+  "feed": [
+   "setblock {0,0,1} minecraft:redstone_block",
+   20,
+   {
+    "watch": "by note",
+    "min": 1
+   },
+   "summon minecraft:arrow {0.5,3.0,3.5} {Motion:[0.0,-1.0,0.0]}",
+   60,
+   {
+    "watch": "by arrow",
+    "min": 1
+   }
+  ],
+  "watch": [
+   {
+    "id": "by note",
+    "block": [
+     2,
+     0,
+     0
+    ],
+    "is": "redstone_lamp[lit=true]"
+   },
+   {
+    "id": "by arrow",
+    "block": [
+     1,
+     0,
+     3
+    ],
+    "is": "redstone_lamp[lit=true]"
+   }
+  ]
+ },
+ {
+  "name": "sorter",
+  "feed": [
+   "item replace block {0,1,1} container.0 with minecraft:diamond 41",
+   "item replace block {0,1,1} container.1 with minecraft:stick 1",
+   "item replace block {0,1,1} container.2 with minecraft:stick 1",
+   "item replace block {0,1,1} container.3 with minecraft:stick 1",
+   "item replace block {0,1,1} container.4 with minecraft:stick 1",
+   20,
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "item": "*",
+    "min": 0,
+    "max": 0
+   },
+   "item replace block {0,3,1} container.0 with minecraft:diamond 10",
+   "item replace block {0,3,1} container.1 with minecraft:dirt 10",
+   320,
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "item": "diamond",
+    "min": 7,
+    "max": 10
+   },
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "item": "dirt",
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "item": "stick",
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     0,
+     2,
+     2
+    ],
+    "item": "dirt",
+    "min": 10,
+    "max": 10
+   },
+   {
+    "in": [
+     0,
+     2,
+     2
+    ],
+    "item": "diamond",
+    "min": 0,
+    "max": 0
+   }
+  ]
+ },
+ {
+  "name": "hopper-line",
+  "feed": [
+   "item replace block {0,1,0} container.0 with minecraft:cobblestone 16",
+   220,
+   {
+    "in": [
+     2,
+     0,
+     0
+    ],
+    "item": "cobblestone",
+    "min": 16,
+    "max": 16
+   }
+  ]
+ },
+ {
+  "name": "cart-collect",
+  "feed": [
+   "summon minecraft:hopper_minecart {0.5,1.1,0.5}",
+   10,
+   "summon minecraft:item {0.5,3.1,0.5} {Item:{id:\"minecraft:emerald\",count:5}}",
+   120,
+   {
+    "in": [
+     1,
+     0,
+     0
+    ],
+    "item": "emerald",
+    "min": 5,
+    "max": 5
+   }
+  ]
+ },
+ {
+  "name": "rail-detector",
+  "feed": [
+   "summon minecraft:minecart {1.5,0.1,1.5} {Motion:[0.4,0.0,0.0]}",
+   300,
+   {
+    "watch": "lamp",
+    "min": 3
+   }
+  ],
+  "watch": [
+   {
+    "id": "lamp",
+    "block": [
+     1,
+     0,
+     5
+    ],
+    "is": "redstone_lamp[lit=true]"
+   }
+  ]
+ },
+ {
+  "name": "dispenser",
+  "feed": [
+   "item replace block {1,0,0} container.0 with minecraft:water_bucket 1",
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   12,
+   {
+    "block": [
+     2,
+     0,
+     0
+    ],
+    "is": "water[level=0]"
+   },
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {0,0,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   40,
+   {
+    "block": [
+     2,
+     0,
+     0
+    ],
+    "is": "air"
+   },
+   {
+    "in": [
+     1,
+     0,
+     0
+    ],
+    "item": "water_bucket",
+    "min": 1,
+    "max": 1
+   }
+  ]
+ },
+ {
+  "name": "dropper-line",
+  "feed": [
+   "item replace block {0,0,0} container.0 with minecraft:apple 3",
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=true]",
+   10,
+   "setblock {1,1,0} minecraft:lever[face=floor,facing=east,powered=false]",
+   10,
+   {
+    "in": [
+     0,
+     2,
+     0
+    ],
+    "item": "apple",
+    "min": 3,
+    "max": 3
+   }
+  ]
+ },
+ {
+  "name": "crafter",
+  "feed": [
+   "item replace block {0,0,1} container.0 with minecraft:oak_planks 1",
+   "item replace block {0,0,1} container.3 with minecraft:oak_planks 1",
+   5,
+   "setblock {1,0,1} minecraft:lever[face=floor,facing=east,powered=true]",
+   20,
+   {
+    "in": [
+     0,
+     0,
+     0
+    ],
+    "item": "stick",
+    "min": 4,
+    "max": 4
+   }
+  ]
+ },
+ {
+  "name": "furnace-array",
+  "feed": [
+   "item replace block {1,1,0} container.0 with minecraft:coal 1",
+   "item replace block {0,2,0} container.0 with minecraft:raw_iron 2",
+   470,
+   {
+    "in": [
+     1,
+     0,
+     0
+    ],
+    "item": "iron_ingot",
+    "min": 2,
+    "max": 2
+   }
+  ]
+ },
+ {
+  "name": "portal",
+  "feed": [
+   "setblock {1,1,0} minecraft:fire",
+   10,
+   {
+    "block": [
+     1,
+     1,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   },
+   {
+    "block": [
+     1,
+     2,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   },
+   {
+    "block": [
+     1,
+     3,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   },
+   {
+    "block": [
+     2,
+     1,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   },
+   {
+    "block": [
+     2,
+     2,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   },
+   {
+    "block": [
+     2,
+     3,
+     0
+    ],
+    "is": "nether_portal[axis=x]"
+   }
+  ]
+ }
+]
