@@ -1,5 +1,20 @@
 # Versions
 
+## 0.4.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- Supply chests: mark your chests, press Start once. The Printer fetches what it needs, also when it runs out halfway, and fetches food when it is hungry.
+- It walks to the build by itself. Tested from 40 blocks away, over a hill, a ditch and a fence.
+
+Changed
+- When a material is missing and chests are marked, it stops and says what it needs. It no longer skips that block and goes on.
+
+Not in this version yet
+- Loose water and lava, TNT last, self-care (food by saturation, totem, armour), the new menu, ghost and HUD.
+
+Not tested
+- Chests on a server. Chests together with a build that needs a lot of water. Trips longer than the small test builds.
+
 ## 0.3.0 (2026-12-20) for Minecraft 26.4.1
 
 New
