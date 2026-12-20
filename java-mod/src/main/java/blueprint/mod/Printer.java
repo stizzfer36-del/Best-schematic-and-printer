@@ -277,6 +277,10 @@ public final class Printer {
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false; double whole = -1;
 			for (;;) {
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
+				if (at > 0 && mc.player.onGround() && path.get(at).getY() == feet().getY() && !straight(path.get(at), now)) { // drifted off the line it wanted to cut: back to the cells of the way
+					int near = at; for (int i = 0; i < at; i++) if (path.get(i).getY() == feet().getY() && flat(path.get(i)) < flat(path.get(near))) near = i;
+					for (int i = at - 1; i >= near; i--) if (i == near || straight(path.get(i), now)) { at = i; spent = 0; break; }
+				}
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
 				double floor = Planner.floorY(level, cell), dx = cell.getX() + .5 - p.getX(), dz = cell.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz), dy = floor - p.getY(), slide = p.onGround() ? SLIDE : 3;
 				double ex = dx - v.x * slide, ez = dz - v.z * slide; boolean ground = p.onGround() && Math.abs(dy) < .6;
