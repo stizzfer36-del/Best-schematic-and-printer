@@ -22,7 +22,7 @@ public class ModTest implements FabricClientGameTest {
 	private static final String TEST = env("BP_TEST", "build"), RATE = env("BP_RATE", "20");
 	private static String env(String k, String d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : v; }
 
-	private void check(String name, boolean ok, Object detail) {
+	void check(String name, boolean ok, Object detail) {
 		JsonObject o = new JsonObject(); o.addProperty("pass", ok); o.addProperty("detail", String.valueOf(detail)); result.add(name, o);
 		System.out.println("BPCHECK " + (ok ? "PASS " : "FAIL ") + name + " :: " + detail); if (!ok) failed.add(name);
 	}
@@ -32,7 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -43,17 +43,17 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	// ---- helpers ----
-	private TestSingleplayerContext world() {
+	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + RATE); return w;
 	}
-	private void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
-	private void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
+	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
+	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
 	private AbstractWidget find(String label) {
 		return ctx.computeOnClient(c -> { for (var w : c.gui.screen().children()) if (w instanceof AbstractWidget a && a.getMessage().getString().startsWith(label)) return a; return null; });
 	}
 	/** Real cursor move and real left click. */
-	private void press(String label) {
+	void press(String label) {
 		AbstractWidget w = find(label); if (w == null || !w.active) throw new AssertionError("button not usable: " + label);
 		double s = ctx.computeOnClient(c -> (double) c.getWindow().getGuiScale()); boolean box = label.startsWith("I've");
 		ctx.getInput().setCursorPos((w.getX() + (box ? 6 : w.getWidth() / 2.0)) * s, (w.getY() + w.getHeight() / 2.0) * s); ctx.waitTick(); ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); ctx.waitTicks(2);
@@ -67,14 +67,14 @@ public class ModTest implements FabricClientGameTest {
 		w.getServer().runCommand("give @a minecraft:dirt 8");
 		m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + (n + spare))); ctx.waitTicks(5);
 	}
-	private void importIt(String file, boolean turn) {
+	void importIt(String file, boolean turn) {
 		menu(); pick(file); press("Import"); if (turn) { press("Rotate"); press("Mirror"); } closeMenu();
 	}
-	private int waitPrinter(int ticks) { int n = 0; while (BlueprintMod.printer.on() && n < ticks) { ctx.waitTicks(5); n += 5; } return n; }
+	int waitPrinter(int ticks) { int n = 0; while (BlueprintMod.printer.on() && n < ticks) { ctx.waitTicks(5); n += 5; } return n; }
 	private void waitPlaced(int count) { for (int i = 0; i < 2000 && BlueprintMod.printer.placed < count && BlueprintMod.printer.on(); i++) ctx.waitTick(); }
-	private double[] pose() { return ctx.computeOnClient(c -> new double[]{c.player.getX(), c.player.getY(), c.player.getZ(), c.player.getYRot(), c.player.getXRot()}); }
+	double[] pose() { return ctx.computeOnClient(c -> new double[]{c.player.getX(), c.player.getY(), c.player.getZ(), c.player.getYRot(), c.player.getXRot()}); }
 	/** Nothing pressed, nothing turned, nothing counted, over a full second. */
-	private boolean idle() {
+	boolean idle() {
 		int in = BlueprintMod.printer.inputs; double[] z = pose();
 		boolean up = ctx.computeOnClient(c -> !c.options.keyUp.isDown() && !c.options.keyShift.isDown() && !c.options.keyUse.isDown() && !c.options.keyJump.isDown() && !c.options.keyAttack.isDown());
 		ctx.waitTicks(10); double[] a = pose(); ctx.waitTicks(20); double[] b = pose(); // a walking character slides a little after the key is up
@@ -82,10 +82,10 @@ public class ModTest implements FabricClientGameTest {
 		boolean ok = up && in == BlueprintMod.printer.inputs && turned < 1e-6 && coast < .5 && moved < .01;
 		System.out.println("BPINFO idle " + ok + ": keys up " + up + ", inputs " + in + "->" + BlueprintMod.printer.inputs + ", turned " + turned + ", coasted " + coast + ", then moved " + moved); return ok;
 	}
-	private void focus(boolean on) {
+	void focus(boolean on) {
 		ctx.runOnClient(c -> { try { Field f = Window.class.getDeclaredField("focused"); f.setAccessible(true); f.setBoolean(c.getWindow(), on); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } });
 	}
-	private void compare(TestSingleplayerContext w, String label) {
+	void compare(TestSingleplayerContext w, String label) {
 		Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); List<String> bad = new ArrayList<>(); int ok = 0;
 		for (var e : want.entrySet()) { BlockState s = server(w, e.getKey()); if (s.equals(e.getValue())) ok++; else bad.add(e.getKey().toShortString() + " want " + e.getValue() + " got " + s); }
 		check(label + "_server_readback", bad.isEmpty(), ok + "/" + want.size() + " " + bad.stream().limit(12).toList());
@@ -133,15 +133,17 @@ public class ModTest implements FabricClientGameTest {
 			Map<BlockPos, String> want = new HashMap<>(); all.forEach((p, n) -> { if (p.getX() >= a[0] && p.getX() <= a[2] && p.getZ() >= a[1] && p.getZ() <= a[3] && p.getY() <= a[4]) want.put(p.offset(o), n); });
 			check("part_chosen", pl.visible.keySet().equals(want.keySet()) && pr.fast, want.size() + " blocks, " + (a[4] + 1) + " layers"); look(); ctx.waitTicks(40); ctx.takeScreenshot("3-part-ghost");
 			w.getServer().runCommand("give @a minecraft:dirt 40"); w.getServer().runCommand("give @a minecraft:bucket 20"); w.getServer().runCommand("give @a minecraft:bread 32"); menu(); press("I've confirmed"); closeMenu();
-			if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); }
+			SupplyTest sup = env("BP_SUPPLY", "0").equals("1") ? new SupplyTest(this, ctx) : null; if (sup != null) sup.part(w, o.offset(a[0], 0, 0), o.getZ() + a[3] - 4); int cmds = sup == null ? 0 : sup.commands;
+				if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); }
 			int placed = 0, clicks = 0, filled = 0, helpers = 0, rounds = 0; double build = 0; Set<String> problems = new LinkedHashSet<>(); long limit = System.nanoTime() + Long.parseLong(env("BP_MINUTES", "60")) * 60_000_000_000L;
 			while (rounds++ < 60 && System.nanoTime() < limit) {
-				restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); int shot = 0;
+				if (sup == null) restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); int shot = 0;
 				while (pr.on() && System.nanoTime() < limit) { ctx.waitTicks(20); if (++shot % 60 == 0) System.out.println("BPPROGRESS " + pr.placed + " placed, " + pr.filled + " filled, at " + Arrays.toString(pose()).substring(0, 40)); }
 				if (pr.on()) { ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); }
 				double sec = (System.nanoTime() - t) / 1e9; build += sec; placed += pr.placed; clicks += pr.clicks; filled += pr.filled; helpers += pr.helpers; problems.addAll(pr.problems.stream().limit(25).toList());
 				System.out.println("BPROUND " + rounds + ": " + pr.status + " placed " + pr.placed + " filled " + pr.filled + " in " + (int) sec + " s " + pr.problems.stream().limit(6).toList()); ctx.takeScreenshot("4-round-" + rounds);
-				if (!pr.status.startsWith("needs more")) break;
+				if (sup != null) { check("start_pressed_once_no_command_after", sup.commands == cmds, sup.told()); result.addProperty("supplyTrips", pr.supplyTrips); result.addProperty("chestsOpened", pr.chestsOpened); result.addProperty("supplySeconds", pr.supplyTicks / 20); }
+				if (sup != null || !pr.status.startsWith("needs more")) break;
 			}
 			if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
 			result.addProperty("printerSeconds", build); result.addProperty("restocks", rounds); result.addProperty("clicks", clicks); result.addProperty("helpers", helpers); result.addProperty("waterFills", filled);
