@@ -523,7 +523,7 @@ public final class Printer {
 			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe, feel().vary(), l -> spot(l, c -> now2.cost.get(c)));
 			if (plan == null && Planner.scaffold(stack)) { Planner.crouching = false; try { plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe); } finally { Planner.crouching = true; } } // standing, a click anywhere on the side of a column goes on top of it
 			if (plan == null && counts && bridges && bridge(t, w, stack, now, safe)) return true;
-			if (plan == null && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && !(things != null && tries.getOrDefault(t, 0) < 3 && count(HELPER.asItem()) < (t.getY() - home.getY()) * (t.getY() - home.getY() + 1) / 2) && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
+			if (plan == null && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && (helpedAt.containsKey(t) || climbs.getOrDefault(things == null ? null : things.of.get(t), 0) > 3) && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && counts && climb && inside != null && t.getY() > inside.getY() && !way(home, inside, null) && steps(t.getY() + 1, t.getY(), safe, true)) return fail(t, "aim", "stairs were needed first");
 			if (plan == null && climb) {
 				var h = Planner.high(level, t, now, safe, tried, Math.min(8, count(HELPER.asItem()) - (w.is(HELPER) ? 1 : 0)), this::breathe, (c, eye) -> Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, true));
@@ -538,10 +538,14 @@ public final class Printer {
 				long b = System.nanoTime(); stand(work); inSweep += System.nanoTime() - b;
 				if (sent.containsKey(t) || Steps.same(level.getBlockState(t), w)) return true;
 			}
-			boolean ok = use(t, w, plan.stance().above(up), counts);
+			boolean ok = use(t, w, plan.stance().above(up), counts); if (up > 0) climbs.merge(things == null ? null : things.of.get(t), 1, Integer::sum);
+			for (int more = 0; more < 2 && up > 0 && up < 8 && !ok && (last.equals("aim") || last.equals("reach")) && level.getBlockState(t).canBeReplaced() && feet().getY() - t.getY() < 3 && count(HELPER.asItem()) > 0 && level.getBlockState(feet().above(2)).isAir() && !t.equals(feet()); more++) { // not enough: one higher, instead of starting over
+				note("scaffold grows", t, "one block higher, because: " + why.get(t)); if (!raise(1)) break; up++; ok = use(t, w, plan.stance().above(up), counts);
+			}
 			if (up > 0) { if (ok && counts) alsoFromHere(t, plan.stance()); String l = last; lower(); last = l; }
 			return ok;
 		}
+		final Map<Things.Thing, Integer> climbs = new HashMap<>(); // pillars so far for this thing: after a few, stairs are worth it
 		/** While up here: the other blocks of the same layer that can be reached, as long as they leave a way home. */
 		void alsoFromHere(BlockPos t, BlockPos base) {
 			BlockPos here = feet(); List<BlockPos> more = new ArrayList<>();
@@ -716,7 +720,7 @@ public final class Printer {
 		boolean leapTo(BlockPos t, BlockState w) {
 			int slot = hotbar(w.getBlock().asItem()); if (slot < 0) return false;
 			ItemStack stack = mc.player.getInventory().getItem(slot).copy(); Planner.Flood now = around(feet(), null, t), safe = around(home, null, t); Planner.Click best = null; double top = 0; Set<BlockPos> no = badLeap.computeIfAbsent(t, k -> new HashSet<>());
-			List<BlockPos> todo = new ArrayList<>(); for (BlockPos p : rows.get(t.getY())) if (p.distSqr(t) < 60 && (plant(want.get(p)) || wall(p) && things.of.get(p) == things.of.get(t)) && level.getBlockState(p).isAir() && ready(p)) todo.add(p);
+			List<BlockPos> todo = new ArrayList<>(); for (BlockPos p : rows.getOrDefault(t.getY(), List.of())) if (p.distSqr(t) < 60 && (plant(want.get(p)) || wall(p) && things.of.get(p) == things.of.get(t)) && level.getBlockState(p).isAir() && ready(p)) todo.add(p);
 			for (BlockPos c : now.prev.keySet()) {
 				if (c.getY() != t.getY() - 2 || Math.abs(c.getX() - t.getX()) > 3 || Math.abs(c.getZ() - t.getZ()) > 3 || !safe.contains(c) || no.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue; boolean free = true; for (int i = 0; i < 4; i++) free &= level.getBlockState(c.above(i)).isAir(); if (!free) continue;
 				Vec3 eye = new Vec3(c.getX() + .5, c.getY() + 1.62 + LEAP, c.getZ() + .5); breathe(); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, eye, Planner.PLAN_REACH, true); if (k == null) continue;
@@ -784,7 +788,7 @@ public final class Printer {
 				if (t == null) break; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
-				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && wall(t) && last.equals("reach") && leapTo(t, w); }
+				else { if (!Steps.same(s, w) && count(w) == 0) { shortOf = w.getBlock().asItem(); break; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && last.equals("reach") && leapTo(t, w); }
 				if (ok) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause()); }
 				if ((System.nanoTime() - started) / 1000000000 > 4) BlueprintMod.LOG.info("slow: {} {} {} s, {} {}", t.toShortString(), name(w), (System.nanoTime() - started) / 1000000000, helped ? "with help" : "", ok ? "ok" : last);
 				if (!strays.isEmpty()) { String l = last; cleanup(List.copyOf(strays)); strays.clear(); last = l; }
@@ -920,19 +924,22 @@ public final class Printer {
 		/** roof: the rooms are shut and the last gaps are closed from on top of the walls. */
 		boolean steps(int top, int needed, Planner.Flood safe, boolean roof) {
 			if (roof) top = Math.min(top, rows.lastKey()); else if (inside != null) top = Math.min(top, inside.getY());
+			int had = stairs.stream().mapToInt(BlockPos::getY).max().orElse(Integer.MIN_VALUE); if (!roof) top = had == Integer.MIN_VALUE ? Math.min(top, needed) : Math.min(top, had + 2); // only as high as needed now; one more when that was not enough
 			int h = top - home.getY(), y = home.getY(); for (BlockPos c : safe.prev.keySet()) if (c.getY() >= needed && c.getX() >= x0 && c.getX() <= x1 && c.getZ() >= z0 && c.getZ() <= z1) { note("way up", c.atY(needed), "height " + (needed - y) + " can be walked to already, at " + c.toShortString() + ": no stairs built"); return false; }
-			if (!stairs.isEmpty() && stairs.stream().mapToInt(BlockPos::getY).max().getAsInt() >= top - 1) { note("way up", stairs.iterator().next().atY(top), "our own stairs are there already"); return false; }
-			if (count(HELPER.asItem()) < h * (h + 1) / 2) gather();
-			if (count(HELPER.asItem()) < h * (h + 1) / 2) { problems.add("stairs need " + h * (h + 1) / 2 + " dirt"); shortOf = HELPER.asItem(); return true; }
+			if (had >= top - 1) { note("way up", stairs.iterator().next().atY(top), "our own stairs are there already"); return false; }
 			List<BlockPos> feet = null; int best = Integer.MAX_VALUE;
 			for (int side : new int[]{x0 - 1, x1 + 1}) for (int z = z0; z <= z1; z++) for (int dir = -1; dir <= 1; dir += 2) {
-				List<BlockPos> f = new ArrayList<>(); boolean ok = z + dir * (h - 1) >= z0 && z + dir * (h - 1) <= z1; int d = Math.abs(side - home.getX()) + Math.abs(z - home.getZ()); if (!ok || d >= best) continue;
-				for (int i = 0; i < h && ok; i++) { BlockPos c = new BlockPos(side, y, z + dir * i); ok = Planner.standable(level, c) && safe.contains(c) && !c.equals(home); for (int j = 0; j < i + 4 && ok; j++) ok = level.getBlockState(c.above(j)).isAir() && !want.containsKey(c.above(j)); f.add(c); }
+				List<BlockPos> f = new ArrayList<>(); boolean ok = z + dir * (h - 1) >= z0 && z + dir * (h - 1) <= z1; int d = stairs.contains(new BlockPos(side, y, z)) ? 0 : Math.abs(side - home.getX()) + Math.abs(z - home.getZ()) + 1; if (!ok || d >= best) continue;
+				for (int i = 0; i < h && ok; i++) { BlockPos c = new BlockPos(side, y, z + dir * i); ok = stairs.contains(c) || Planner.standable(level, c) && safe.contains(c) && !c.equals(home); for (int j = 0; j < i + 4 && ok; j++) ok = (level.getBlockState(c.above(j)).isAir() || stairs.contains(c.above(j)) && j <= i) && !want.containsKey(c.above(j)); f.add(c); }
+				if (d == 0 && ok) for (BlockPos b : stairs) ok &= f.stream().anyMatch(c -> c.getX() == b.getX() && c.getZ() == b.getZ()); // the same stairs, one step longer
 				if (ok) { best = d; feet = f; }
 			}
-			if (feet == null) { problems.add("no room for stairs"); return false; } note("way up", feet.get(0), "builds stairs, " + h + " high");
+			if (feet == null) { problems.add("no room for stairs"); return false; }
+			int dirt = 0; for (int i = 0; i < h; i++) for (int j = 0; j <= i; j++) if (!stairs.contains(feet.get(i).above(j))) dirt++;
+			if (count(HELPER.asItem()) < dirt) gather(); if (count(HELPER.asItem()) < dirt) { problems.add("stairs need " + dirt + " more dirt"); shortOf = HELPER.asItem(); return true; }
+			note("way up", feet.get(0).above(h), had == Integer.MIN_VALUE ? "builds stairs, " + h + " high" : "the stairs grow to " + h + " high");
 			for (int j = 0; j < h; j++) for (int i = j; i < h; i++) {
-				BlockPos b = feet.get(i).above(j); temporary.add(b); stairs.add(b); BlueprintMod.saveWork(); boolean ok = false;
+				BlockPos b = feet.get(i).above(j); if (stairs.contains(b) && ours(level.getBlockState(b))) continue; temporary.add(b); stairs.add(b); BlueprintMod.saveWork(); boolean ok = false;
 				for (int n = 0; n < 4 && !ok; n++) ok = place(b, HELPER.defaultBlockState(), false);
 				if (!ok) { if (level.getBlockState(b).isAir()) { temporary.remove(b); BlueprintMod.saveWork(); } problems.add("could not finish the stairs at " + b.toShortString() + ": " + last); return false; }
 				helpers++;
