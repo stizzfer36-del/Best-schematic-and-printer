@@ -298,7 +298,7 @@ public class ModTest implements FabricClientGameTest {
 		try (TestSingleplayerContext a = world()) {
 			saveA = a.getWorldSave(); importIt(file, false); give(a, 0); want = Map.copyOf(BlueprintMod.placement.visible);
 			menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
-			boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); check("unticked_zero_inputs", !forced && pr.inputs == 0 && idle(), pr.status + ", inputs=" + pr.inputs);
+			int before = pr.inputs; boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); ctx.waitTicks(5); check("unticked_zero_inputs", !forced && pr.inputs == before && idle(), pr.status + ", inputs=" + (pr.inputs - before));
 			menu(); press("I've confirmed"); closeMenu(); check("tick_alone_does_not_start", !pr.on() && idle(), pr.status);
 			boolean off = ctx.computeOnClient(c -> { pr.feel.mistakes(false); return pr.mistakesOff() != null; }), alone = ctx.computeOnClient(c -> { pr.feel.mistakes(true); return pr.mistakesOff() == null; }); String open = published(true), again = published(false);
 			check("mistakes_only_alone_in_single_player", off && alone && open != null && again == null, "switched off: " + off + ", alone: " + alone + ", opened to others: " + open); ctx.runOnClient(c -> pr.feel.mistakes(false));
