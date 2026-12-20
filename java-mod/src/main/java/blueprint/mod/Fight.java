@@ -289,7 +289,7 @@ final class Fight {
 	 * not change Combat.side() or make passive mobs general enemies.
 	 */
 	boolean forage(Animal target, int maxTicks) {
-		if (busy || !Survival.safeFoodAnimal(target) || target.distanceTo(mc.player) > 18) return false;
+		if (busy || !j.survival.wild(target) || target.distanceTo(mc.player) > 18) return false;
 		List<Weapon> weapons = Combat.weapons(mc.player).stream().filter(w -> !w.shoots()).toList();
 		Weapon best = weapons.stream()
 			.filter(w -> Combat.blow(mc.player, w, target, false) > 0)
@@ -352,7 +352,7 @@ final class Fight {
 
 	// ---- one tick of it ----
 	/** Somebody who must not be hit stands close enough to him to be caught by a sweep. */
-	private boolean bystander(LivingEntity foe) { AABB b = foe.getBoundingBox().inflate(1.6, .6, 1.6); for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != mc.player && e.isAlive() && e.getBoundingBox().intersects(b) && Combat.side(mc.player, e, provoked(e)) != Side.FOE) return true; return false; }
+	private boolean bystander(LivingEntity foe) { AABB b = foe.getBoundingBox().inflate(2, .8, 2); /* the game takes his box 1 wider; where the client sees him may be a few ticks old */ for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != mc.player && e.isAlive() && e.getBoundingBox().intersects(b) && Combat.side(mc.player, e, provoked(e)) != Side.FOE) return true; return false; }
 	/** The crosshair is on him, and nobody else is close to the line. */
 	private boolean lined(LivingEntity foe) {
 		var p = mc.player; if (!(p.raycastHitResult(1, p) instanceof EntityHitResult h) || h.getEntity() != foe) return false; Vec3 a = p.getEyePosition(), b = h.getLocation();
@@ -419,7 +419,7 @@ final class Fight {
 	}
 	/** Follows the arrow before it is shot: no block in the way, and nobody within a block and a half of its line who must not be hit. */
 	private boolean clear(LivingEntity foe, double v) {
-		var p = mc.player; Vec3 at = p.getEyePosition().add(0, -.1, 0), m = Vec3.directionFromRotation(p.getXRot(), p.getYRot()).scale(v); double way = 0, far = flat(p, foe), end = far + 8; List<AABB> no = new ArrayList<>(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != p && e != foe && Combat.side(p, e, provoked(e)) != Side.FOE) no.add(e.getBoundingBox().inflate(1.5));
+		var p = mc.player; Vec3 at = p.getEyePosition().add(0, -.1, 0), m = Vec3.directionFromRotation(p.getXRot(), p.getYRot()).scale(v); double way = 0, far = flat(p, foe), end = 120; /* a miss flies on: the whole flight must be clear, not only up to him */ List<AABB> no = new ArrayList<>(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != p && e != foe && Combat.side(p, e, provoked(e)) != Side.FOE) no.add(e.getBoundingBox().inflate(1.5));
 		for (int t = 0; t < 40 && way < end; t++) { Vec3 n = at.add(m); for (AABB b : no) if (b.clip(at, n).isPresent() || b.contains(at)) return false; way += Math.hypot(m.x, m.z); if (j.level.clip(new ClipContext(at, n, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)).getType() == HitResult.Type.BLOCK) return way > far; at = n; m = m.scale(.99).add(0, -.05, 0); }
 		return true;
 	}
