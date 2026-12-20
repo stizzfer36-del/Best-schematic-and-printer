@@ -152,7 +152,7 @@ final class Survival {
 		if(j.count(block.asItem())==0)return null;
 		for(Direction dir:Direction.Plane.HORIZONTAL){
 			var p=at.relative(dir,2);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir())continue;
-			if(j.place(p,block.defaultBlockState(),false)){stations.add(p);return p;}
+			if(j.place(p,block.defaultBlockState(),false)){stations.add(p);Gather.ours.add(p.immutable());return p;}
 		}
 		return null;
 	}

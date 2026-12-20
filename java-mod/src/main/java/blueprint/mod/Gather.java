@@ -235,6 +235,8 @@ final class Gather {
 		out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
 		return out;
 	}
+	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
+	static final Set<BlockPos> ours=new HashSet<>();
 	/** Gathering for a build without a marked area: only what is wild. */
 	boolean roam;
 	/** Blocks that people make or put down. */
@@ -245,7 +247,7 @@ final class Gather {
 	/** Looks like somebody's work: touching a made block, or part of the owner's build. Left alone. */
 	boolean made(BlockPos p){
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
-		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q))return true; /* its own table, furnace and torches do not count */}
+		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
 	private BlockPos looked;private long lookedAt=-9999;
