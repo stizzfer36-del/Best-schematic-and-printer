@@ -15,7 +15,7 @@ final class SkillOff {
 			if (!(c.group() + " " + c.name()).contains(only) || c.dirt()) continue; for (String s : Courses.CLEAR) r.cmd(s); for (String s : c.make()) r.cmd(s); int good = 0, ticks = 0, knocks = 0; double off = 0, len = 0, model = 0; Map<String, Integer> ends = new LinkedHashMap<>();
 			for (int t = 0; t < tries; t++) {
 				r.keys(0); r.place(c.x() + (d.nextDouble() - .5) * .3, c.y(), c.z() + (d.nextDouble() - .5) * .3); r.mc.player.setYRot(d.nextInt(360) - 180); r.mc.player.setXRot(10); for (int i = 0; i < 5; i++) r.tick();
-				pr.fast = c.fast(); int k0 = pr.track.knocks; if (!pr.go(c.to(), false)) throw new IllegalStateException("did not start: " + pr.status); int n = 0; String did = ""; Vec3 from = r.mc.player.position(); boolean pushed = false;
+				pr.pick(c.fast() ? Feel.Profile.FAST : Feel.Profile.CALM); int k0 = pr.track.knocks; if (!pr.go(c.to(), false)) throw new IllegalStateException("did not start: " + pr.status); int n = 0; String did = ""; Vec3 from = r.mc.player.position(); boolean pushed = false;
 				while (pr.on() && n < 900) {
 					Object j = job.get(pr); if (j != null) ((Printer.Job) j).looked = System.nanoTime() - 50_000_000; pr.tick(r.mc, true); r.tick(); n++; Vec3 q = r.mc.player.position(); len += q.subtract(from).horizontalDistance(); from = q;
 					if (c.push() && !pushed && n == 25 + t) { pushed = true; r.mc.player.setDeltaMovement(r.mc.player.getDeltaMovement().add(.1, .35, t % 2 == 0 ? .7 : -.7)); }
