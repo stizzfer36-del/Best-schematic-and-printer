@@ -104,7 +104,7 @@ final class Look {
 	private void hud(TestSingleplayerContext w) {
 		BlockPos o = BlueprintMod.placement.origin; w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-3, 0, -3)); t.look(); ctx.runOnClient(c -> { for (int i = 1; i < 12; i++) c.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("Chat line " + i + " so that overlaps with the chat would show")); });
 		List<String> bad = new ArrayList<>(); for (Size s : sizes()) { size(s); ctx.waitTicks(4); ctx.takeScreenshot("hud-rest-" + s); } size(normal());
-		t.give(w, 0); w.getServer().runCommand("clear @a minecraft:glass_pane"); t.menu(); if (!BlueprintMod.printer.fast) t.press("Speed"); t.press("Start Printer"); t.waitPlaced(60); boolean on = BlueprintMod.printer.on();
+		t.give(w, 0); w.getServer().runCommand("clear @a minecraft:glass_pane"); t.menu(); t.choose("fast"); t.press("Start Printer"); t.waitPlaced(60); boolean on = BlueprintMod.printer.on();
 		for (Size s : sizes()) { size(s); ctx.waitTicks(2); ctx.takeScreenshot("hud-printing-" + s); } t.check("hud_pictures_while_printing_" + wide, on && BlueprintMod.printer.on(), BlueprintMod.printer.status + " placed " + BlueprintMod.printer.placed);
 		size(normal()); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); t.check("stopped_again_" + wide, !BlueprintMod.printer.on(), BlueprintMod.printer.status);
 	}
@@ -136,7 +136,7 @@ final class Look {
 			// The real Printer at work inside the whole ghost.
 			w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-4, 0, -4)); settled(1200); Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> { Map<net.minecraft.world.item.Item, Integer> r = new LinkedHashMap<>(); p.visible.entrySet().stream().filter(e -> e.getKey().getY() == o.getY()).forEach(e -> r.merge(e.getValue().getBlock().asItem(), 1, Integer::sum)); return r; });
 			m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + Math.min(n, 512))); w.getServer().runCommand("give @a minecraft:dirt 40"); ctx.waitTicks(5);
-			t.menu(); t.press("I've confirmed"); t.press("Speed"); t.press("Start Printer"); ctx.waitTicks(60); measure("printing", 1200); ctx.takeScreenshot("farm-printing"); t.check("printer_placed", BlueprintMod.printer.placed > 10, BlueprintMod.printer.placed + " " + BlueprintMod.printer.status + " " + BlueprintMod.printer.doing);
+			t.menu(); t.press("I've confirmed"); t.choose("fast"); t.press("Start Printer"); ctx.waitTicks(60); measure("printing", 1200); ctx.takeScreenshot("farm-printing"); t.check("printer_placed", BlueprintMod.printer.placed > 10, BlueprintMod.printer.placed + " " + BlueprintMod.printer.status + " " + BlueprintMod.printer.doing);
 			if (BlueprintMod.printer.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3);
 		}
 	}
