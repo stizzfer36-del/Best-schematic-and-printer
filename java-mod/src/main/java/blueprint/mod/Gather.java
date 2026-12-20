@@ -245,7 +245,7 @@ final class Gather {
 	/** Looks like somebody's work: a made block close by, or part of the owner's build. Left alone. */
 	boolean made(BlockPos p){
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
-		for(var q:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,3,3))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q))return true;}
+		for(var q:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,3,3))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
 	private BlockPos looked;private long lookedAt=-9999;
