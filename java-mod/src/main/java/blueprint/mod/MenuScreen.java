@@ -104,13 +104,14 @@ public final class MenuScreen extends Screen {
 		// the groups, and beside them the last list when there is room for it
 		int top = 20, high = foot - top - 4, bar = 10; boolean side = in >= 2 * NARROW + 3 * 12 + 170 + bar; boolean show = side || open; int free = in - bar - (side ? 170 + 12 : 0), cols = show && !side ? 1 : Math.clamp((free + 12) / (NARROW + 12), 1, 3); if (show && in < NARROW + 190) cols = 0;
 		int list = !show ? 0 : cols == 0 ? in : Math.max(170, in - bar - cols * (Math.min(WIDE, (free + 12) / cols - 12) + 12)), each = cols == 0 ? 0 : Math.min(cols == 1 && !show ? in - bar : WIDE, (in - bar - (show ? list + 12 : 0) - 12 * (cols - 1)) / cols);
+		int spare = side ? Math.max(0, list - 400) : 0; list -= spare; spare /= 2; // on a wide screen everything stays together in the middle
 		if (cols > 0) {
 			LinearLayout all = LinearLayout.horizontal().spacing(12); int sum = groups.stream().mapToInt(g -> g.high() + SPLIT).sum(), so = 0, from = 0;
 			for (int i = 0, k = 1; i <= groups.size(); i++) { if (i == groups.size() || k < cols && so + groups.get(i).high() / 2 > sum / cols) { all.addChild(column(groups.subList(from, i), each)); from = i; so = 0; k++; } if (i < groups.size()) so += groups.get(i).high() + SPLIT; }
 			LinearLayout pad = LinearLayout.vertical(); pad.addChild(SpacerElement.height(3)); pad.addChild(all); pad.addChild(SpacerElement.height(3)); LinearLayout wide = LinearLayout.horizontal(); wide.addChild(SpacerElement.width(3)); wide.addChild(pad); wide.addChild(SpacerElement.width(3));
-			area = new ScrollableLayout(minecraft, wide, high, AbstractScrollArea.defaultSettings(ROW + GAP), 2, ScrollableLayout.ReserveStrategy.RIGHT, null); area.arrangeElements(); area.setMaxHeight(high); area.arrangeElements(); int x = show ? m - 3 : (width - area.getWidth()) / 2; area.setPosition(Math.max(0, x), top); area.visitWidgets(this::addRenderableWidget); area.setScrollAmount(at);
+			area = new ScrollableLayout(minecraft, wide, high, AbstractScrollArea.defaultSettings(ROW + GAP), 2, ScrollableLayout.ReserveStrategy.RIGHT, null); area.arrangeElements(); area.setMaxHeight(high); area.arrangeElements(); int x = show ? m - 3 + spare : (width - area.getWidth()) / 2; area.setPosition(Math.max(0, x), top); area.visitWidgets(this::addRenderableWidget); area.setScrollAmount(at);
 		} else area = null;
-		if (show) list(width - m - list, top, list, high, !side);
+		if (show) list(width - m - list - spare, top, list, high, !side);
 	}
 	private int foot;
 	/** The last answer, one line per entry. */
