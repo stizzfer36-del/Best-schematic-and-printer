@@ -236,7 +236,7 @@ public class ModTest implements FabricClientGameTest {
 
 	/** Small living-things fixtures, side by side in one world: the Printer builds each from bare ground, then commands feed it and the result is counted. From fixtures/living.json, chosen with BP_LIST. */
 	private void living() throws Exception {
-		Printer pr = BlueprintMod.printer; Set<String> only = new HashSet<>(List.of(env("BP_LIST", "").trim().split("[ ,]+"))); only.remove(""); int n = 0; List<String> table = new ArrayList<>();
+		Printer pr = BlueprintMod.printer; Set<String> only = new HashSet<>(List.of(env("BP_SKILLS", TEST.equals("living") ? env("BP_LIST", "") : "").trim().split("[ ,]+"))); only.remove(""); int n = 0; List<String> table = new ArrayList<>();
 		try (TestSingleplayerContext w = world()) {
 			var srv = w.getServer(); for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) srv.runCommand(c);
 			for (JsonElement line : JsonParser.parseString(Files.readString(Path.of(System.getenv("BP_FIXTURES")).resolve("living.json"))).getAsJsonArray()) {
