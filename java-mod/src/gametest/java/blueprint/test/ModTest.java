@@ -118,7 +118,7 @@ public class ModTest implements FabricClientGameTest {
 	/** A big blueprint, one area of it, against a list made by a separate reader. BP_PART = x0,z0,x1,z1,top layer (file coordinates). */
 	private void part(String file) throws Exception {
 		int[] a = Arrays.stream(env("BP_PART", "0,84,18,127,5").split(",")).mapToInt(Integer::parseInt).toArray(); Map<BlockPos, String> all = new HashMap<>();
-		for (String l : Files.readAllLines(fixtures.resolve("cane-expected.tsv"))) { String[] t = l.split("\t"); all.put(new BlockPos(Integer.parseInt(t[0]), Integer.parseInt(t[1]), Integer.parseInt(t[2])), t[3]); }
+		for (String l : Files.readAllLines(fixtures.resolve(file.replace(".litematic", "-expected.tsv")))) { String[] t = l.split("\t"); all.put(new BlockPos(Integer.parseInt(t[0]), Integer.parseInt(t[1]), Integer.parseInt(t[2])), t[3]); }
 		Printer pr = BlueprintMod.printer;
 		try (TestSingleplayerContext w = world()) {
 			for (String c : List.of("gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) w.getServer().runCommand(c);

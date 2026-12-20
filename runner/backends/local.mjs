@@ -15,7 +15,7 @@ function slot() {
   const dir = process.env.BP_SLOTS; if (!dir) return () => {};
   for (let told = false; ; told = true) {
     const max = +readFileSync(join(dir, 'max'), 'utf8');
-    for (let i = 1; i <= max; i++) { const f = join(dir, 'slot' + i); try { const p = +readFileSync(f, 'utf8'); try { process.kill(p, 0); } catch (e) { if (e.code === 'ESRCH') unlinkSync(f); } } catch {} try { writeFileSync(f, String(process.pid), { flag: 'wx' }); return () => { try { unlinkSync(f); } catch {} }; } catch {} }
+    for (let i = 1; i <= max; i++) { if (i > 2 && freemem() < 1.7 * 2 ** 30) break; const f = join(dir, 'slot' + i); try { const p = +readFileSync(f, 'utf8'); try { process.kill(p, 0); } catch (e) { if (e.code === 'ESRCH') unlinkSync(f); } } catch {} try { writeFileSync(f, String(process.pid), { flag: 'wx' }); return () => { try { unlinkSync(f); } catch {} }; } catch {} }
     if (!told) console.error('waiting for a free client slot'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
   }
 }
