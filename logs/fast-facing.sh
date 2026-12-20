@@ -28,7 +28,7 @@ test_one() (
   node - "$v" "$parts" <<'JS'
 const fs=require("fs"), r=require("./result.json"), v=process.argv[2];
 const log=fs.readFileSync("runs/"+r.id+"/client.log","utf8");
-if(r.status!=="passed" || !log.includes("Loading Minecraft "+v+" with") || log.includes("BPCHECK FAIL")) throw Error(v+" failed or wrong game");
+ if(r.status!=="passed" || r.minecraft!==v || r.actualMinecraft!==v || !log.includes("Loading Minecraft "+v+" with") || log.includes("BPCHECK FAIL")) throw Error(v+" failed or wrong game (requested "+r.minecraft+", actual "+r.actualMinecraft+")");
 for(const name of process.argv[3].split(","))if(!log.includes("BPCHECK PASS skill_"+name+" ::"))throw Error("missing "+name);
 console.log(v,"4/4",r.id);
 JS

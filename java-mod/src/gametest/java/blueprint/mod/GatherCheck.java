@@ -43,8 +43,12 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		ctx.runOnClient(c->printer.quarry());waitDone();
 		check.is("quarry",ctx.computeOnClient(c->c.level.getBlockState(new BlockPos(1,-60,2)).isAir()&&c.level.getBlockState(new BlockPos(-1,-60,2)).isAir()),printer.status);
 		check.is("bounds_and_chest",ctx.computeOnClient(c->!c.level.getBlockState(new BlockPos(2,-60,2)).isAir()&&c.level.getBlockEntity(new BlockPos(-3,-60,2))!=null),printer.status);
+		int drops=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-6,-66,-6,7,-57,8)).size());
+		check.is("quarry_drops_recovered",drops==0,drops+" item entities left; "+printer.status);
 		cmd("clear @a");cmd("tp @a 0.5 -60 0.5 0 0");
+		cmd("kill @e[type=item]");
 		cmd("fill -5 -60 -3 5 -60 4 air");
+		cmd("fill -5 -61 -3 5 -61 4 stone");
 		cmd("fill -2 -60 2 -2 -56 2 oak_log");cmd("setblock -2 -55 2 oak_leaves[persistent=true]");
 		cmd("fill 1 -60 3 3 -60 3 stone");cmd("fill 2 -60 -3 4 -60 -1 stone");
 		cmd("fill -4 -60 -2 -2 -60 -2 iron_ore");cmd("setblock -4 -60 0 coal_ore");cmd("fill -5 -60 1 -5 -60 3 diamond_ore");
@@ -55,5 +59,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		if(printer.on())ctx.runOnClient(c->printer.stop("timeout"));
 		check.is("survival_start",printer.status.contains("diamond or better"),printer.status);
 		check.is("food",ctx.computeOnClient(c->c.player.getInventory().getNonEquipmentItems().stream().anyMatch(s->s.is(Items.CARROT))),printer.status);
+		int survivalDrops=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-10,-66,-10,10,-55,10)).stream().mapToInt(e->e.getItem().getCount()).sum());
+		check.is("survival_drops_recovered",survivalDrops==0,survivalDrops+" item drops remain");
 	}
 }

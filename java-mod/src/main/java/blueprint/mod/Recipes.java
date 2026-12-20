@@ -32,6 +32,9 @@ final class Recipes {
 		add(PISTON,1,p,p,p,c,i,c,c,r,c);
 		add(STICKY_PISTON,1,SLIME_BALL,null,null,PISTON);
 		add(LEVER,1,s,null,null,c);
+		add(WOODEN_AXE,1,p,p,null,p,s,null,null,s);
+		add(STONE_AXE,1,c,c,null,c,s,null,null,s);
+		add(IRON_AXE,1,i,i,null,i,s,null,null,s);
 		add(TARGET,1,null,r,null,r,HAY_BLOCK,r,null,r);
 		add(BOW,1,null,s,STRING,s,null,STRING,null,s,STRING);
 		add(DISPENSER,1,c,c,c,c,BOW,c,c,r,c);

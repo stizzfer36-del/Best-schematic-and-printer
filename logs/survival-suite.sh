@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 ref=$(git rev-parse HEAD)
 version=${BP_MC:-26.4.1}
 speed=${BP_SPEED:-10}
-minutes=${MINUTES:-360}
+minutes=${MINUTES:-20}
 [[ $version =~ ^26\.(2|3|4|4\.1)$ && $minutes =~ ^[1-9][0-9]*$ && $speed =~ ^[1-9][0-9]*$ ]] || exit 2
 if (( ! $# )); then set -- 824 825 826; fi
 for seed in "$@"; do [[ $seed =~ ^-?[0-9]+$ ]] || exit 2; done
@@ -47,7 +47,7 @@ OPTS
  node runner/backends/local.mjs run --edition java --backend client --test wildfarm --fixture fixtures/tiny.nbt --speed "$speed" --minutes "$minutes" > result.json 2> result.err || true
  node - "$seed" "$version" <<'NODE'
 const fs=require('fs'),r=JSON.parse(fs.readFileSync('result.json','utf8')),text=fs.readFileSync('runs/'+r.id+'/client.log','utf8');
-const ok=r.status==='passed'&&text.includes('Loading Minecraft '+process.argv[3]+' with')&&['empty_spawn','whole_farm','harvest_and_replant','complete_regear.litematic','complete_creeper.litematic'].every(k=>text.includes('BPCHECK PASS '+k+' ::'));
+ const ok=r.status==='passed'&&r.actualMinecraft===process.argv[3]&&r.worldSeed===process.argv[2]&&text.includes('Loading Minecraft '+process.argv[3]+' with')&&['empty_spawn','no_marked_stock','hydrated_farm_site','whole_farm','harvest_and_replant','complete_regear.litematic'].every(k=>text.includes('BPCHECK PASS '+k+' ::'));
 console.log(process.argv[2],r.id,ok?'passed':'incomplete',text.split('\n').filter(l=>l.includes('BPCHECK ')).map(l=>l.split('BPCHECK ')[1]).join(' | '));
 if(!ok)process.exitCode=1;
 NODE

@@ -2,16 +2,21 @@ package blueprint.mod;
 
 import java.util.*;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.*;
 import net.minecraft.world.phys.*;
+import net.minecraft.world.entity.animal.*;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.monster.Monster;
 
 /** Survival coordinator. Uses the Printer's input thread, normal inventory clicks and permission gates. */
 final class Survival {
+	private static final Set<String> FOOD_ANIMALS=Set.of("cow","pig","sheep","rabbit");
 	static boolean recover;
 	final Printer.Job j;
 	final Gather g;
@@ -31,11 +36,14 @@ final class Survival {
 		lastSurvey=j.age;
 		var player=j.mc.player;
 		if(player.getHealth()<=6||player.isOnFire())throw new Printer.Halt("unsafe health or fire: take control");
-		if(player.getFoodData().getFoodLevel()<=3&&!j.caring)throw new Printer.Halt("starving: eat before continuing");
 		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight())
 			throw new Printer.Halt("hostile nearby: move to safety");
-		if(j.level.isDarkOutside()&&j.level.canSeeSky(j.feet())&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,j.feet())<8)
+		if(darkUnsafe())
 			throw new Printer.Halt("dark outside: find shelter or light");
+	}
+	private boolean darkUnsafe(){
+		BlockPos feet=j.feet();
+		return j.level.isDarkOutside()&&j.level.canSeeSky(feet)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,feet)<8;
 	}
 	final Set<BlockPos> trees=new HashSet<>();
 	boolean tree(BlockPos p){
@@ -58,8 +66,41 @@ final class Survival {
 		return n;
 	}
 	final Set<BlockPos> visited=new HashSet<>();
+	static boolean safeFoodAnimal(Animal a) {
+		return a != null && a.isAlive() && !a.isBaby() && !a.hasCustomName() && !a.isLeashed()
+			&& (!(a instanceof TamableAnimal t) || !t.isTame())
+			&& FOOD_ANIMALS.contains(BuiltInRegistries.ENTITY_TYPE.getKey(a.getType()).getPath());
+	}
+	boolean huntFood() {
+		var player=j.mc.player;
+		if(j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
+		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),Survival::safeFoodAnimal);
+		animals.sort(Comparator.comparingDouble(a->a.distanceToSqr(player)));
+		for(Animal animal:animals){
+			if(Math.abs(animal.getY()-player.getY())>6)continue;
+			int before=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
+				+j.count(Items.COOKED_BEEF)+j.count(Items.COOKED_PORKCHOP)+j.count(Items.COOKED_MUTTON)+j.count(Items.COOKED_RABBIT);
+			if(!j.fight.forage(animal,240))continue;
+			g.collect(animal.blockPosition());
+			for(Item food:List.of(Items.BEEF,Items.PORKCHOP,Items.MUTTON,Items.RABBIT,Items.COOKED_BEEF,Items.COOKED_PORKCHOP,Items.COOKED_MUTTON,Items.COOKED_RABBIT))g.sweep(food);
+			int after=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
+				+j.count(Items.COOKED_BEEF)+j.count(Items.COOKED_PORKCHOP)+j.count(Items.COOKED_MUTTON)+j.count(Items.COOKED_RABBIT);
+			if(after>before){j.say("food collected",(after-before)+" meat from a "+animal.getType().toShortString());return true;}
+		}
+		if(harvestMarkedCrop())return j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0;
+		return false;
+	}
+	boolean harvestMarkedCrop(){
+		if(!Gather.ready())return false;
+		for(var p:BlockPos.betweenClosed(BlockPos.min(Gather.a,Gather.b),BlockPos.max(Gather.a,Gather.b))){
+			if(!j.level.hasChunkAt(p))continue;
+			var state=j.level.getBlockState(p);
+			if(state.getBlock() instanceof CropBlock crop&&crop.isMaxAge(state)&&g.insideMarked(p)&&harvestAndReplant(p.immutable()))return true;
+		}
+		return false;
+	}
 	boolean explore(boolean woodSearch){
-		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||j.level.isDarkOutside())return false;
+		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
 		var at=j.feet();visited.add(at);
 		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
 		double best=-1;BlockPos goal=null;
@@ -77,6 +118,19 @@ final class Survival {
 		}
 		if(goal==null)return false;
 		j.say("explore",goal.toShortString());return g.walk(goal,f);
+	}
+	boolean exploreFor(Item need){
+		if(need==null||!Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need))return false;
+		if(!j.survival.active||Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
+		var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
+		for(var p:f.prev.keySet()){
+			if(p.getY()>=at.getY()-3||f.cost.get(p)>55||p.distManhattan(j.home)>80||visited.contains(p)||!g.ground(p))continue;
+			double score=(at.getY()-p.getY())*1.2+(j.level.canSeeSky(p)?0:20)-f.cost.get(p)*.45;
+			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+		}
+		if(goal==null)return false;
+		visited.add(goal.immutable());j.say("explore",BuiltInRegistries.ITEM.getKey(need).getPath()+" route via "+goal.toShortString());
+		return g.walk(goal,f);
 	}
 	boolean logs(int planks){
 		if(wood==null){
@@ -165,6 +219,14 @@ final class Survival {
 		else if(j.count(head)<3&&!g.obtain(head,3,0))return false;
 		return recipe(pick,head,head,head,null,Items.STICK,null,null,Items.STICK);
 	}
+	boolean axe(Item result){
+		if(j.find(i->i.is(result)&&!Care.worn(i))>=0)return true;
+		if(!bench()||!sticks(2))return false;
+		Item head;
+		if(result==Items.WOODEN_AXE){if(!logs(3))return false;head=wood;}
+		else {head=result==Items.STONE_AXE?Items.COBBLESTONE:Items.IRON_INGOT;if(!g.obtain(head,3,0))return false;}
+		return recipe(result,head,head,null,head,Items.STICK,null,null,Items.STICK);
+	}
 	boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
 	boolean smelt(Item raw,Item result,int n){
 		if(j.count(result)>=n)return true;
@@ -219,6 +281,17 @@ final class Survival {
 	}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
 	boolean wheatPlan(){return j.want.values().stream().anyMatch(s->s.is(Blocks.WHEAT));}
+	boolean harvestAndReplant(BlockPos p){
+		if(!g.insideMarked(p))return false;
+		BlockState state=j.level.getBlockState(p);
+		if(!(state.getBlock() instanceof CropBlock crop)||!crop.isMaxAge(state))return false;
+		Item seed=state.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:state.is(Blocks.CARROTS)?Items.CARROT:state.is(Blocks.POTATOES)?Items.POTATO:state.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
+		if(seed==null)return false;
+		if(!g.harvest(p)||j.count(seed)==0&&!g.obtain(seed,1,0)||!j.select(seed)||!g.aim(p.below()))return false;
+		j.click(j.mc.options.keyUse);j.ticks(8);
+		BlockState replanted=j.level.getBlockState(p);
+		return replanted.getBlock()==state.getBlock()&&replanted.getBlock() instanceof CropBlock replantedCrop&&replantedCrop.getAge(replanted)==0;
+	}
 	boolean wheatTools(){
 		if(j.find(i->i.is(ItemTags.HOES))>=0)return true;
 		return bench()&&sticks(2)&&logs(2)&&recipe(Items.WOODEN_HOE,wood,wood,null,null,Items.STICK,null,null,Items.STICK);
@@ -226,7 +299,9 @@ final class Survival {
 	String wheatFarm(){
 		g.busy=true;
 		try{
+			if(j.find(i->Care.plain(i)&&Care.worth(i,j.mc.player.getFoodData().getFoodLevel(),j.mc.player.getFoodData().getSaturationLevel())>0)<0)huntFood();
 			boolean equipped=wheatTools();
+			if(equipped)axe(Items.WOODEN_AXE);
 			for(int pass=0;!equipped&&pass<5;pass++){
 				if(!explore(true))break;
 				if(j.count(Items.STICK)==0)wood=null;
@@ -270,17 +345,22 @@ final class Survival {
 		g.busy=true;
 		try{
 			if(j.find(x->Care.plain(x)&&Care.worth(x,16,0)>0)<0){
-				if(!g.obtain(Items.CARROT,3,0)&&!g.obtain(Items.POTATO,3,0)&&g.obtain(Items.WHEAT,3,0))
+				if(!huntFood()&&!g.obtain(Items.CARROT,3,0)&&!g.obtain(Items.POTATO,3,0)&&g.obtain(Items.WHEAT,3,0))
 					recipe(Items.BREAD,Items.WHEAT,Items.WHEAT,Items.WHEAT);
 			}
+			if(j.find(i->i.is(ItemTags.AXES)&&!Care.worn(i))<0)axe(Items.WOODEN_AXE);
 			if(!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE)){
 				boolean can=pick(Items.WOODEN_PICKAXE)||tool(null,Items.WOODEN_PICKAXE);
 				if(can)tool(Items.COBBLESTONE,Items.STONE_PICKAXE);
 			}
-			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)
-				&&(j.count(Items.IRON_INGOT)+j.count(Items.RAW_IRON)>=3||!g.candidates(Items.RAW_IRON,false).isEmpty())&&smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
-			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)
-				&&(j.count(Items.DIAMOND)>=3||!g.candidates(Items.DIAMOND,false).isEmpty()))tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);
+			if(pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)
+				&&j.find(i->i.is(Items.STONE_AXE)&&!Care.worn(i))<0)axe(Items.STONE_AXE);
+			boolean iron=j.count(Items.IRON_INGOT)+j.count(Items.RAW_IRON)>=3;
+			if(!iron&&pick(Items.STONE_PICKAXE))iron=!g.candidates(Items.RAW_IRON,false).isEmpty()||exploreFor(Items.RAW_IRON);
+			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&iron&&smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
+			boolean diamond=j.count(Items.DIAMOND)>=3;
+			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
+			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&diamond)tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);
 		}finally{g.busy=false;}
 		j.eat();
 		j.say("stock remaining",j.bag().stream().filter(x->!x.isEmpty()).toList().toString());

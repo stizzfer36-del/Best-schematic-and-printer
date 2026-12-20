@@ -59,7 +59,7 @@ function run(a) {
   const mc = a.mc ?? process.env.BP_MC ?? ''; if (mc && !existsSync(join(ROOT, project, 'versions', mc + '.properties'))) { console.error('unknown game version ' + mc); return 2; }
   const id = `java-client-${a.test ?? 'build'}-${basename(fixture).replace(/\W+/g, '_')}-${m[0]}-s${a.seed ?? 1}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, dir = join(ROOT, 'runs', id);
   mkdirSync(dir, { recursive: true });
-  const meta = { id, edition: 'java', backend: 'client', backendKind: st.kind, fixture, fixtureSha256: sha(fixture), candidate: m[0], seed: +(a.seed ?? 1), seedUsed: false, project, minecraft: mc || 'default', test: a.test ?? 'build', part: a.part ?? null, ticksPerSecond: +(a.rate ?? 20), speed: +(a.speed ?? process.env.BP_SPEED ?? 1), fault: a.fault ?? null, started: new Date().toISOString(), status: 'running' };
+  const meta = { id, edition: 'java', backend: 'client', backendKind: st.kind, fixture, fixtureSha256: sha(fixture), candidate: m[0], seed: +(a.seed ?? 1), seedUsed: false, worldSeed: process.env.BP_WORLD_SEED ?? null, project, minecraft: mc || 'default', actualMinecraft: null, test: a.test ?? 'build', part: a.part ?? null, ticksPerSecond: +(a.rate ?? 20), speed: +(a.speed ?? process.env.BP_SPEED ?? 1), fault: a.fault ?? null, started: new Date().toISOString(), status: 'running' };
   atomic(join(dir, 'run.json'), meta);
   const env = { ...process.env, ...(mc ? { ORG_GRADLE_PROJECT_mc: mc } : {}), BP_MC: mc, JAVA_HOME: JDK, GRADLE_USER_HOME: join(TOOLS, 'gradle-home'), BP_RUN_DIR: dir, BP_FIXTURE: fixture, BP_TURN: m[1], BP_FAULT: a.fault ?? '', BP_FIXTURES: join(ROOT, 'fixtures'), BP_FILE: basename(fixture), BP_TEST: a.test ?? 'build', BP_RATE: a.rate ?? '20', BP_SPEED: a.speed ?? process.env.BP_SPEED ?? '1', BP_TURNED: a.turned ?? '', BP_PRE: a.pre ?? '0', BP_PROFILE: a.profile ?? (a.fast === '0' ? 'calm' : 'fast'), BP_FILM: a.film ?? 'off', BP_PART: a.part ?? '', BP_MINUTES: a.minutes ?? '14' };
   const opt = { cwd: join(ROOT, project), encoding: 'utf8', timeout: +(a.minutes ?? 14) * 60000 + 60000, maxBuffer: 1 << 28, env }, gradle = (...t) => spawnSync(join(JDK, 'bin/java.exe'), ['-jar', join(GRADLE, 'gradle-gradle-cli-main-9.9.4.jar'), '--console=plain', '--offline', ...t], opt);
@@ -82,10 +82,11 @@ function run(a) {
       r = spawnSync(join(JDK, 'bin/java.exe'), ['-Xmx' + (process.env.BP_HEAP ?? '1300M'), ...c.jvm.filter(x => !x.startsWith('@')), '@' + args, c.main, ...c.args], { ...opt, cwd, env: { ...env, ...c.env } }); r.stdout = (g.stdout ?? '') + (r.stdout ?? '');
     }
   }
-  writeFileSync(join(dir, 'client.log'), (r.stdout ?? '') + (r.stderr ?? ''));
+  const clientLog = (r.stdout ?? '') + (r.stderr ?? ''), actualMinecraft = /Loading Minecraft ([0-9.]+) with Fabric Loader/.exec(clientLog)?.[1] ?? null;
+  writeFileSync(join(dir, 'client.log'), clientLog);
   const shots = join(ROOT, project, 'build/run/clientGameTest/screenshots'); if (existsSync(shots)) cpSync(shots, join(dir, 'screenshots'), { recursive: true });
   const res = existsSync(join(dir, 'result.json')) ? JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8')) : null;
-  Object.assign(meta, { status: res ? (res.passed && r.status === 0 ? 'passed' : 'failed') : 'no-result', exit: r.status, finished: new Date().toISOString(), result: res });
+  Object.assign(meta, { actualMinecraft, status: res ? (res.passed && r.status === 0 ? 'passed' : 'failed') : 'no-result', exit: r.status, finished: new Date().toISOString(), result: res });
   atomic(join(dir, 'run.json'), meta); console.log(JSON.stringify(meta, null, 1));
   return meta.status === 'passed' ? 0 : 1;
 }
