@@ -779,8 +779,37 @@ public final class Printer {
 			}
 			return false;
 		}
+		/** For blocks a piston would move: everything that must stand first, because placing it makes an observer blink and fires that piston. */
+		private Map<BlockPos, Set<BlockPos>> calm;
+		boolean waitsForCalm(BlockPos p) {
+			if (calm == null) calm = movable(); Set<BlockPos> first = calm.get(p); if (first == null) return false;
+			for (BlockPos q : first) if (tries.getOrDefault(q, 0) < 12 && !Steps.same(level.getBlockState(q), want.get(q))) return true; return false;
+		}
+		private Map<BlockPos, Set<BlockPos>> movable() {
+			Map<BlockPos, Set<BlockPos>> m = new HashMap<>();
+			want.forEach((o, w) -> {
+				if (!(w.getBlock() instanceof ObserverBlock)) return; BlockPos back = o.relative(w.getValue(ObserverBlock.FACING).getOpposite()); Set<BlockPos> near = new LinkedHashSet<>(List.of(back, back.below())), first = null; // the block behind it, and the one above a piston counts too
+				if (want.containsKey(back) && want.get(back).isRedstoneConductor(level, back)) for (var d : net.minecraft.core.Direction.values()) { near.add(back.relative(d)); near.add(back.relative(d).below()); }
+				for (BlockPos q : near) {
+					BlockState v = want.get(q); if (v == null || !(v.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock)) continue; var f = v.getValue(DirectionalBlock.FACING); BlockPos t = q.relative(f);
+					if (v.is(Blocks.STICKY_PISTON) && staysOpen(t) && !want.containsKey(t)) t = t.relative(f); BlockState x = want.get(t); // a sticky one also pulls from two away
+					if (x == null || !net.minecraft.world.level.block.piston.PistonBaseBlock.isPushable(x, level, t, f, true, f)) continue;
+					if (first == null) first = blinks(o); for (BlockPos k : first) if (!k.equals(t) && !(k.getX() == t.getX() && k.getZ() == t.getZ() && k.getY() > t.getY())) m.computeIfAbsent(t, y -> new LinkedHashSet<>()).add(k);
+				}
+			});
+			return m;
+		}
+		/** Every wanted block whose placing can still make this observer blink: what it looks at, what changes the shape of that, and so on along a row of observers. */
+		private Set<BlockPos> blinks(BlockPos o) {
+			Set<BlockPos> s = new LinkedHashSet<>();
+			for (int i = 0; i < 12 && want.containsKey(o) && s.add(o); i++) {
+				BlockState w = want.get(o); if (!(w.getBlock() instanceof ObserverBlock)) { boolean joins = w.getBlock() instanceof WallBlock || w.getBlock() instanceof CrossCollisionBlock || w.is(Blocks.REDSTONE_WIRE) || w.getBlock() instanceof NoteBlock; if (joins) for (var d : net.minecraft.core.Direction.values()) if (want.containsKey(o.relative(d))) s.add(o.relative(d)); break; }
+				o = o.relative(w.getValue(ObserverBlock.FACING));
+			}
+			return s;
+		}
 		/** What holds it up is there. Otherwise building over a gap would hide the gap. */
-		boolean ready(BlockPos p) { if (inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
+		boolean ready(BlockPos p) { if (waitsForCalm(p) || inFront(p) || traps(p)) return false; BlockPos b = p.below(); BlockState w = want.get(b); return w == null || upward(want.get(p)) || Steps.same(level.getBlockState(b), w) || Steps.unsupported(w); }
 		int inner(BlockPos p) { return Math.min(Math.min(p.getX() - x0, x1 - p.getX()), Math.min(p.getZ() - z0, z1 - p.getZ())); }
 		private Planner.Flood outer; private int outerAt = -1;
 		/** The inside is shut already and p would cover a missing block that can only still be reached past p. */
