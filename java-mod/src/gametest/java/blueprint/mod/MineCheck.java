@@ -104,6 +104,6 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 		check.is("mob", hurt[0] >= 14 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end); cmd("kill @e[type=!player]");
 	}
 	void full() {
-		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); // four free slots: ready to go, and full after about a hundred blocks check.is("bag_full", end.contains("bag is full") && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
+		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); /* four free slots: ready to go, and full after about a hundred blocks */ check.is("bag_full", end.contains("bag is full") && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
 	}
 }

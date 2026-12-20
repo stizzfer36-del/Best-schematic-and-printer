@@ -194,6 +194,7 @@ final class Gather {
 			var items=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive());
 			if(items.isEmpty())return true;
 			items.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
+			{var d=items.getFirst().position().subtract(j.mc.player.getEyePosition());j.turn((float)Printer.Job.yaw(d.x,d.z),(float)Printer.Job.pitch(d),30,3);j.ticks(2);} // where it fell: looked at, so that the ground there is known
 			boolean moved=false;var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
 			for(var e:items){
 				BlockPos q=e.blockPosition();
