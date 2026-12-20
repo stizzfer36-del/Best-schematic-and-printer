@@ -32,11 +32,18 @@ public final class Printer {
 	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
 	public List<BlockPos> trips;
 	public void pick(Feel.Profile p) { feel.profile(p); }
-	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in the player's own place. */
-	public String mistakesOff() { return feel.mistakes() ? OwnPlace.why() : "switched off"; }
-	/** The same, whatever the switch says: why this place does not allow them, or null. */
-	public String mistakesBlocked() { return OwnPlace.why(); }
+	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one. */
+	public String mistakesOff() { return feel.mistakes() ? null : "switched off"; }
 	public int mistakesMade;
+	/** What came of every fight of this run: expected and measured. */
+	public final List<JsonObject> fights = new ArrayList<>();
+	/** How many ticks of this run the fighting part looked around. Stays 0 while fighting is switched off. */
+	public int fightLooks;
+	/** The danger meter, 0 to 100, and its reason in one line. 0 while the Printer is off. See Danger for the limits. */
+	public int danger() { Job j = job; return j == null ? 0 : j.fight.meter; }
+	public String dangerWhy() { Job j = job; return j == null ? "" : j.fight.meterWhy; }
+	/** Only for tests: plays the same situation with another choice (fight, hold, heal, run), to see whether it would have been better. Empty: it decides itself. */
+	public String force = "";
 	/** For comparing: clicks and turns the way they were before the rhythm. */
 	public boolean steady;
 	/** What it is doing and why, for the screen and the log. */
@@ -89,14 +96,17 @@ public final class Printer {
 	}
 
 	// ---- game thread ----
-	public boolean start(Placement pl) {
+	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
+	public boolean guard() { return start(null, true); }
+	public boolean start(Placement pl) { return start(pl, false); }
+	private boolean start(Placement pl, boolean guard) {
 		Minecraft mc = Minecraft.getInstance();
-		if (on() || pl == null || mc.level == null || mc.player == null) return false;
+		if (on() || pl == null && !guard || mc.level == null || mc.player == null) return false;
 		if (!permission.allowed()) { status = "not allowed here: tick the box first"; return false; }
 		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
-		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
+		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
 		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
 		return true;
 	}
@@ -153,20 +163,20 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> bad = new HashMap<>(), badHelp = new HashMap<>(), lookBad = new HashMap<>(); // spots that did not work out, per block
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
-		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Rhythm rhythm = new Rhythm(routes.seed, OwnPlace.yes(), steady); final Supply supply; int shortBy;
+		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Rhythm rhythm = new Rhythm(routes.seed, steady); final Supply supply; final Fight fight; int shortBy;
 		int signed; // ticks in which the text screen of a sign it placed may still open
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
 		Job(Minecraft mc, Placement pl, String place) {
-			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); thread.setDaemon(true);
+			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; Map<BlockPos, BlockState> w = new HashMap<>(); if (pl != null) pl.visible.forEach((p, s) -> { BlockState b = Placement.buildable(s); if (b != null) w.put(p, b); if (b != s) leftOut.put(p, s); }); want = Map.copyOf(w); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); thread.setDaemon(true);
 			for (BlockPos p : want.keySet()) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); }
-			if (pl == null) { x0 = x1 = goal.getX(); z0 = z1 = goal.getZ(); }
+			if (pl == null) { BlockPos at = goal != null ? goal : mc.player.blockPosition(); x0 = x1 = at.getX(); z0 = z1 = at.getZ(); }
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
-			catch (Stopped e) { /* keys were already released by stop() */ }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
+			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
 		}
@@ -207,11 +217,13 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { rhythm.own(OwnPlace.yes()); if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } if (!caring) care(); }
+		void tick() { if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */
 		void later(Runnable r) { forGameThread.add(r); }
+		/** Ends this run with a reason. */
+		RuntimeException end(String why) { return new Halt(why); }
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
 		/** Long planning gives the frame back to the game. */
 		void breathe() { if (System.nanoTime() - turnStart > slice) half(); }
@@ -315,8 +327,9 @@ public final class Printer {
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
 			long set = age; Vec3 from0 = mc.player.position();
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false, told = false; double whole = -1, sprintFrom = 1.4; int again = 0, touch = 0; Model model = track.model(mc);
+			double anchorX = mc.player.getX(), anchorZ = mc.player.getZ(); int still = 0;
 			for (;;) {
-				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = stuck = 0; nearest = 99; route = null; clear = -1; }
+				if (track.knocked) { knocked(); if (again++ > 4) break; now = around(feet(), null, stance); path = now.path(stance); if (path == null) break; if (path.isEmpty()) path = List.of(stance); at = spent = stuck = 0; nearest = 99; route = null; clear = -1; anchorX = mc.player.getX(); anchorZ = mc.player.getZ(); still = 0; }
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
 				if (at > 0 && mc.player.onGround() && path.get(at).getY() == feet().getY() && !straight(path.get(at), now)) { // drifted off the line it wanted to cut: back to the cells of the way
 					int near = at; for (int i = 0; i < at; i++) if (path.get(i).getY() == feet().getY() && flat(path.get(i)) < flat(path.get(near))) near = i;
@@ -332,6 +345,7 @@ public final class Printer {
 				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; sprintFrom = rhythm.sprintFrom(age); nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
 				if (d < nearest - .05) { nearest = d; stuck = 0; } else if (p.onGround() && d > .6 && ++stuck > 20) break; // a second without getting nearer: something is in the way
+				if (p.onGround() && Math.hypot(p.getX() - anchorX, p.getZ() - anchorZ) > .3) { anchorX = p.getX(); anchorZ = p.getZ(); still = 0; } else if (p.onGround() && ++still > 80) break; // four seconds inside the same quarter block: pacing (left, right, left), not getting anywhere
 				if (spent++ > limit) break;
 				double rest = d; for (int i = at; i + 1 < path.size() && rest < 12; i++) rest += Math.sqrt(path.get(i).distSqr(path.get(i + 1)));
 				if (whole < 0) whole = rest; // a short trip needs no look at the way: the feet go sideways just as well
@@ -1274,11 +1288,11 @@ public final class Printer {
 			BlockPos leak = Steps.run(level, p, want.get(p), want).leak(); if (leak != null) { why.put(p, name(want.get(p)) + " put here would run out at " + leak.toShortString()); return false; } return true;
 		}
 		private List<BlockPos> pools;
-		/** Water that does not wait for the end, as soon as its rim is closed: what grows needs it now (dry farmland turns back, cane does not hold), and a hole of one block is in nobody's way but soon walled in. */
+		/** Water that does not wait for the end, as soon as its rim is closed: a closed channel can be poured before whatever is built around or above it shuts the spot away. */
 		BlockPos early() {
 			if (pools == null) { pools = new ArrayList<>(); want.forEach((p, w) -> { if (Steps.source(w)) pools.add(p); }); }
 			if (pools.isEmpty() || count(Items.WATER_BUCKET) == 0) return null;
-			for (BlockPos p : pools) { if (!want.get(p).is(Blocks.WATER) || Steps.source(level.getBlockState(p)) || tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), false)) continue; boolean grows = false; for (BlockPos q : BlockPos.betweenClosed(p.offset(-1, 0, -1), p.offset(1, 0, 1))) grows |= want.get(q) instanceof BlockState v && v.is(Blocks.FARMLAND) || want.get(q.above()) instanceof BlockState c && c.getBlock() instanceof SugarCaneBlock; Steps.Run r = Steps.run(level, p, want.get(p), want); if (r.leak() == null && (grows || r.cells().size() == 1) && pourable(p, false)) return p; }
+			for (BlockPos p : pools) { if (!want.get(p).is(Blocks.WATER) || Steps.source(level.getBlockState(p)) || tries.getOrDefault(p, 0) >= 12 || !changed(p, triedAt.getOrDefault(p, -1), false)) continue; Steps.Run r = Steps.run(level, p, want.get(p), want); if (r.leak() == null && pourable(p, false)) return p; }
 			return null;
 		}
 		/** Everything else that can be done is done. Water before lava, low before high, next to what is there, far from the way out first. */

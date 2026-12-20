@@ -86,31 +86,33 @@ after the Printer is done, how long it runs, and what is measured. `logs/skills.
 Entry: `{ "name", "feed": [commands], "ticks": n, "expect": [checks] }`; `{x,y,z}` in a command or check is a place in the fixture.
 
 ## Results
-Client run `java-client-skills-tiny_nbt-mouse25-s1-20261220041920`, code bdfe15e: built from bare ground by the Printer in fast mode, then started by command or lever and measured. The same 22 designs, as placed copies, also run on the test server (`bash logs/designs.sh`).
+Built from bare ground by the Printer in the game client (fast profile, game at 10 times speed, seconds are game seconds), then started by command or lever and measured.
+First twelve rows: run `java-client-skills-tiny_nbt-mouse25-s1-20261220063140`, code f9c343a. Last twelve: `java-client-skills-tiny_nbt-mouse25-s1-20261220065958`, code 4d99886.
+The 22 designs that are started also run as placed copies on the test server (`bash logs/designs.sh`), last on b31e838.
 
 | Skill | Built | Seconds | Result | Measured |
 |---|---|---|---|---|
-| tnt | 6/6 | 8.3 | pass | 0 x tnt in the box; lit 1 times, first at tick 28; 0 x tnt in the box; [3,0,1] is air; [4,0,1] is air; [3,0,0] is air |
-| tnt-order | 5/5 | 4.8 | pass | [2,1,0] is tnt; lit 1 times, first at tick 62; [2,0,0] is air |
-| tnt-duper | 23/23 | 27.2 | built to design | built to design, not run (owner's wish) |
-| carpet-duper | 6/6 | 2.9 | built to design | built to design, not run (owner's wish) |
-| flying-machine | 16/16 | 9.2 | pass | [9,1,0] is observer[facing=west,powered=false]; [10,1,0] is piston[extended=false,facing=east]; [11,1,0] is slime_block; [12,1,0] is slime_block; [9,1,1] is slime_block; [10,1,1] is slime_block; [11,1,1] is sticky_piston[extended=false,facing=west]; [12,1,1] is observer[facing=east,powered=false] |
-| flying-honey | 12/12 | 6.5 | pass | [3,1,1] is slime_block; [3,1,0] is iron_block; [2,1,2] is honey_block; [2,1,3] is quartz_block; [2,1,1] is slime_block; [2,1,0] is iron_block; [2,1,2] is honey_block |
-| piston-door | 22/22 | 28.5 | pass | [3,0,0] is iron_block; [4,0,0] is iron_block; [3,1,0] is iron_block; [4,1,0] is iron_block; [3,0,0] is air; [4,0,0] is air; [3,1,0] is air; [4,1,0] is air; [2,0,0] is iron_block; [5,1,0] is iron_block |
-| extender | 10/10 | 6.1 | pass | [5,0,0] is iron_block; [3,0,0] is iron_block; [4,0,0] is air; [5,0,0] is air |
-| observer-chain | 7/7 | 3.9 | pass | lamp 1 times, first at tick 10; [6,0,0] is redstone_lamp[lit=false] |
-| clock | 7/7 | 4.9 | pass | pulse 0 times, first at tick -1; pulse 25 times, first at tick 22; [4,0,0] is redstone_wire[power=0] |
-| note-target | 5/5 | 3.8 | pass | by note 1 times, first at tick 2; by arrow 1 times, first at tick 22 |
-| sorter | 21/21 | 22.5 | pass | 0 x * in the container at [0,0,0]; 9 x diamond in the container at [0,0,0]; 0 x dirt in the container at [0,0,0]; 0 x stick in the container at [0,0,0]; 10 x dirt in the container at [0,2,2]; 0 x diamond in the container at [0,2,2] |
-| hopper-line | 4/4 | 2.9 | pass | 16 x cobblestone in the container at [2,0,0] |
-| cart-collect | 7/7 | 3.6 | pass | 5 x emerald in the container at [1,0,0] |
-| rail-detector | 15/15 | 4.7 | pass | lamp 7 times, first at tick 15 |
-| dispenser | 2/2 | 3.4 | pass | [2,0,0] is water[level=0]; [2,0,0] is air; 1 x water_bucket in the container at [1,0,0] |
+| tnt | 6/6 | 10.3 | pass | 0 x tnt in the box; lit 1 times, first at tick 28; 0 x tnt in the box; [3,0,1] is air; [4,0,1] is air; [3,0,0] is air |
+| tnt-order | 5/5 | 5.5 | pass | [2,1,0] is tnt; lit 1 times, first at tick 62; [2,0,0] is air |
+| tnt-duper | 23/23 | 24.6 | built to design | built to design, not run (owner's wish) |
+| carpet-duper | 6/6 | 3.5 | built to design | built to design, not run (owner's wish) |
+| flying-machine | 16/16 | 12.5 | pass | [9,1,0] is observer[facing=west,powered=false]; [10,1,0] is piston[extended=false,facing=east]; [11,1,0] is slime_block; [12,1,0] is slime_block; [9,1,1] is slime_block; [10,1,1] is slime_block; [11,1,1] is sticky_piston[extended=false,facing=west]; [12,1,1] is observer[facing=east,powered=false] |
+| flying-honey | 12/12 | 7.4 | pass | [3,1,1] is slime_block; [3,1,0] is iron_block; [2,1,2] is honey_block; [2,1,3] is quartz_block; [2,1,1] is slime_block; [2,1,0] is iron_block; [2,1,2] is honey_block |
+| piston-door | 22/22 | 21.2 | pass | [3,0,0] is iron_block; [4,0,0] is iron_block; [3,1,0] is iron_block; [4,1,0] is iron_block; [3,0,0] is air; [4,0,0] is air; [3,1,0] is air; [4,1,0] is air; [2,0,0] is iron_block; [5,1,0] is iron_block |
+| extender | 10/10 | 5.3 | pass | [5,0,0] is iron_block; [3,0,0] is iron_block; [4,0,0] is air; [5,0,0] is air |
+| observer-chain | 7/7 | 6.4 | pass | lamp 1 times, first at tick 10; [6,0,0] is redstone_lamp[lit=false] |
+| clock | 7/7 | 3.8 | pass | pulse 0 times, first at tick -1; pulse 25 times, first at tick 22; [4,0,0] is redstone_wire[power=0] |
+| note-target | 5/5 | 3.4 | pass | by note 1 times, first at tick 2; by arrow 1 times, first at tick 22 |
+| dispenser | 2/2 | 3.7 | pass | [2,0,0] is water[level=0]; [2,0,0] is air; 1 x water_bucket in the container at [1,0,0] |
+| sorter | 21/21 | 26.4 | pass | 0 x * in the container at [0,0,0]; 9 x diamond in the container at [0,0,0]; 0 x dirt in the container at [0,0,0]; 0 x stick in the container at [0,0,0]; 10 x dirt in the container at [0,2,2]; 0 x diamond in the container at [0,2,2] |
+| hopper-line | 4/4 | 5.9 | pass | 16 x cobblestone in the container at [2,0,0] |
+| cart-collect | 7/7 | 4.9 | pass | 5 x emerald in the container at [1,0,0] |
+| rail-detector | 15/15 | 4.8 | pass | lamp 7 times, first at tick 15 |
 | dropper-line | 5/5 | 7.5 | pass | 3 x apple in the container at [0,2,0] |
-| crafter | 3/3 | 2.9 | pass | 4 x stick in the container at [0,0,0] |
-| furnace-array | 5/5 | 6.8 | pass | 2 x iron_ingot in the container at [1,0,0] |
-| portal | 14/14 | 14.6 | pass | [1,1,0] is nether_portal[axis=x]; [1,2,0] is nether_portal[axis=x]; [1,3,0] is nether_portal[axis=x]; [2,1,0] is nether_portal[axis=x]; [2,2,0] is nether_portal[axis=x]; [2,3,0] is nether_portal[axis=x] |
-| basalt-gen | 21/21 | 9.2 | pass | [2,1,1] is basalt[axis=y]; [2,1,2] is basalt[axis=y]; [2,1,3] is basalt[axis=y]; [2,1,4] is basalt[axis=y]; [1,1,1] is lava[level=0] |
-| cobble-gen | 24/24 | 10.4 | pass | [2,1,1] is cobblestone; [2,1,2] is cobblestone; [2,1,3] is cobblestone; [2,1,4] is cobblestone; [1,1,1] is lava[level=0] |
-| ice | 17/17 | 31.1 | pass | [2,1,1] is ice; [1,1,1] is water[level=0]; [2,2,1] is ice; [2,1,1] is water[level=0] |
-| dripstone-lava | 8/8 | 57.9 | pass | [1,0,1] is lava_cauldron |
+| crafter | 3/3 | 2.5 | pass | 4 x stick in the container at [0,0,0] |
+| furnace-array | 5/5 | 6.9 | pass | 2 x iron_ingot in the container at [1,0,0] |
+| portal | 14/14 | 16 | pass | [1,1,0] is nether_portal[axis=x]; [1,2,0] is nether_portal[axis=x]; [1,3,0] is nether_portal[axis=x]; [2,1,0] is nether_portal[axis=x]; [2,2,0] is nether_portal[axis=x]; [2,3,0] is nether_portal[axis=x] |
+| basalt-gen | 21/21 | 10.5 | pass | [2,1,1] is basalt[axis=y]; [2,1,2] is basalt[axis=y]; [2,1,3] is basalt[axis=y]; [2,1,4] is basalt[axis=y]; [1,1,1] is lava[level=0] |
+| cobble-gen | 24/24 | 13.3 | pass | [2,1,1] is cobblestone; [2,1,2] is cobblestone; [2,1,3] is cobblestone; [2,1,4] is cobblestone; [1,1,1] is lava[level=0] |
+| ice | 17/17 | 32.5 | pass | [2,1,1] is ice; [1,1,1] is water[level=0]; [2,2,1] is ice; [2,1,1] is water[level=0] |
+| dripstone-lava | 8/8 | 45.6 | pass | [1,0,1] is lava_cauldron |

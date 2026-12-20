@@ -53,7 +53,7 @@ public final class Placement {
 	/** The same cell as the Printer can build it, or null when nothing goes there. */
 	static BlockState buildable(BlockState s) { return leftOut(s) == null ? s : s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock ? s.setValue(BlockStateProperties.EXTENDED, false) : null; }
 	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
-	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.is(Blocks.BUBBLE_COLUMN) && want.is(Blocks.WATER) && want.getFluidState().isSource() || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || Steps.grown(now, want); }
+	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.is(Blocks.BUBBLE_COLUMN) && want.is(Blocks.WATER) && want.getFluidState().isSource() || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || want.is(Blocks.DIRT) && (now.is(Blocks.GRASS_BLOCK) || now.is(Blocks.PODZOL) || now.is(Blocks.MYCELIUM)) || Steps.grown(now, want); }
 
 	/** Unloaded is its own answer, never air. */
 	public static Diff diff(Level l, BlockPos p, BlockState want) {
