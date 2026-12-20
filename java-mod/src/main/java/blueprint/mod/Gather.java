@@ -110,11 +110,35 @@ final class Gather {
 			c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		}
 		if(c==null)return false;
-		j.releaseAll(); j.turn(c.yaw(),c.pitch(),60,.12); j.tick();return hit(p);
+		j.releaseAll(); j.turn(c.yaw(),c.pitch(),60,.12); j.tick();
+		if(hit(p))return true;
+		j.ticks(3);
+		c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
+		if(c==null)return false;
+		j.turn(c.yaw(),c.pitch(),60,.12);j.tick();return hit(p);
+	}
+	boolean approach(BlockPos p){
+		if(!j.level.hasChunkAt(p)||j.level.getBlockState(p).isAir())return false;
+		var f=Planner.flood(j.level,j.feet(),j.feet(),40,p,1,j::breathe);
+		var near=new ArrayList<BlockPos>();
+		for(BlockPos q:f.prev.keySet())if(q.distSqr(p)<=6&&!q.equals(j.feet())&&ground(q))near.add(q);
+		near.sort(Comparator.comparingInt(q->f.cost.get(q)));
+		for(BlockPos q:near){
+			if(Planner.line(j.level,j.mc.player,p,q,Vec3.atBottomCenterOf(q).add(0,1.62,0))==null)continue;
+			if(walk(q,f)){j.releaseAll();j.ticks(5);return true;}
+		}
+		return false;
 	}
 	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
 	boolean dig(BlockPos p,boolean quarry){
 		int floor=j.feet().getY()-1;
+		if(p.equals(j.feet().below())){
+			var f=Planner.flood(j.level,j.feet(),j.feet(),4,null,1,j::breathe);
+			for(Direction d:Direction.Plane.HORIZONTAL){
+				var move=p.relative(d);
+				if(walk(move,f)||walk(move.above(),f))break;
+			}
+		}
 		if(!safe(p)||!j.bag().stream().anyMatch(ItemStack::isEmpty))return false;
 		var s=j.level.getBlockState(p);
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
@@ -229,18 +253,25 @@ final class Gather {
 	}
 	boolean obtain(Item need,int amount,int depth){
 		if(depth>4||amount>64)return false;
+		if(depth==0)failed.clear();
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(int pass=0;pass<4;pass++){
 			int before=j.count(need);
 			var targets=candidates(need,false);
 			for(BlockPos p:targets){
-				if(!dig(p,false)&&!dig(p,false)){failed.add(p);if(need==Items.DIAMOND)j.say("missed ore",p.toShortString());}
+				if(!dig(p,false)&&!(approach(p)&&dig(p,false))){
+
+					failed.add(p);
+					if(stone.contains(j.level.getBlockState(p).getBlock().asItem()))j.say("missed ore",p.toShortString()+" safe "+safe(p)+" hand "+j.mc.player.getMainHandItem());
+				}
 				if(j.count(need)>=amount)return true;
 			}
-			if(!targets.isEmpty())sweep(need);
+			if(!targets.isEmpty()){j.ticks(8);sweep(need);}
 			if(j.count(need)>=amount)return true;
 			if(before==j.count(need))break;
+			// Moving or removing a neighbour can expose a face which was previously blocked.
+			failed.removeAll(targets);
 		}
 		String name=BuiltInRegistries.ITEM.getKey(need).getPath();
 		for(int n=0;n<64&&j.count(need)<amount;n++){
