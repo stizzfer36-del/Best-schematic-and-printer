@@ -271,9 +271,9 @@ public class ModTest implements FabricClientGameTest {
 			w.getServer().runCommand("item replace entity @a armor.head with minecraft:air"); w.getServer().runCommand("give @a minecraft:iron_helmet"); importIt("staircase.schem", false); give(w, 0); hunger(w, 6, 0); player(w, p -> { p.setHealth(7); return 0; }); menu(); press("Start Printer"); waitPrinter(6000);
 			check("switches_off", pr.status.equals("complete") && pr.eaten == 0 && player(w, p -> on(p, OFF).isEmpty() && on(p, HEAD).isEmpty() && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 1), pr.status + ", eaten " + pr.eaten);
 			// No food and nothing to heal with: it says so and stops, instead of building on until the character dies.
-			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); waitPrinter(1200);
+			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); waitPrinter(1200);
 			check("stops_when_health_does_not_come_back", pr.status.startsWith("stopped: health is") && idle(), pr.status + ", placed " + pr.placed);
-			hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); waitPlaced(3); for (int i = 0; i < 12 && pr.on(); i++) { w.getServer().runCommand("damage @p 4 minecraft:generic"); ctx.waitTicks(25); }
+			hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); for (int i = 0; i < 12 && pr.on(); i++) { w.getServer().runCommand("damage @p 4 minecraft:generic"); ctx.waitTicks(25); }
 			check("stops_when_health_keeps_falling", pr.status.startsWith("stopped: health is down") && player(w, p -> p.isAlive()), pr.status + ", health " + player(w, p -> p.getHealth()));
 		}
 	}
