@@ -32,11 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { Recorder[] film = {null, null}; Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); new blueprint.mod.MovesCheck(ctx, w, run, this::check, new blueprint.mod.MovesCheck.Film() {
-				// pictures of the first try of every course, one film per group; every other tick goes to the group's ticks.tsv
-				@Override public void start(String name, boolean pictures) throws Exception { if (name != null) { stop(); Path d = run.resolve(name.replace(' ', '-')); Files.createDirectories(d.resolve("first-tries")); film[0] = new Recorder(d.resolve("first-tries"), env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0"))); film[1] = new Recorder(d, 0); } Recorder.on = film[pictures ? 0 : 1]; }
-				@Override public void stop() throws Exception { Recorder.on = null; for (Recorder r : film) if (r != null) System.out.println("BPFILM " + r.finish()); film[0] = film[1] = null; }
-			}, () -> { menu(); press("I've confirmed"); closeMenu(); }).run(env("BP_PART", ""), Integer.parseInt(env("BP_TRIES", "10"))); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
+			if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -134,6 +130,14 @@ public class ModTest implements FabricClientGameTest {
 				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
 			}
 		}
+	}
+	/** The movement skills; part = names of groups or courses with + between them. */
+	private void moves(TestSingleplayerContext w, String part) throws Exception {
+		Recorder[] film = {null, null}; Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); new blueprint.mod.MovesCheck(ctx, w, run, this::check, new blueprint.mod.MovesCheck.Film() {
+				// pictures of the first try of every course, one film per group; every other tick goes to the group's ticks.tsv
+				@Override public void start(String name, boolean pictures) throws Exception { if (name != null) { stop(); Path d = run.resolve(name.replace(' ', '-')); Files.createDirectories(d.resolve("first-tries")); film[0] = new Recorder(d.resolve("first-tries"), env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0"))); film[1] = new Recorder(d, 0); } Recorder.on = film[pictures ? 0 : 1]; }
+				@Override public void stop() throws Exception { Recorder.on = null; for (Recorder r : film) if (r != null) System.out.println("BPFILM " + r.finish()); film[0] = film[1] = null; }
+			}, () -> { menu(); press("I've confirmed"); closeMenu(); }).run(part, Integer.parseInt(env("BP_TRIES", "10")));
 	}
 	private void profile(String name) { ctx.runOnClient(c -> {
 		Printer p = BlueprintMod.printer; if (!name.startsWith("own")) { p.pick(Feel.Profile.valueOf(name.toUpperCase(Locale.ROOT))); return; } // own2_900_40_0_0_4 = gait, turn, smooth, click, pause, ahead
