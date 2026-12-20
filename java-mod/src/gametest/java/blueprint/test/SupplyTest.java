@@ -128,7 +128,7 @@ final class SupplyTest {
 				t.focus(true); ctx.waitTicks(3); ctx.runOnClient(c -> { if (c.gui.screen() instanceof ContainerScreen) c.player.closeContainer(); }); ctx.setScreen(() -> null); ctx.waitTicks(3); if (name.equals("permission_removed")) allow(false);
 			});
 			cmd(w, "clear @a"); tp(w, o.offset(-3, 0, 11)); start(); /* close enough to the other chest that the server keeps it open, 11 blocks from the marked one */ wait(600, () -> pr.supplyTrips > 0); ctx.waitTicks(4); boolean was = pr.on() && pr.chestsOpened == 0 && screen() == null; openFor(w, other); ctx.waitTicks(3); t.check("other_chest_on_the_way_stops", was && !pr.on() && pr.status.contains("a menu opened"), pr.status + ", was walking " + was); ctx.runOnClient(c -> { if (c.gui.screen() instanceof ContainerScreen) c.player.closeContainer(); }); ctx.waitTicks(3);
-			cmd(w, "data modify block " + xyz(a) + " Items set value []"); fill(w, a, "chest", all); start(); t.waitPrinter(8000); t.check("after_all_that_it_still_builds", pr.status.equals("complete") && pr.chestsOpened > 0, told()); t.check("gates_unmarked_chest_untouched", held(w, other) == before, before);
+			cmd(w, "data modify block " + xyz(a) + " Items set value []"); fill(w, a, "chest", all); start(); t.waitPrinter(8000); t.check("after_all_that_it_still_builds", pr.status.equals("complete") && pr.chestsOpened > 0 && pr.problems.isEmpty(), told()); t.check("gates_unmarked_chest_untouched", held(w, other) == before, before);
 		}
 	}
 	/** The server opens another chest for the player: any screen the Printer did not ask for. */

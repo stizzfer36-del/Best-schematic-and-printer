@@ -139,7 +139,7 @@ final class Supply {
 
 	private boolean trip(Set<Item> ask, int least, boolean must) {
 		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
-		for (int n = 0; n < 4 && !j.around(j.feet(), null, j.feet()).contains(j.home) && !j.escape(); n++) j.ticks(5);
+		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.ticks(5);
 		for (int n = 0; n <= marks.size(); n++) { BlockPos c = choose(ask, least, must, was); if (c == null) break; j.say("fetch", what + " and what comes next, from the chest at " + c.toShortString()); looked.add(c); visit(c, ask, least); }
 		boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
 		printer.supplyTicks += j.age - began; BlueprintMod.LOG.info("Printer supply: trip {} for {}, {} chests opened, {} s, brought {}{}{}", printer.supplyTrips, what, printer.chestsOpened - opened, (j.age - began) / 20.0, got, trouble.isEmpty() ? "" : ", trouble " + trouble, back ? "" : ", no way back");
