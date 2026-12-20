@@ -69,6 +69,17 @@ final class SupplyTest {
 		try (TestSingleplayerContext w = t.world()) { cmd(w, "gamerule spawn_mobs false"); t.importIt(file, false); BlockPos o = BlueprintMod.placement.origin; allow(fast); s.run(w, o); }
 		catch (Throwable e) { t.check(name + "_exception", false, e); e.printStackTrace(); ctx.setScreen(() -> null); }
 	}
+	/** Totem, armour and food come from the marked chest. Everything is handed out before Start; only the hunger in the middle of the build is set by command. */
+	void care() {
+		scene("care-chest", "house.litematic", true, (w, o) -> {
+			BlockPos a = o.offset(-12, 0, 1); put(w, a, "chest"); t.give(w, 0); Map<Item, Integer> m = new LinkedHashMap<>(); m.put(Items.ROTTEN_FLESH, 20); m.put(Items.BREAD, 10); m.put(Items.COOKED_BEEF, 20); m.put(Items.TOTEM_OF_UNDYING, 3); m.put(Items.LEATHER_HELMET, 1); m.put(Items.DIAMOND_HELMET, 1); fill(w, a, "chest", m);
+			cmd(w, "item replace entity @a armor.head with minecraft:iron_helmet[damage=160]"); mark(w, a); tp(w, o.offset(-5, 0, 2)); t.hunger(w, 9, 0); start();
+			wait(3000, () -> !pr.on() || pr.placed >= 60); t.check("chest_totem", t.player(w, p -> p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) && count(Items.TOTEM_OF_UNDYING) == 1 && pr.on(), t.player(w, p -> p.getOffhandItem().toString()) + " in hand, " + count(Items.TOTEM_OF_UNDYING) + " in the bag, " + told());
+			t.check("chest_armour", t.player(w, p -> p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(Items.DIAMOND_HELMET)) && count(Items.IRON_HELMET) == 1 && count(Items.LEATHER_HELMET) == 0, t.player(w, p -> p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).toString()) + " on, the worn one is in the bag: " + count(Items.IRON_HELMET));
+			int food = t.player(w, p -> p.getFoodData().getFoodLevel()); t.check("chest_food", pr.eaten > 0 && food >= 14 && count(Items.COOKED_BEEF) > 0 && count(Items.ROTTEN_FLESH) == 0, "food 9 -> " + food + ", eaten " + pr.eaten + ", beef left in the bag " + count(Items.COOKED_BEEF));
+			wait(20 * 400, () -> !pr.on()); t.check("chest_build_finished", pr.status.equals("complete"), told()); t.compare(w, "chest_care");
+		});
+	}
 	void run() {
 		scene("house", "house.litematic", true, (w, o) -> {
 			BlockPos far = ground(w, o.getX(), o.getY(), o.getZ() + 3), a = o.offset(-12, 0, 1), b = o.offset(-12, 0, 5), other = o.offset(-9, 0, 8); Map<Item, Integer> all = needed(), one = half(all, 0); one.put(Items.DIRT, 32);
