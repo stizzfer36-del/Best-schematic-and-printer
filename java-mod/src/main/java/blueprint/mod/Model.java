@@ -87,6 +87,7 @@ public final class Model {
 		@Override public void playSound(SoundEvent s, float v, float p) {}
 		@Override public boolean canSpawnSprintParticle() { return false; }
 		@Override protected void doWaterSplashEffect() {}
+		@Override protected boolean updateIsUnderwater() { return wasUnderwater = isEyeInFluid(net.minecraft.tags.FluidTags.WATER); } // the player class without the diving sound
 		@Override protected void pushEntities() {}
 		@Override protected void tickEffects() {}
 		@Override public void onUpdateAbilities() {}
