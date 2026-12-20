@@ -232,8 +232,18 @@ final class Gather {
 			if(local&&j.sight.get(p).is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
 			out.add(p);
 		}
-		out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
+		// like a player: take what sticks up first; digging into the floor leaves pits, and a drop under a covering block is hard to pick up
+		if(local)out.sort(Comparator.comparingInt(p->p.distManhattan(at)+(p.getY()<at.getY()?8:0)+(j.sight.solid(p.above())?16:0)));
+		else out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
 		return out;
+	}
+	/** After taking a ripe crop from farmland it puts a seed back, as a good neighbour does. */
+	void replant(BlockPos p,net.minecraft.world.level.block.state.BlockState was){
+		if(!(was.getBlock() instanceof CropBlock)||!j.level.getBlockState(p.below()).is(Blocks.FARMLAND)||!j.level.getBlockState(p).isAir())return;
+		Item seed=was.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:was.is(Blocks.CARROTS)?Items.CARROT:was.is(Blocks.POTATOES)?Items.POTATO:was.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
+		if(seed==null||j.count(seed)==0||!j.select(seed)||!aim(p.below()))return;
+		j.click(j.mc.options.keyUse);j.ticks(8);
+		j.say("replanted",p.toShortString());
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
 	static final Set<BlockPos> ours=new HashSet<>();
@@ -247,6 +257,9 @@ final class Gather {
 	/** Looks like somebody's work: touching a made block, or part of the owner's build. Left alone. */
 	boolean made(BlockPos p){
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
+		var own=j.sight.get(p);
+		if(own!=null&&own.getBlock() instanceof CropBlock)return false; // a ripe crop may be taken from a farm, it is planted again
+
 		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
@@ -322,7 +335,9 @@ final class Gather {
 			if(targets.isEmpty()&&lookAround())targets=candidates(need,false);
 			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
 			for(BlockPos p:targets){
-				if(!dig(p,false)&&!(approach(p)&&dig(p,false))){
+				var was=j.level.getBlockState(p);
+				if(dig(p,false)||approach(p)&&dig(p,false))replant(p,was);
+				else{
 
 					failed.add(p);
 					if(stone.contains(j.level.getBlockState(p).getBlock().asItem()))j.say("missed ore",p.toShortString()+" safe "+safe(p)+" hand "+j.mc.player.getMainHandItem());
@@ -366,7 +381,19 @@ final class Gather {
 		return j.count(need)>=amount;
 	}
 	Item planks(Item log){return item(BuiltInRegistries.ITEM.getKey(log).getPath().replaceFirst("_(log|stem)$","_planks"));}
+	/** A busy server can undo the clicks in the backpack grid; then it looks again and tries once more, as a player would. */
 	boolean craft(Item in,Item out,int[] slots){
+		int before=j.count(out);
+		for(int tries=0;tries<3;tries++){
+			if(craft1(in,out,slots))return true;
+			if(!j.dead)j.ticks(10); // the server may still be answering: count again before trying once more
+			if(j.dead||j.count(out)>before)return j.count(out)>before;
+			if(j.find(x->x.is(in)&&x.getCount()>=slots.length)<0)return false;
+			j.say("craft again",out+" (the grid did not hold)");
+		}
+		return false;
+	}
+	boolean craft1(Item in,Item out,int[] slots){
 		int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
 		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
 		var m=j.mc.player.inventoryMenu;

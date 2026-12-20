@@ -150,8 +150,9 @@ final class Survival {
 		for(var p:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,2,4)))
 			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||stations.contains(p)))return p.immutable();
 		if(j.count(block.asItem())==0)return null;
-		for(Direction dir:Direction.Plane.HORIZONTAL){
-			var p=at.relative(dir,2);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir())continue;
+		// two steps away on the same level first; standing in a dug hollow, one level up or down, or one or three steps away
+		for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,1,3})for(Direction dir:Direction.Plane.HORIZONTAL){
+			var p=at.relative(dir,far).above(dy);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir())continue;
 			if(j.place(p,block.defaultBlockState(),false)){stations.add(p);Gather.ours.add(p.immutable());return p;}
 		}
 		return null;
@@ -163,6 +164,10 @@ final class Survival {
 		return table!=null;
 	}
 	boolean open(BlockPos p,Class<?> type){
+		if(open1(p,type))return true;
+		j.ticks(10);return open1(p,type); // once more after a busy moment
+	}
+	boolean open1(BlockPos p,Class<?> type){
 		if(p==null||!g.aim(p)||j.mc.player.isCrouching())return false;
 		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
 		for(int t=0;t<40&&!owns(j.mc.gui.screen());t++)j.tick();
@@ -180,12 +185,27 @@ final class Survival {
 	}
 	boolean put(Item it,int slot){
 		var m=j.mc.player.containerMenu;
-		if(!m.getCarried().isEmpty())return false;
-		for(int i=m.slots.size()-36;i<m.slots.size();i++){
-			if(!m.getSlot(i).getItem().is(it))continue;
-			click(i,0,ContainerInput.PICKUP);click(slot,1,ContainerInput.PICKUP);
-			if(!m.getCarried().isEmpty())click(i,0,ContainerInput.PICKUP);
-			return m.getSlot(slot).getItem().is(it)||opening==FurnaceMenu.class&&slot==1;
+		boolean grid=opening!=FurnaceMenu.class;
+		// a busy server can undo a click (it sends the old contents back): wait for its answer and try again, as a player would
+		for(int tries=0;tries<3;tries++){
+			if(!m.getCarried().isEmpty()){ // a click was undone with the stack still in hand: put it back in the bag first
+				var held=m.getCarried();int back=-1;
+				for(int i=m.slots.size()-36;i<m.slots.size()&&back<0;i++){var q=m.getSlot(i).getItem();if(q.isEmpty()||ItemStack.isSameItemSameComponents(q,held)&&q.getCount()<q.getMaxStackSize())back=i;}
+				if(back<0)return false;
+				click(back,0,ContainerInput.PICKUP);j.ticks(3);
+				if(!m.getCarried().isEmpty())return false;
+			}
+			if(grid&&tries>0&&m.getSlot(slot).getItem().is(it))return true;
+			int from=-1;
+			for(int i=m.slots.size()-36;i<m.slots.size()&&from<0;i++)if(m.getSlot(i).getItem().is(it))from=i;
+			if(from<0)return false;
+			click(from,0,ContainerInput.PICKUP);click(slot,1,ContainerInput.PICKUP);
+			if(!m.getCarried().isEmpty())click(from,0,ContainerInput.PICKUP);
+			if(!grid)return m.getSlot(slot).getItem().is(it)||slot==1;
+			for(int t=0;t<10&&!m.getSlot(slot).getItem().is(it);t++)j.tick();
+			if(m.getSlot(slot).getItem().is(it))return true;
+			j.say("click undone","slot "+slot+" "+it+", cursor "+m.getCarried());
+			j.ticks(5);
 		}
 		return false;
 	}

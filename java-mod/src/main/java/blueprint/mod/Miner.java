@@ -206,10 +206,10 @@ final class Miner {
 
 	// ---- down, and the tunnels ----
 	void down() {
-		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0;
+		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0, best = Integer.MAX_VALUE;
 		while (j.feet().getY() != y) {
-			chores(); BlockPos me = j.feet(); List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; } // in pieces: further down nothing is known yet
-			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (++tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
+			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; } // in pieces: further down nothing is known yet
+			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
 			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
 		}
 	}
