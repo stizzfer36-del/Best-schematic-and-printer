@@ -79,9 +79,15 @@ final class Gather {
 		}
 		return true;
 	}
+	boolean routeSafe(BlockPos q){
+		if(!j.level.hasChunkAt(q)||Planner.harms(j.level.getBlockState(q),j.level.getBlockState(q.below())))return false;
+		if(!j.level.getFluidState(q).isEmpty())return false;
+		for(Direction d:Direction.Plane.HORIZONTAL)if(j.level.getFluidState(q.relative(d)).is(FluidTags.LAVA))return false;
+		return true;
+	}
 	boolean walk(BlockPos p,Planner.Flood f){
 		var path=f.path(p);
-		if(path==null||path.size()>64||!ground(p)||path.stream().anyMatch(q->!ground(q)))return false;
+		if(path==null||path.size()>64||!ground(p)||path.stream().anyMatch(q->!routeSafe(q)))return false;
 		return p.equals(j.feet())||j.walk(p,f);
 	}
 	boolean aim(BlockPos p){
@@ -145,7 +151,7 @@ final class Gather {
 		List<BlockPos> out=new ArrayList<>();
 		boolean local=j.survival.active&&!ready();
 		if(!local&&!ready())return out;
-		var center=j.feet(); int range=need==Items.WHEAT_SEEDS||logs?32:14;int examined=0;
+		var center=j.feet(); int range=need==Items.WHEAT_SEEDS||logs||need!=null&&new ItemStack(need).is(ItemTags.LOGS)?32:14;int examined=0;
 		for(var p:BlockPos.betweenClosed(local?center.offset(-range,-8,-range):BlockPos.min(a,b),local?center.offset(range,9,range):BlockPos.max(a,b))){
 			if((++examined&2047)==0)j.breathe();
 			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(j.feet())>48)continue;
@@ -209,7 +215,7 @@ final class Gather {
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(BlockPos p:candidates(need,false)){
-			if(!dig(p,false)&&!dig(p,false))failed.add(p);
+			if(!dig(p,false)&&!dig(p,false)){failed.add(p);if(need==Items.DIAMOND)j.say("missed ore",p.toShortString());}
 			if(j.count(need)>=amount)return true;
 		}
 		String name=BuiltInRegistries.ITEM.getKey(need).getPath();

@@ -57,6 +57,27 @@ final class Survival {
 		for(var e:j.want.entrySet())if(Steps.item(e.getValue())==it&&!Placement.secondHalf(e.getValue())&&!Placement.done(j.level.getBlockState(e.getKey()),e.getValue()))n++;
 		return n;
 	}
+	final Set<BlockPos> visited=new HashSet<>();
+	boolean explore(boolean woodSearch){
+		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||j.level.isDarkOutside())return false;
+		var at=j.feet();visited.add(at);
+		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
+		double best=-1;BlockPos goal=null;
+		for(var p:f.prev.keySet()){
+			if(f.cost.get(p)>38||p.distManhattan(at)<10||p.distManhattan(j.home)>60||!g.ground(p))continue;
+			double score=36;
+			for(var v:visited)score=Math.min(score,p.distManhattan(v));
+			if(score<8)continue;
+			for(Direction d:Direction.Plane.HORIZONTAL){
+				var q=p.relative(d);
+				if(woodSearch?j.level.getBlockState(q).is(BlockTags.LOGS):j.level.getBlockState(q).is(Blocks.SHORT_GRASS))score+=40;
+			}
+			score-=f.cost.get(p)*.18;
+			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+		}
+		if(goal==null)return false;
+		j.say("explore",goal.toShortString());return g.walk(goal,f);
+	}
 	boolean logs(int planks){
 		if(wood==null){
 			for(ItemStack s:j.bag())if(s.is(ItemTags.PLANKS)){wood=s.getItem();break;}
@@ -169,6 +190,16 @@ final class Survival {
 			if(!smelt(3)||!recipe(Items.BUCKET,Items.IRON_INGOT,null,Items.IRON_INGOT,null,Items.IRON_INGOT))return false;
 		}
 		if(it==Items.STICK)return sticks(n);
+		var pattern=Recipes.book.get(it);
+		if(pattern!=null){
+			if(!bench())return false;
+			int attempts=0;
+			while(j.count(it)<n&&attempts++<16){
+				for(var e:pattern.ingredients().entrySet())if(!supply(e.getKey(),e.getValue()))return false;
+				if(!recipe(it,pattern.grid()))return false;
+			}
+			return j.count(it)>=n;
+		}
 		return g.obtain(it,n,0);
 	}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
@@ -180,11 +211,18 @@ final class Survival {
 	String wheatFarm(){
 		g.busy=true;
 		try{
-			if(!wheatTools())return "Farm needs accessible wood or a hoe";
+			boolean equipped=wheatTools();
+			for(int pass=0;!equipped&&pass<5;pass++){
+				if(!explore(true))break;
+				if(j.count(Items.STICK)==0)wood=null;
+				equipped=wheatTools();
+			}
+			if(!equipped)return "Farm needs accessible wood or a hoe. Last action: "+j.pr().doing;
 			var beds=new ArrayList<BlockPos>();
 			for(var e:j.want.entrySet())if(e.getValue().is(Blocks.WHEAT))beds.add(e.getKey());
-			for(int scan=0;scan<3&&j.count(Items.WHEAT_SEEDS)<beds.size();scan++){int before=j.count(Items.WHEAT_SEEDS);g.obtain(Items.WHEAT_SEEDS,beds.size(),0);if(before==j.count(Items.WHEAT_SEEDS))break;}
+			for(int scan=0;scan<3&&j.count(Items.WHEAT_SEEDS)<beds.size();scan++){int before=j.count(Items.WHEAT_SEEDS);g.obtain(Items.WHEAT_SEEDS,beds.size(),0);if(before==j.count(Items.WHEAT_SEEDS)&&!explore(false))break;}
 			if(j.count(Items.WHEAT_SEEDS)<beds.size())return "Farm short of seeds: "+j.count(Items.WHEAT_SEEDS)+"/"+beds.size();
+			if(j.feet().distManhattan(j.home)>14){var flood=Planner.flood(j.level,j.feet(),j.feet(),64,null,1,j::breathe);if(!g.walk(j.home,flood))return "No safe return to field";}
 			for(var bed:beds){
 				if(j.level.getBlockState(bed).is(Blocks.WHEAT))continue;
 				if(!j.level.getBlockState(bed).isAir())return "Planting space blocked";
@@ -208,8 +246,8 @@ final class Survival {
 		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
 		vitals();
 		int needs=0;
-		Map<Item,Integer> bill=new LinkedHashMap<>();
-		for(var e:j.want.entrySet())if(!Placement.secondHalf(e.getValue())&&!Placement.done(j.level.getBlockState(e.getKey()),e.getValue()))bill.merge(Steps.item(e.getValue()),1,Integer::sum);
+		Map<Item,Integer> bill=j.pl==null?Map.of():j.pl.materials(j.level);
+		j.say("stock plan",Recipes.plan(bill,j.bag()).toString());
 		for(var entry:bill.entrySet())needs+=Math.max(0,entry.getValue()-j.count(entry.getKey()));
 		j.say("survival",j.level.getDefaultClockTime()%24000+" ticks, health "+j.mc.player.getHealth()+", food "+j.mc.player.getFoodData().getFoodLevel()+", missing "+needs+" across "+bill.size()+" materials");
 		j.eat();
