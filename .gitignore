@@ -3,3 +3,4 @@ build/
 run/
 runs/
 logs/last-*
+snap-*/
