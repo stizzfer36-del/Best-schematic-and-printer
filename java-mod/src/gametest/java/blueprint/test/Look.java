@@ -57,15 +57,15 @@ final class Look {
 	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(normal()); t.check("layout_" + name + "_" + wide, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); }
 
 	// ---- pictures ----
-	/** The window changes size only a few times and only with no page open: the game's Vulkan side lost the graphics device when it changed often. */
+	/** One window size per client, set at the title screen: the game's Vulkan side lost the graphics device when the size changed inside a world. */
+	private Size window() { String[] x = ModTest.env("BP_PART", "854x480").split("x"); int a = Integer.parseInt(x[0]), b = Integer.parseInt(x[1]); Size s = new Size(a, b, max(a, b)); size(s); ctx.waitTicks(20); return s; }
 	void pictures() throws Exception {
-		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING);
+		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING); window();
 		try (TestSingleplayerContext w = t.world()) {
-			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false"); BlockPos start = ctx.computeOnClient(c -> c.player.blockPosition());
+			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false");
 			ctx.runOnClient(c -> c.options.menuBackgroundBlurriness().set(0));
-			for (String win : ModTest.env("BP_PART", "854x480").split("\\+")) {
-				String[] x = win.split("x"); size(new Size(Integer.parseInt(x[0]), Integer.parseInt(x[1]), 2)); t.tp(w, start); ctx.waitTicks(5);
-				if (BlueprintMod.placement != null) { t.menu(); t.press("Clear"); t.closeMenu(); }
+			{
+				size(normal());
 				t.menu(); everySize("menu-empty"); t.pick(LONG); t.press("Import"); everySize("menu-loaded"); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
 				t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
 				LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
@@ -122,9 +122,9 @@ final class Look {
 	private long settled(int maxTicks) { int q = -1, r = -1; long last = System.nanoTime(); for (int i = 0; i < maxTicks; i++) { int a = ctx.computeOnClient(c -> BlueprintMod.ghost.quads()), b = BlueprintMod.ghost.rebuilds; if (a != q || b != r) { q = a; r = b; last = System.nanoTime(); } else if (a > 0 && System.nanoTime() - last > 3_000_000_000L) break; ctx.waitTick(); } return last; }
 
 	void speed(String file) {
+		Size s = window();
 		try (TestSingleplayerContext w = t.world()) {
 			for (String c : List.of("gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) w.getServer().runCommand(c);
-			String[] win = ModTest.env("BP_PART", "854x480").split("x"); Size s = new Size(Integer.parseInt(win[0]), Integer.parseInt(win[1]), max(Integer.parseInt(win[0]), Integer.parseInt(win[1]))); size(s);
 			ctx.runOnClient(c -> { c.options.renderDistance().set(12); c.options.framerateLimit().set(260); c.options.enableVsync().set(false); }); ctx.waitTicks(100); w.getConnection().waitForChunksRender();
 			result.addProperty("window", s.toString()); measure("noBlueprint", 100);
 			t.menu(); t.pick(file); int from = stamps; long t0 = System.nanoTime(); t.press("Import"); t.closeMenu(); long shown = settled(6000); result.addProperty("secondsUntilGhostComplete", Math.round((shown - t0) / 1e7) / 100.0); JsonObject b = sum(from); result.add("whileBuildingGhost", b); System.out.println("BPFPS complete after " + (shown - t0) / 1e9 + " s, " + b);
