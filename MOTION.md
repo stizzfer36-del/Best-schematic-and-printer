@@ -30,7 +30,7 @@ Gap jumps, taking off 0 to 1.2 blocks before the last possible point in steps of
 | 4 | none | only the very last |
 
 Turning speed, same house, one run each: 540°/s 87 s, 900°/s 82 s, 1400°/s 72 s. 900 is used: one run each is too few to
-call 1400 better, and it makes the camera sharper. Careful mode turns at 360°/s.
+call 1400 better, and it makes the camera sharper.
 
 ## What the Printer does with that
 - Walks short steps, sprints on clear stretches, sprint-jumps only on long clear ones, crouches at edges and at blocks that open.
@@ -46,14 +46,21 @@ reach, walking speed, camera speed and ticks from choice to click.
 - Builds a free-hanging deck crouched, leaning out over the edge (bridge fixture: 57/57 in 33 s, no temporary blocks, one run;
   the old way was stopped at 44 s with 47 placed and 8 temporary blocks, so its full time is not known).
 
+- A platform above reach: up once on one pillar, stays on top, places outward and backwards, comes down once, removes the pillar.
+- Scaffolds start small: a jump first, then the lowest pillar that may work, one block higher when the click fails, stairs last.
+- In reach of one spot it goes round one way instead of back and forth, and leaves the camera where it is when the work is in view.
+
 Left out: holding the button (slower, see above), and bridging or pillaring only as a way to travel.
 
 ## Speed profiles (`Feel.java`, saved in `config/blueprint-feel.json`)
-| | gait | turn °/s | smooth ms | ticks between clicks | rest ticks | looks ahead | vary |
-|---|---|---|---|---|---|---|---|
-| calm (one block at a time) | walk | 360 | 120 | 4 | 2 | 0 | 10% |
-| normal | sprint | 540 | 80 | 2 | 2 | 3 blocks | 10% |
-| fast | sprint and jump | 900 | 40 | 0 | 0 | 4 blocks | 10% |
+| | gait | turn °/s | smooth ms | ticks between clicks | rest ticks | looks ahead | vary | ticks per move in the inventory |
+|---|---|---|---|---|---|---|---|---|
+| calm | walk | 360 | 120 | 4 | 2 | 0 | 10% | 6 |
+| normal | sprint | 540 | 80 | 2 | 2 | 3 blocks | 10% | 4 |
+| fast (default) | sprint and jump | 900 | 40 | 0 | 0 | 4 blocks | 10% | 3 |
+
+All profiles place the same way: in a flow, each block checked against the server's answer, wrong ones taken out and placed again.
+House, 174 blocks, one run each: fast 63 s, normal 80 s, calm 84 s. The old careful mode took 288 s.
 
 Own values: getters and setters of the same names in `printer.feel`; `printer.pick(profile)` chooses.
 The turning formula, computed at 60 pictures a second: no turn goes past its end; a 45° turn settles in 317, 233 and 167 ms
@@ -83,3 +90,9 @@ expected against walked. Every choice is in `decisions.jsonl` ("choice"). 0 = al
 | Scaffolding | clicked crouched it goes on the clicked side, standing it goes on top of the column or ahead | works out the spot by the game's own rule | furniture, both speeds |
 | Leaves | can decay | placed as "persistent" by hand | cane bay, with random growth switched off |
 | Hoppers, chests, levers | open or switch when clicked | crouches first | cane bay, redstone |
+
+## Mistakes on purpose (off unless switched on)
+Three kinds: looks a little past the block and comes back; holds a key a moment too long at a stop and steps back; clicks into
+the air a moment early. 12 to 24 s apart, never the same kind twice running, never on a platform, a pillar or at an edge. Only
+in a single-player world that is not open to others; everywhere else the switch does nothing and the menu says why.
+Logged in `decisions.jsonl` as "mistake on purpose".
