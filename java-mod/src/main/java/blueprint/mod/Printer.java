@@ -127,6 +127,7 @@ public final class Printer {
 		Job(Minecraft mc, Placement pl, String place) {
 			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; want = pl == null ? Map.of() : Map.copyOf(pl.visible); thread.setDaemon(true);
 			for (BlockPos p : want.keySet()) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); }
+			if (pl == null) { x0 = x1 = goal.getX(); z0 = z1 = goal.getZ(); }
 		}
 
 		@Override public void run() {
@@ -221,9 +222,10 @@ public final class Printer {
 
 		private Moves moves; Moves moves() { if (moves == null) moves = new Moves(this, track.model(mc)); moves.mayPlace = maySpan && goal != null; moves.careful = !fast; return moves; }
 		/** Anywhere the character can get to: by plain walking when that is enough, otherwise by jumps, ladders, water and so on. */
-		boolean reach(BlockPos to) {
+		boolean reach(BlockPos to) { for (int i = 0; ; i++) { boolean ok = reach1(to); if (!track.knocked || i > 4) return ok && !track.knocked; knocked(); } } // pushed in the last moment: go again
+		private boolean reach1(BlockPos to) {
 			home = feet(); Planner.Flood now = around(feet(), null, to); Moves m = moves(); way = "";
-			if (!m.careful && now.contains(to) && Planner.standable(level, to)) { List<Vec3> c = new ArrayList<>(); for (BlockPos p : now.path(to)) c.add(Vec3.atBottomCenterOf(p).add(0, Planner.floorY(level, p) - p.getY(), 0)); byModel = track.model(mc).ticks(mc.player.position(), corners(c), fast); way = "plain walking"; boolean ok = walk(to, now); if (!ok) way += " did not get there"; return ok; }
+			if (now.contains(to) && Planner.standable(level, to) && (!m.careful || now.path(to).stream().noneMatch(this::edge))) { List<Vec3> c = new ArrayList<>(); for (BlockPos p : now.path(to)) c.add(Vec3.atBottomCenterOf(p).add(0, Planner.floorY(level, p) - p.getY(), 0)); byModel = track.model(mc).ticks(mc.player.position(), corners(c), fast); way = "plain walking"; boolean ok = walk(to, now); if (!ok) way += " did not get there"; return ok; }
 			boolean ok = m.go(to); way = ok ? m.took : m.why; byModel = m.expected; return ok;
 		}
 		/** Leaves out what lies on a straight level line. */

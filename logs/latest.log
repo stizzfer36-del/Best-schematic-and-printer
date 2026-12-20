@@ -1,21 +1,3 @@
-[22:14:55] [main/INFO]: [STDOUT]: place	rounds	stayed right 20 ticks	average off	worst off	top blocks/s
-[22:14:55] [main/INFO]: [STDOUT]: grass	100	100	0.00000	0.00000	6.22940
-[22:14:56] [main/INFO]: [STDOUT]: blocks and gaps	100	100	0.00000	0.00000	6.19367
-[22:14:56] [main/INFO]: [STDOUT]: slabs	100	100	0.00000	0.00000	6.06604
-[22:14:56] [main/INFO]: [STDOUT]: stairs	100	100	0.00000	0.00000	6.34576
-[22:14:57] [main/INFO]: [STDOUT]: fences and walls	100	100	0.00000	0.00000	5.99962
-[22:14:57] [main/INFO]: [STDOUT]: carpet and snow	100	100	0.00000	0.00000	5.78371
-[22:14:57] [main/INFO]: [STDOUT]: ladders	100	100	0.00000	0.00000	6.26078
-[22:14:57] [main/INFO]: [STDOUT]: scaffolding	100	100	0.00000	0.00000	6.38473
-[22:14:58] [main/INFO]: [STDOUT]: water	100	100	0.00000	0.00000	4.73541
-[22:14:58] [main/INFO]: [STDOUT]: flowing water	100	100	0.00000	0.00000	6.42989
-[22:14:58] [main/INFO]: [STDOUT]: soul sand	100	100	0.00000	0.00000	3.47445
-[22:14:58] [main/INFO]: [STDOUT]: ice	100	100	0.00000	0.00000	9.41029
-[22:14:59] [main/INFO]: [STDOUT]: slime	100	100	0.00000	0.00000	6.92120
-[22:14:59] [main/INFO]: [STDOUT]: honey	100	100	0.00000	0.00000	1.58558
-[22:14:59] [main/INFO]: [STDOUT]: low ceiling	100	100	0.00000	0.00000	5.34890
-[22:14:59] [main/INFO]: [STDOUT]: cobweb and berries	100	100	0.00000	0.00000	5.23780
-[22:14:59] [main/INFO]: [STDOUT]: speed potion	100	100	0.00000	0.00000	6.56901
-[22:15:00] [main/INFO]: [STDOUT]: jump potion	100	100	0.00000	0.00000	6.15679
-[22:15:00] [main/INFO]: [STDOUT]: slow falling	100	100	0.00000	0.00000	5.41787
-[22:15:00] [main/INFO]: [STDOUT]: 1900 of 1900 rounds right; a copy takes 300 us, 20 ticks 1050 us
+[22:27:36] [main/INFO]: [STDOUT]: course	good	seconds	blocks/s	off at the end	model's time	knocks	end
+[22:28:03] [main/INFO]: [STDOUT]: 0 courses not all good
+kind, ticks ahead	n	average	95%	worst

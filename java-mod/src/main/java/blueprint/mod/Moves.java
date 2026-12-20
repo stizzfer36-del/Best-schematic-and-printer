@@ -48,9 +48,9 @@ final class Moves {
 	boolean careful; private double ux, uz, d;
 	/** stop: come to rest on g. Used for trying out and for doing. */
 	int keys(Model.State s, Node a, Node g, boolean stop, boolean run, float yaw) {
-		double dx = g.x() - s.x(), dz = g.z() - s.z(), dy = g.y - s.y(); d = Math.hypot(dx, dz); ux = d < .01 ? 0 : dx / d; uz = d < .01 ? 0 : dz / d;
+		double dx = g.x() - s.x(), dz = g.z() - s.z(), dy = g.y - s.y(); if (dy < -.3 && s.ground() && level.getBlockState(a.cell.below()).getBlock() instanceof LadderBlock) { Direction o = level.getBlockState(a.cell.below()).getValue(LadderBlock.FACING); dx += o.getStepX() * .15; dz += o.getStepZ() * .15; } /* in the middle of its cell the character still stands on the ladder's upper edge */ d = Math.hypot(dx, dz); ux = d < .01 ? 0 : dx / d; uz = d < .01 ? 0 : dz / d;
 		boolean column = a.cell.getX() == g.cell.getX() && a.cell.getZ() == g.cell.getZ(), scaffold = level.getBlockState(BlockPos.containing(s.x(), s.y() - .01, s.z())).is(Blocks.SCAFFOLDING) || level.getBlockState(BlockPos.containing(s.x(), s.y() + .01, s.z())).is(Blocks.SCAFFOLDING); int k = 0;
-		if (column) { if (d > .2) k = Model.toward(dx, dz, yaw, false); return k | (dy > .01 ? Model.JUMP : scaffold || g.kind == 'w' ? Model.SNEAK : 0); }
+		if (column) { if (d > (s.ground() && dy < -.3 ? .02 : .2)) k = Model.toward(dx, dz, yaw, false); return k | (dy > .01 ? Model.JUMP : scaffold || g.kind == 'w' ? Model.SNEAK : 0); }
 		double along = s.vx() * ux + s.vz() * uz, sx = s.vx() - along * ux, sz = s.vz() - along * uz; boolean low = a.low || g.low || careful && s.ground() && (cliff(g) || cliff(a));
 		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, 14) : s; boolean over = stop && (r.x() - s.x()) * ux + (r.z() - s.z()) * uz >= d - .03;
 		if (!over && d > .03) k = Model.toward(ux * .25 - sx, uz * .25 - sz, yaw, run && !low && (!stop || d > 1.2));
