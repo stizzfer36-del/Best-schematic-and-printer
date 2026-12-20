@@ -30,7 +30,7 @@ public final class Placement {
 		for (BlockPos a : bp.air) { BlockPos p = turn(a); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); }
 		BlockPos o = origin.offset(-x, 0, -z); world.clear(); visible.clear(); air.clear(); minY = Integer.MAX_VALUE; maxY = Integer.MIN_VALUE;
 		for (var e : t.entrySet()) {
-			BlockPos p = e.getKey().offset(o).immutable(); BlockState s = e.getValue().state().mirror(mirror).rotate(rotation);
+			BlockPos p = e.getKey().offset(o).immutable(); BlockState s = e.getValue().state().mirror(mirror).rotate(rotation); if (s.is(Blocks.BUBBLE_COLUMN)) s = Blocks.WATER.defaultBlockState(); // water over soul sand or magma: the game makes the bubbles
 			world.put(p, s); minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
 			if (hidden.contains(e.getValue().region()) || !inLayer(p.getY()) || !inPart(p)) continue;
 			visible.put(p, s);
@@ -45,7 +45,7 @@ public final class Placement {
 		return partA == null || partB == null || p.getX() >= Math.min(partA.getX(), partB.getX()) && p.getX() <= Math.max(partA.getX(), partB.getX()) && p.getZ() >= Math.min(partA.getZ(), partB.getZ()) && p.getZ() <= Math.max(partA.getZ(), partB.getZ());
 	}
 	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
-	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || Steps.grown(now, want); }
+	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.is(Blocks.BUBBLE_COLUMN) && want.is(Blocks.WATER) && want.getFluidState().isSource() || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || Steps.grown(now, want); }
 
 	/** Unloaded is its own answer, never air. */
 	public static Diff diff(Level l, BlockPos p, BlockState want) {

@@ -74,7 +74,7 @@ final class Steps {
 	}
 	static boolean unsupported(BlockState s) { return item(s) == net.minecraft.world.item.Items.AIR || s.getBlock() instanceof LiquidBlock || wet(s) && !pours(s); }
 	/** A loose source: poured from a bucket. Flowing cells are never placed, the game makes them. */
-	static boolean source(BlockState s) { return s != null && s.getBlock() instanceof LiquidBlock && s.getFluidState().isSource(); }
+	static boolean source(BlockState s) { return s != null && (s.getBlock() instanceof LiquidBlock || s.is(Blocks.BUBBLE_COLUMN)) && s.getFluidState().isSource(); }
 	static net.minecraft.world.item.Item bucket(BlockState s) { return s.is(Blocks.LAVA) ? net.minecraft.world.item.Items.LAVA_BUCKET : net.minecraft.world.item.Items.WATER_BUCKET; }
 	private static final java.lang.reflect.Method HOLDS, PASSES, DROP, FIND;
 	static {

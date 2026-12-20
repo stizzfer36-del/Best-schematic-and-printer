@@ -33,7 +33,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("care")) care(); else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("care")) care(); else if (TEST.equals("living")) living(); else if (TEST.equals("gates")) gates(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
 		try {
@@ -107,7 +107,7 @@ public class ModTest implements FabricClientGameTest {
 			if (pre > 0) { var want = Map.copyOf(BlueprintMod.placement.visible); w.getServer().runOnServer(s -> want.entrySet().stream().filter(e -> e.getKey().getY() < floor + pre && !(e.getValue().getBlock() instanceof net.minecraft.world.level.block.DoorBlock)).sorted(Comparator.comparingInt(e -> e.getKey().getY())).forEach(e -> w.getConnection().getServerLevel().setBlock(e.getKey(), e.getValue(), 2 | 16))); ctx.waitTicks(10); result.addProperty("layersPlacedByTest", pre); }
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
-			give(w, 0); if (!env("BP_SWEEP", "").isEmpty()) { BlueprintMod.printer.fastTurn = Integer.parseInt(env("BP_SWEEP", "900")); BlueprintMod.printer.fastPull = 10 * BlueprintMod.printer.fastTurn; } menu(); if (env("BP_FAST", "0").equals("1")) press("Speed"); check("speed", BlueprintMod.printer.fast == env("BP_FAST", "0").equals("1"), BlueprintMod.printer.fast); press("I've confirmed"); ctx.takeScreenshot("2-menu"); press("Start Printer"); ctx.waitTicks(3);
+			give(w, 0); if (!env("BP_SWEEP", "").isEmpty()) { BlueprintMod.printer.fastTurn = Integer.parseInt(env("BP_SWEEP", "900")); BlueprintMod.printer.fastPull = 10 * BlueprintMod.printer.fastTurn; } menu(); if (env("BP_FAST", "0").equals("1") != BlueprintMod.printer.fast) press("Speed"); check("speed", BlueprintMod.printer.fast == env("BP_FAST", "0").equals("1"), BlueprintMod.printer.fast); press("I've confirmed"); ctx.takeScreenshot("2-menu"); press("Start Printer"); ctx.waitTicks(3);
 			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000);
 			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
@@ -181,6 +181,50 @@ public class ModTest implements FabricClientGameTest {
 	private static int has(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.Item i) { int n = 0; for (var s : p.getInventory().getNonEquipmentItems()) if (s.is(i)) n += s.getCount(); return n; }
 	private static net.minecraft.world.item.ItemStack on(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.entity.EquipmentSlot s) { return p.getItemBySlot(s); }
 	private boolean until(int ticks, java.util.function.BooleanSupplier ok) { for (int i = 0; i < ticks; i++) { if (ok.getAsBoolean()) return true; ctx.waitTick(); } return false; }
+
+	private static net.minecraft.resources.Identifier id(String s) { return net.minecraft.resources.Identifier.parse(s.contains(":") ? s : "minecraft:" + s); }
+	/** Small living-things fixtures, side by side in one world: the Printer builds each from bare ground, then commands feed it and the result is counted. Lines of fixtures/living.tsv, chosen with BP_LIST. */
+	private void living() throws Exception {
+		Printer pr = BlueprintMod.printer; Set<String> only = new HashSet<>(List.of(env("BP_LIST", "").trim().split("[ ,]+"))); only.remove(""); int n = 0; List<String> table = new ArrayList<>();
+		try (TestSingleplayerContext w = world()) {
+			var srv = w.getServer(); for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) srv.runCommand(c);
+			for (String line : Files.readAllLines(Path.of(System.getenv("BP_FIXTURES")).resolve("living.tsv"))) {
+				String[] a = line.split("\t", -1); if (!only.isEmpty() && !only.contains(a[0])) continue; String name = a[0]; n++; String row = name; int before = failed.size();
+				try {
+					srv.runCommand("gamerule random_tick_speed 3"); srv.runCommand("clear @a"); srv.runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(48 * n, srv.computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender();
+					ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve("skill-" + name + ".nbt")); } catch (Exception e) { throw new IllegalStateException(e); } }); give(w, 0); pr.fast = true; if (n == 1) { menu(); press("I've confirmed"); closeMenu(); }
+					Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin; menu(); press("Start Printer"); long t = System.nanoTime(); waitPrinter(6000); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(5); long sec = (System.nanoTime() - t) / 1_000_000_000L;
+					List<String> bad = new ArrayList<>(); int aged = 0; for (var e : want.entrySet()) { BlockState s = server(w, e.getKey()); boolean ok = srv.computeOnServer(x -> Placement.diff(w.getConnection().getServerLevel(), e.getKey(), e.getValue()) == Placement.Diff.CORRECT); if (!ok) bad.add(e.getKey().subtract(o).toShortString() + " want " + e.getValue() + " got " + s); else if (!s.equals(e.getValue())) aged++; }
+					check(name + "_built", bad.isEmpty() && pr.status.equals("complete"), (want.size() - bad.size()) + "/" + want.size() + " (" + aged + " right but already grown, wetter or bubbling), " + sec + " s, clicks " + pr.clicks + ", helpers " + pr.helpers + ", " + pr.status + " " + pr.problems.stream().limit(6).toList() + " " + bad.stream().limit(6).toList()); row += " | " + (want.size() - bad.size()) + "/" + want.size() + " in " + sec + " s";
+					look(); ctx.takeScreenshot("skill-" + name + "-built"); for (String c : a[2].split("\\|")) { if (c.isBlank()) continue; if (c.startsWith("wait ")) { ctx.waitTicks(Integer.parseInt(c.substring(5).trim())); continue; } srv.runCommand(there(c, o)); }
+					int max = Integer.parseInt(a[1]); boolean all = false; List<String> said = new ArrayList<>(); int at = 0; for (; at <= max && !all; at += 20) { ctx.waitTicks(20); all = true; said.clear(); for (String c : a[3].split("\\|")) { String r = measure(w, o, want, c); said.add(r); all &= r.startsWith("ok"); } }
+					check(name + "_ran", all, "after " + at + " ticks: " + said); ctx.takeScreenshot("skill-" + name + "-ran"); row += " | " + (all ? "ran" : "DID NOT RUN") + " " + said;
+				} catch (Throwable e) { check(name + "_error", false, e); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); row += " | " + e; }
+				table.add((failed.size() == before ? "pass " : "FAIL ") + row); System.out.println("BPSKILL " + table.getLast());
+			}
+		}
+	}
+	/** {x,y,z} as a block, {x,y,z,+} as the middle of it. */
+	private static String there(String c, BlockPos o) { var m = java.util.regex.Pattern.compile("\\{(\\d+),(\\d+),(\\d+)(,\\+)?}").matcher(c); return m.replaceAll(r -> { double h = r.group(4) == null ? 0 : .5; int x = o.getX() + Integer.parseInt(r.group(1)), y = o.getY() + Integer.parseInt(r.group(2)), z = o.getZ() + Integer.parseInt(r.group(3)); return h == 0 ? x + " " + y + " " + z : (x + h) + " " + y + " " + (z + h); }); }
+	private static BlockPos at(String s, BlockPos o) { String[] q = s.split(","); return o.offset(Integer.parseInt(q[0]), Integer.parseInt(q[1]), Integer.parseInt(q[2])); }
+	private String measure(TestSingleplayerContext w, BlockPos o, Map<BlockPos, BlockState> want, String c) {
+		String[] a = c.split(" "); return w.getServer().computeOnServer(s -> {
+			var l = w.getConnection().getServerLevel(); var all = l.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new net.minecraft.world.phys.AABB(o).inflate(24)); java.util.function.Predicate<net.minecraft.world.entity.Entity> kind = e -> BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals(a[1]); String says; boolean ok;
+			switch (a[0]) {
+				case "block" -> { BlockState b = l.getBlockState(at(a[1], o)); says = b.toString(); ok = Arrays.stream(a[2].split(",(?![^\\[]*])")).anyMatch(x -> { String[] q = x.replace("]", "").split("\\["); if (!BuiltInRegistries.BLOCK.getKey(b.getBlock()).equals(id(q[0]))) return false; if (q.length > 1) for (String p : q[1].split(",")) if (!b.toString().contains(p)) return false; return true; }); }
+				case "item" -> { int k = 0; if (l.getBlockEntity(at(a[1], o)) instanceof net.minecraft.world.Container x) for (int i = 0; i < x.getContainerSize(); i++) if (List.of(a[2].split(",")).contains(BuiltInRegistries.ITEM.getKey(x.getItem(i).getItem()).getPath())) k += x.getItem(i).getCount(); says = k + " " + a[2] + " in the chest"; ok = k >= Integer.parseInt(a[3]); }
+				case "drops" -> { int k = 0; for (var e : all) if (e instanceof net.minecraft.world.entity.item.ItemEntity i && BuiltInRegistries.ITEM.getKey(i.getItem().getItem()).getPath().equals(a[1])) k += i.getItem().getCount(); says = k + " " + a[1] + " on the ground"; ok = k >= Integer.parseInt(a[2]); }
+				case "above" -> { double y = -99; for (var e : all) if (e instanceof net.minecraft.world.entity.item.ItemEntity i && BuiltInRegistries.ITEM.getKey(i.getItem().getItem()).getPath().equals(a[1])) y = Math.max(y, e.getY() - o.getY()); says = a[1] + " at height " + y; ok = y >= Double.parseDouble(a[2]); }
+				case "mobs" -> { long k = all.stream().filter(kind).filter(net.minecraft.world.entity.Entity::isAlive).count(); int m = Integer.parseInt(a[2]); says = k + " " + a[1]; ok = m == 0 ? k == 0 : k >= m; }
+				case "baby" -> { long k = all.stream().filter(kind).filter(e -> e instanceof net.minecraft.world.entity.LivingEntity x && x.isBaby()).count(); says = k + " young " + a[1]; ok = k >= Integer.parseInt(a[2]); }
+				case "inside" -> { var box = net.minecraft.world.phys.AABB.encapsulatingFullBlocks(at(a[2], o), at(a[3], o)); long k = all.stream().filter(kind).filter(e -> !box.contains(e.position())).count(); says = k + " " + a[1] + " outside"; ok = k == 0; }
+				case "holds" -> { int k = 0; for (var e : all) if (kind.test(e) && e instanceof net.minecraft.world.entity.npc.InventoryCarrier x) for (int i = 0; i < x.getInventory().getContainerSize(); i++) if (List.of(a[2].split(",")).contains(BuiltInRegistries.ITEM.getKey(x.getInventory().getItem(i).getItem()).getPath())) k += x.getInventory().getItem(i).getCount(); says = k + " " + a[2] + " in the bag of the " + a[1]; ok = k >= Integer.parseInt(a[3]); }
+				case "grew", "wet", "planted" -> { int k = 0, of = 0; for (BlockPos p : BlockPos.betweenClosed(at(a[1], o), at(a[2], o))) { BlockState was = want.get(p), b = l.getBlockState(p); if (was == null) continue; if (a[0].equals("wet")) { if (was.is(net.minecraft.world.level.block.Blocks.FARMLAND)) { of++; if (b.is(was.getBlock()) && b.getValue(net.minecraft.world.level.block.FarmlandBlock.MOISTURE) == 7) k++; } continue; } if (a[0].equals("planted")) { of++; if (b.is(was.getBlock())) k++; continue; } var g = b.getProperties().stream().filter(x -> x.getName().equals("age")).findFirst().orElse(null); if (g == null && b.getBlock() == was.getBlock()) continue; of++; boolean more = b.getBlock() != was.getBlock() && !b.isAir() || l.getBlockState(p.above()).is(b.getBlock()) && !b.isAir() || g instanceof net.minecraft.world.level.block.state.properties.IntegerProperty x && was.hasProperty(x) && b.getValue(x) > was.getValue(x); if (more) k++; } says = k + " of " + of + " " + a[0]; ok = k >= Integer.parseInt(a[3]); }
+				default -> throw new IllegalArgumentException(c);
+			}
+			return (ok ? "ok " : "NOT ") + says;
+		});
+	}
 
 	/** Looking after the character in the middle of a build. Hurting, hunger and the things in the bag come from commands; everything else the Printer does by itself. */
 	private void care() {
