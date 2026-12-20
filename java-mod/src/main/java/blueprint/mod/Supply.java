@@ -80,11 +80,11 @@ final class Supply {
 	private static String name(Item i) { return new ItemStack(i).getHoverName().getString(); }
 
 	private interface Need { void at(BlockPos p, Item i, int n); }
-	/** When its turn comes in the order of work: thing by thing, each from the lowest layer up. */
-	private long turn(BlockPos p) { return (j.things == null || !j.things.of.containsKey(p) ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
+	/** When its turn comes in the order of work: thing by thing, each from the lowest layer up. Loose lava is poured after all blocks. */
+	private long turn(BlockPos p) { return (Steps.source(j.want.get(p)) && Steps.bucket(j.want.get(p)) == Items.LAVA_BUCKET ? 1L << 62 : j.things == null || !j.things.of.containsKey(p) ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
 	/** Everything still missing, in the order it gets built. Water counts as one water bucket. */
 	private void needs(Need f) {
-		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
+		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.removeIf(p -> Steps.unsupported(j.want.get(p)) && !Steps.source(j.want.get(p))); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
 		for (BlockPos p : order) {
 			if ((++k & 255) == 0) j.breathe(); BlockState w = j.want.get(p), s = j.level.getBlockState(p); if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w) || j.sent.containsKey(p) || j.tries.getOrDefault(p, 0) >= 12) continue;
 			boolean grow = Steps.canGrow(s, w);

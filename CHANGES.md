@@ -1,5 +1,25 @@
 # Versions
 
+## 0.6.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- A new menu: sorted into groups, with a tooltip for every button. Profiles, small mistakes and "Look after me" (food, rest, totem, armour, order in the bag) have switches now; no file to edit any more.
+- The ghost shows what is missing (blue), wrong (red cross), turned the wrong way (yellow stripes) and too much (purple bar).
+- A status panel while it builds: progress, what it is building and why, missing items, time left, health.
+- Machines: pistons, observers, rails, hoppers, crafters, flying machines, doors, generators. They stay still while they are being built.
+- TNT goes in last, so that nothing lights it during the build. Dupers are built exactly to their design; nothing is run or judged.
+- The auto regear builds completely: loose blocks in the air go last, and lava may rest on a sign.
+- Small mistakes (off until you switch them on) also work in a LAN world you opened and on servers where you are an operator.
+
+Good to know
+- Carry a stack of dirt for anything that does not stand on the ground.
+- The way it moves is still that of 0.5.0: scaffolding loops and camera snaps are being worked on for the next version.
+- The shopping list can miss the second half of a half-finished block (glow lichen on two sides, a double slab). If it stops and asks for one more, carry one more and press Start again. Fixed in the next version.
+- 0.5.0 and this one can push against their own block for a few seconds at a corner.
+
+Not tested
+- A real server. The ghost's speed was not measured. Whether the regear works when you use it.
+
 ## 0.5.0 (2026-12-20) for Minecraft 26.4.1
 
 New

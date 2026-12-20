@@ -8,14 +8,27 @@ import net.minecraft.client.gui.screens.Screen;
 
 /** What the saved auction and order pages add up to. */
 public final class MarketScreen extends Screen {
-	static List<MarketStats.Row> rows = List.of(); static String note = ""; private static int sort, from;
+	static List<MarketStats.Row> rows = List.of(); static String note = ""; private static int sort;
 	private static final String[] SORTS = {"profit", "jump", "gone", "name"};
 	public MarketScreen() { super(BlueprintMod.t("market")); }
 	@Override public boolean isPauseScreen() { return false; }
-	private void b(int x, int w, String key, Runnable r, Object... a) { addRenderableWidget(Button.builder(BlueprintMod.t(key, a), q -> { r.run(); clearWidgets(); init(); }).bounds(x, 22, w, 18).build()); }
+	private static final String[][] HEAD = {{"Item", "item"}, {"Low", "low"}, {"Order", "order"}, {"Gain", "gain"}, {"Median", "median"}, {"Change", "change"}, {"Gone", "gone"}, {"Hours", "hours"}};
+	private Button b(String key, Runnable r, Object... a) { return Button.builder(BlueprintMod.t(key, a), q -> { r.run(); if (minecraft.gui.screen() == this) { clearWidgets(); init(); } }).tooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))).size(10, 18).build(); }
+	private <T extends AbstractWidget> T put(T w, int x, int y) { w.setPosition(x, y); return addRenderableWidget(w); }
+	private static String[] texts(MarketStats.Row q) { return new String[]{q.item.replace("minecraft:", "").replace('_', ' '), n(q.low), n(q.order), n(q.margin()), n(q.median), q.before == 0 ? "-" : Math.round(q.jump() * 100) + "%", "" + q.gone, n(q.hours)}; }
 	@Override protected void init() {
-		load(); b(8, 90, "msort", () -> { sort = (sort + 1) % 4; from = 0; }, SORTS[sort]); b(100, 90, "mcsv", this::export); b(192, 20, "prev", () -> from = Math.max(0, from - 10)); b(214, 20, "next", () -> { if (from + 10 < rows.size()) from += 10; });
-		b(236, 130, "mwatch", () -> Market.everywhere = !Market.everywhere, Market.everywhere ? "any server" : "DonutSMP only");
+		load(); final int m = 8, in = width - 2 * m; put(new Parts.Label(font, title.getString(), in, 10, 0xFFFFFFFF, 0, false), m, 5);
+		List<Button> l = List.of(b("mback", () -> minecraft.gui.setScreen(new MenuScreen())), b("msort", () -> sort = (sort + 1) % 4, SORTS[sort]), b("mcsv", this::export), b("mwatch", () -> Market.everywhere = !Market.everywhere, Market.everywhere ? "any server" : "DonutSMP only"));
+		int[] share = {44, 70, 60, 122}; int x = m, all = Math.min(in - 6, 420); for (int i = 0, sum = 0; i < 4; i++) { sum += share[i]; int to = m + i * 2 + all * sum / 296; l.get(i).setWidth(to - x); put(l.get(i), x, 18); x = to + 2; }
+		int y = 41; for (var t : font.split(net.minecraft.network.chat.Component.literal(note), in)) { StringBuilder b = new StringBuilder(); t.accept((i, st, c) -> { b.appendCodePoint(c); return true; }); put(new Parts.Label(font, b.toString(), in, 10, 0xFFAAB2BC, 0, false), m, y); y += 10; }
+		// as many columns as fit, the most useful first; pointing at a row shows all of them
+		int name = Math.clamp(in / 3, 110, 220), cols = Math.min(7, (in - 24 - name) / 42), w = (in - 24 - name) / cols; y += 4;
+		for (int i = 0; i <= cols; i++) { Parts.Label h = new Parts.Label(font, HEAD[i][0], i == 0 ? name - 4 : w - 4, 10, 0xFF8FDCFF, i == 0 ? 0 : 2, false); h.setTooltip(Tooltip.create(BlueprintMod.t("mh." + HEAD[i][1]))); put(h, m + 4 + (i == 0 ? 0 : name + (i - 1) * w), y); }
+		put(new Parts.ListArea(in, height - y - 18, rows.size(), 18, title, (g, r, rx, ry, rw, over) -> {
+			MarketStats.Row q = rows.get(r); String[] v = texts(q); if (over) g.fill(rx - 2, ry, rx + rw, ry + 18, 0x30FFFFFF); var id = net.minecraft.resources.Identifier.tryParse(q.item.replaceAll(" \\[.*", "")); if (id != null) g.item(new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id)), rx, ry + 1);
+			for (int i = 0; i <= cols; i++) { String s = HudPanel.cut(font, v[i], i == 0 ? name - 24 : w - 4); int c = i == 3 && q.margin() > 0 ? 0xFF8FE08F : i == 5 && Math.abs(q.jump()) >= .25 ? 0xFFFFC91F : 0xFFDDE3EA; g.text(font, s, i == 0 ? rx + 20 : rx + name + i * w - 4 - font.width(s), ry + 5, c); }
+			if (over) { List<net.minecraft.network.chat.Component> t = new ArrayList<>(); for (int i = 0; i < 8; i++) t.add(net.minecraft.network.chat.Component.literal(i == 0 ? v[0] : HEAD[i][0] + ": " + v[i])); g.setComponentTooltipForNextFrame(font, t, g.mouseX(), g.mouseY()); }
+		}), m, y + 12);
 	}
 	private void load() {
 		try {
@@ -29,9 +42,4 @@ public final class MarketScreen extends Screen {
 		catch (java.io.IOException | RuntimeException e) { BlueprintMod.LOG.warn("market", e); note = "Not saved: " + e.getMessage(); }
 	}
 	private static String n(double v) { if (Double.isNaN(v) || v == 0) return "-"; double a = Math.abs(v); return a >= 1e9 ? String.format(Locale.ROOT, "%.2fB", v / 1e9) : a >= 1e6 ? String.format(Locale.ROOT, "%.2fM", v / 1e6) : a >= 1e4 ? String.format(Locale.ROOT, "%.1fK", v / 1e3) : String.format(Locale.ROOT, "%.2f", v); }
-	@Override public void extractRenderState(GuiGraphicsExtractor g) {
-		super.extractRenderState(g); g.text(font, title, 8, 8, 0xFFFFFFFF); g.text(font, note, 8, 44, 0xFFAAAAAA); int y = 58; String[] h = {"item", "low", "median", "change", "order", "gain", "gone", "hours"}; int k = Math.clamp((width - 16) / 3, 100, 170), w = (width - 16 - k) / 7; int[] x = new int[8]; x[0] = 8; for (int i = 1; i < 8; i++) x[i] = 8 + k + (i - 1) * w;
-		for (int i = 0; i < h.length; i++) g.text(font, h[i], x[i], y, 0xFFFFFF55);
-		for (MarketStats.Row q : rows.subList(Math.min(from, rows.size()), rows.size())) { y += 11; if (y > height - 10) break; String[] v = {font.plainSubstrByWidth(q.item.replace("minecraft:", ""), k - 6), n(q.low), n(q.median), q.before == 0 ? "-" : Math.round(q.jump() * 100) + "%", n(q.order), n(q.margin()), "" + q.gone, n(q.hours)}; for (int i = 0; i < v.length; i++) g.text(font, v[i], x[i], y, i == 5 && q.margin() > 0 ? 0xFF55FF55 : i == 3 && Math.abs(q.jump()) >= .25 ? 0xFFFFAA00 : 0xFFDDDDDD); }
-	}
 }
