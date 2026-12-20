@@ -185,7 +185,9 @@ public final class Printer {
 		}
 		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
 			if (Gather.safety || j.gather.busy || j.survival.active || j.miner.on) {
-				String hazard=track.unsafe(mc);
+				String hazard=track.unsafe(mc); var shift=mc.options.keyShift;
+				if(j.edgeHeld){j.release(shift);j.edgeHeld=false;hazard=track.unsafe(mc);} // held only while the drop is ahead
+				if(hazard.equals("unsafe drop")&&!shift.isDown()){j.hold(shift);j.edgeHeld=true;hazard=track.unsafe(mc);if(!hazard.isEmpty()){j.release(shift);j.edgeHeld=false;}else j.say("crouch","a drop the feet would go over: crouched, they stop at the edge");}
 				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
 			}
 			track.before(mc);
@@ -271,7 +273,9 @@ public final class Printer {
 
 		// ---- the only code that touches the controls ----
 		void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
-		void hold(KeyMapping k) { if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
+		boolean edgeHeld;
+		void hold(KeyMapping k) { if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
 		void release(KeyMapping k) { if (held.remove(k)) { k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
@@ -398,7 +402,7 @@ public final class Printer {
 				}
 				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > sprintFrom);
-				boolean up = dy > .6 && (guess || !p.onGround() || d < .8 || lands(model, floor, cell)), jump = up || hop && d > 2 && rel < 14 && (p.onGround() ? touch-- <= 0 && along > .12 && (guess ? d > 6.5 : d - leapt(model, ux, uz) > .4) : mc.options.keyJump.isDown() && d > 6.5); set(mc.options.keyJump, jump); if (jump && p.onGround()) touch = rhythm.touches(age);
+				boolean up = dy > .6 && (guess || !p.onGround() || d < .8 || p.horizontalCollision && d < 1.2 || lands(model, floor, cell)), jump = up || hop && d > 2 && rel < 14 && (p.onGround() ? touch-- <= 0 && along > .12 && (guess ? d > 6.5 : d - leapt(model, ux, uz) > .4) : mc.options.keyJump.isDown() && d > 6.5); set(mc.options.keyJump, jump); if (jump && p.onGround()) touch = rhythm.touches(age);
 				if (last && d < .5 && Math.abs(dy) < .1 && (work == null || edge(stance))) hold(mc.options.keyShift);
 				if (brake && !told && p.onGround() && along > .05) { told = true; track.promise(mc, "stop", Model.keys(mc)); track.promise("stop, fixed number", 10, new Model.State(p.getX() + v.x * slide, p.getY(), p.getZ() + v.z * slide, 0, 0, 0, true, false, false, false, false, false, 0)); } if (jump && p.onGround()) track.promise(mc, "jump", Model.keys(mc));
 				if (brake) say("brake", "the model says how far it slides"); else if (up) say("jump", "one block up"); else if (jump) say("sprint and jump", "long clear stretch"); else if (rel > 68) say("strafe", shot != null ? "keeps the work in view" : "no need to turn first"); else if (mc.options.keySprint.isDown()) say("sprint", last ? "to the next spot" : "to the corner at " + cell.getX() + " " + cell.getZ()); else say("walk", rest < 2.5 ? "short step" : "close to the spot");
