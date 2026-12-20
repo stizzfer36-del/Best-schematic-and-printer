@@ -45,13 +45,56 @@ final class Things {
 	}
 	/** Redstone that touches, also over a corner, with the blocks it lies on and those it encloses. */
 	private void machines(List<BlockPos> all) {
-		for (List<BlockPos> c : parts(all, p -> machine(want.get(p)), true)) {
+		for (List<BlockPos> c : joined(parts(all, p -> machine(want.get(p)), true))) {
 			if (c.size() < 3) continue; Set<BlockPos> in = new LinkedHashSet<>(c);
 			for (BlockPos p : c) { Block b = want.get(p).getBlock(); BlockPos u = p.below(); if ((b instanceof DiodeBlock || b instanceof RedstoneWireBlock || b instanceof BaseRailBlock) && want.containsKey(u) && !of.containsKey(u)) in.add(u); }
 			for (BlockPos p : c) for (Direction d : Direction.values()) { BlockPos q = p.relative(d); if (!want.containsKey(q) || in.contains(q) || of.containsKey(q)) continue; int n = 0; for (Direction e : Direction.values()) if (in.contains(q.relative(e))) n++; if (n >= 3) in.add(q); }
+			for (BlockPos p : List.copyOf(in)) { BlockPos u = held(p); if (u != null && want.containsKey(u) && !of.containsKey(u)) in.add(u); }
 			add(Kind.MACHINE, new ArrayList<>(in));
 		}
 	}
+	/** Each piece of redstone with what it works on; pieces that share a block, or pass power through one, are one machine. */
+	private List<List<BlockPos>> joined(List<List<BlockPos>> found) {
+		Map<BlockPos, Integer> at = new HashMap<>(); for (int i = 0; i < found.size(); i++) for (BlockPos p : found.get(i)) at.put(p, i);
+		int[] g = new int[found.size()]; for (int i = 0; i < g.length; i++) g[i] = i; List<Set<BlockPos>> with = new ArrayList<>();
+		for (int i = 0; i < g.length; i++) {
+			Set<BlockPos> more = new LinkedHashSet<>(); for (BlockPos p : found.get(i)) { breathe.run(); worksOn(p, more); } with.add(more);
+			for (BlockPos q : more) { Integer o = at.putIfAbsent(q, i); if (o != null) join(g, i, o); }
+		}
+		for (int i = 0; i < g.length; i++) for (BlockPos p : found.get(i)) { BlockPos u = carrier(p); if (u == null || !want.containsKey(u)) continue; for (Direction d : Direction.values()) { BlockPos q = u.relative(d); Integer o = at.get(q); if (o != null && listens(want.get(q))) join(g, i, o); } }
+		Map<Integer, Set<BlockPos>> all = new LinkedHashMap<>(); for (int i = 0; i < g.length; i++) { Set<BlockPos> s = all.computeIfAbsent(root(g, i), k -> new LinkedHashSet<>()); s.addAll(found.get(i)); s.addAll(with.get(i)); }
+		List<List<BlockPos>> r = new ArrayList<>(); for (Set<BlockPos> s : all.values()) r.add(new ArrayList<>(s)); return r;
+	}
+	private static void join(int[] g, int i, int j) { int a = root(g, i), b = root(g, j); if (a != b) g[Math.max(a, b)] = Math.min(a, b); }
+	/** The full block that takes the power of p: under a wire, behind a torch or lever, in front of a repeater or comparator. */
+	private BlockPos carrier(BlockPos p) {
+		BlockState s = want.get(p); Block b = s.getBlock(); if (b instanceof RedstoneWireBlock) return p.below(); if (b instanceof DiodeBlock) return p.relative(s.getValue(DiodeBlock.FACING).getOpposite());
+		if (b instanceof BaseTorchBlock && s.isSignalSource()) return p.above(); return b instanceof LeverBlock ? held(p) : null;
+	}
+	/** The block a torch, lever, grindstone or wall fan is fixed to. */
+	private BlockPos held(BlockPos p) {
+		BlockState s = want.get(p); Block b = s.getBlock(); if (b instanceof RedstoneWallTorchBlock) return p.relative(s.getValue(RedstoneWallTorchBlock.FACING).getOpposite()); if (b instanceof BaseTorchBlock) return p.below();
+		if (b instanceof BaseCoralWallFanBlock) return p.relative(s.getValue(BaseCoralWallFanBlock.FACING).getOpposite());
+		if (b instanceof FaceAttachedHorizontalDirectionalBlock) return switch (s.getValue(FaceAttachedHorizontalDirectionalBlock.FACE)) { case FLOOR -> p.below(); case CEILING -> p.above(); case WALL -> p.relative(s.getValue(FaceAttachedHorizontalDirectionalBlock.FACING).getOpposite()); };
+		return null;
+	}
+	/** Does power make it do something? */
+	private static boolean listens(BlockState s) { Block b = s.getBlock(); return b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock || b instanceof DispenserBlock || b instanceof HopperBlock || b instanceof CrafterBlock || b instanceof NoteBlock || b instanceof TntBlock || b instanceof BaseTorchBlock || b instanceof DiodeBlock || b instanceof PoweredRailBlock || b instanceof ObserverBlock; }
+	/** What belongs to this part of a machine: boxes and lamps beside it, what a piston moves, what an observer looks at and drives, what a torch hangs on, what slime carries. */
+	private void worksOn(BlockPos p, Set<BlockPos> more) {
+		BlockState s = want.get(p); Block b = s.getBlock(); take(held(p), more);
+		for (Direction d : Direction.values()) { BlockPos q = p.relative(d); BlockState w = want.get(q); if (w == null) continue; Block v = w.getBlock();
+			if (v instanceof RedstoneLampBlock || v instanceof AbstractFurnaceBlock || v instanceof ChestBlock || v instanceof BarrelBlock || v instanceof AbstractCauldronBlock || b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock && v instanceof CarpetBlock || (b instanceof SlimeBlock || b instanceof HoneyBlock) && !(v instanceof LeavesBlock) && w.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, q).isEmpty() == false && d.getAxis().isHorizontal() || v instanceof BaseCoralWallFanBlock) take(q, more); }
+		if (b instanceof ObserverBlock) for (Direction d : new Direction[]{s.getValue(ObserverBlock.FACING), s.getValue(ObserverBlock.FACING).getOpposite()}) take(p.relative(d), more);
+		if (b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock) {
+			Direction f = s.getValue(DirectionalBlock.FACING); BlockPos q = p.relative(f); if (!want.containsKey(q) && s.is(Blocks.STICKY_PISTON)) q = q.relative(f); take(q, more);
+			// a generator: what the fluid runs into sits in front of the piston, with the basin round it
+			Set<BlockPos> pool = new LinkedHashSet<>(); if (fluid(q)) pool.add(q); for (Direction d : Direction.values()) if (fluid(q.relative(d))) pool.add(q.relative(d));
+			if (!pool.isEmpty()) { for (Direction d : Direction.values()) take(q.relative(d), more); for (BlockPos l : pool) { take(l, more); for (Direction d : Direction.values()) take(l.relative(d), more); } }
+		}
+	}
+	private boolean fluid(BlockPos p) { BlockState s = want.get(p); return s != null && s.getBlock() instanceof LiquidBlock; }
+	private void take(BlockPos p, Set<BlockPos> more) { if (p != null && want.containsKey(p)) more.add(p); }
 	/** Level areas. wide: only those at least three blocks wide somewhere; a ring of walls has none. */
 	private void planes(List<BlockPos> all, Direction.Axis axis, boolean wide) {
 		Set<BlockPos> flat = squares(all, axis);
