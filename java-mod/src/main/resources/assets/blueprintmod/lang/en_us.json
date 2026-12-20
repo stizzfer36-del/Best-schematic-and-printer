@@ -57,6 +57,8 @@
  "blueprintmod.layer-.tip": "One layer lower",
  "blueprintmod.layer+.tip": "One layer higher",
  "blueprintmod.materials.tip": "What is still needed, and how much of it you carry",
+ "blueprintmod.paste": "Paste",
+ "blueprintmod.paste.tip": "Puts the whole blueprint there at once. Only in Creative in your own single-player world.",
  "blueprintmod.verify.tip": "Compares the world with the blueprint and lists mistakes",
  "blueprintmod.part.tip": "Build everything, or only the area between Point 1 and Point 2",
  "blueprintmod.corner1.tip": "Marks where you stand as one corner of an area",
