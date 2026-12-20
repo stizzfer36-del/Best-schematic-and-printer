@@ -75,7 +75,7 @@ public final class Ghost {
 		d.forEach((p, x) -> {
 			if (x != Placement.Diff.MISSING) { boxes.put(p, x); return; }
 			BlockState s = pl.visible.get(p); int before = quads.size(); float ox = p.getX() - part.base.getX(), oy = p.getY() - part.base.getY(), oz = p.getZ() - part.base.getZ();
-			r.tesselateBlock((qx, qy, qz, q, i) -> quads.add(new Quad(q, ox + qx, oy + qy, oz + qz, 0xA0000000 | tint(i.getColor()))), 0, 0, 0, view, p, s, models.get(s), s.getSeed(p));
+			r.tesselateBlock((qx, qy, qz, q, i) -> quads.add(new Quad(q, ox + qx, oy + qy, oz + qz, 0xA0000000 | tint(Mc.color(i)))), 0, 0, 0, view, p, s, models.get(s), s.getSeed(p));
 			// chests, beds, signs and fluids have no plain model; hidden inner blocks legitimately have no faces
 			if (quads.size() == before && (s.hasBlockEntity() || !s.getFluidState().isEmpty())) boxes.put(p, x);
 		});

@@ -40,14 +40,14 @@ final class Things {
 
 	static boolean machine(BlockState s) {
 		Block b = s.getBlock();
-		return b instanceof DiodeBlock || b instanceof RedstoneWireBlock || b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock || b instanceof ObserverBlock || b instanceof DispenserBlock || b instanceof HopperBlock || b instanceof TntBlock || b instanceof NoteBlock
+		return b instanceof DiodeBlock || b == Blocks.REDSTONE_WIRE || b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock || b instanceof ObserverBlock || b instanceof DispenserBlock || b instanceof HopperBlock || b instanceof TntBlock || b instanceof NoteBlock
 			|| b instanceof BaseRailBlock || b instanceof SlimeBlock || b instanceof HoneyBlock || b instanceof LeverBlock || b instanceof BaseTorchBlock && s.isSignalSource() || b instanceof TripWireBlock || b instanceof TripWireHookBlock || b instanceof CrafterBlock || b instanceof TargetBlock || s.is(Blocks.REDSTONE_BLOCK);
 	}
 	/** Redstone that touches, also over a corner, with the blocks it lies on and those it encloses. */
 	private void machines(List<BlockPos> all) {
 		for (List<BlockPos> c : parts(all, p -> machine(want.get(p)), true)) {
 			if (c.size() < 3) continue; Set<BlockPos> in = new LinkedHashSet<>(c);
-			for (BlockPos p : c) { Block b = want.get(p).getBlock(); BlockPos u = p.below(); if ((b instanceof DiodeBlock || b instanceof RedstoneWireBlock || b instanceof BaseRailBlock) && want.containsKey(u) && !of.containsKey(u)) in.add(u); }
+			for (BlockPos p : c) { Block b = want.get(p).getBlock(); BlockPos u = p.below(); if ((b instanceof DiodeBlock || b == Blocks.REDSTONE_WIRE || b instanceof BaseRailBlock) && want.containsKey(u) && !of.containsKey(u)) in.add(u); }
 			for (BlockPos p : c) for (Direction d : Direction.values()) { BlockPos q = p.relative(d); if (!want.containsKey(q) || in.contains(q) || of.containsKey(q)) continue; int n = 0; for (Direction e : Direction.values()) if (in.contains(q.relative(e))) n++; if (n >= 3) in.add(q); }
 			add(Kind.MACHINE, new ArrayList<>(in));
 		}

@@ -6,14 +6,13 @@ import java.nio.file.*;
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 
 /** One page: import, move, layers, checks, capture, printer. */
-public final class MenuScreen extends Screen {
+public final class MenuScreen extends McScreen {
 	private static int file;
 	private static List<String> info = List.of();
 	public MenuScreen() { super(BlueprintMod.t("title")); }
@@ -89,8 +88,8 @@ public final class MenuScreen extends Screen {
 		try { info = List.of("Saved " + capture(ext).getFileName()); } catch (Exception e) { LOG.warn("capture", e); info = List.of("Not saved: " + e.getMessage()); }
 	}
 
-	@Override public void extractRenderState(GuiGraphicsExtractor g) {
-		super.extractRenderState(g); g.text(font, title, 8, 8, 0xFFFFFFFF); int y = 40; final int x = 270; var here = permission.here();
+	@Override protected void draw(GuiGraphicsExtractor g) {
+		g.text(font, title, 8, 8, 0xFFFFFFFF); int y = 40; final int x = 270; var here = permission.here();
 		g.text(font, "Here: " + (here == null ? "unknown" : here.id() + (here.remembered() ? "" : " (this visit only)")), x, 8, 0xFFAAAAAA);
 		g.text(font, "Printer: " + printer.status, x, 24, printer.on() ? 0xFFFF5555 : 0xFFFFFFFF);
 		for (String l : info) { g.text(font, l, x, y, l.startsWith("!") ? 0xFFFFAA00 : 0xFFDDDDDD); y += 10; if (y > height - 12) break; }

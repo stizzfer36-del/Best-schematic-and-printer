@@ -29,7 +29,7 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	@Override public void runTest(ClientGameTestContext c) {
-		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("blueprinttest", "frames"), g -> { Motion.frames++; Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
+		Mc.hud("blueprinttest", "frames", g -> { Motion.frames++; Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
 		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
 			Files.createDirectories(run);
@@ -259,11 +259,17 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	/** Import of every format, capture, round trip, transforms, layers. No printing. */
+	/** A copy of a fixture that says it was saved by another game version. */
+	private static String dated(String file, int version) throws Exception {
+		var root = net.minecraft.nbt.NbtIo.readCompressed(BlueprintMod.dir.resolve(file), net.minecraft.nbt.NbtAccounter.unlimitedHeap()); (root.contains("Schematic") ? root.getCompoundOrEmpty("Schematic") : root).putInt("DataVersion", version);
+		String name = "dated-" + version + "-" + file; net.minecraft.nbt.NbtIo.writeCompressed(root, BlueprintMod.dir.resolve(name)); return name;
+	}
 	private void tools() throws Exception {
 		try (TestSingleplayerContext w = world()) {
 			var same = new Object() { boolean of(String x, String y) throws Exception { Blueprint a = Formats.read(BlueprintMod.dir.resolve(x)), b = Formats.read(BlueprintMod.dir.resolve(y)); Map<BlockPos, BlockState> m = new HashMap<>(), n = new HashMap<>(); a.cells.forEach((p, c) -> m.put(p, c.state())); b.cells.forEach((p, c) -> n.put(p, c.state())); return m.equals(n); } };
 			check("litematic_negative_size_same", same.of("house.litematic", "house-negative.litematic"), "house"); check("old_schematic_numbers", same.of("old.schematic", "old-expected.nbt"), "6 blocks with 1.12 numbers"); check("schem_v2_equals_v3", same.of("staircase.schem", "staircase-v2.schem"), "staircase");
-			check("new_version_number_with_old_names_same", same.of("tiny.nbt", "bad-mistagged.nbt"), "tiny, saved the way Litematica does since 26.4");
+			int now = net.minecraft.SharedConstants.getCurrentVersion().dataVersion().version(); check("new_version_number_with_old_names_same", same.of("tiny.nbt", dated("tiny.nbt", now)), "tiny, saved the way Litematica does, data version " + now); check("schem_of_this_version_same", same.of("staircase.schem", dated("staircase.schem", now)), "data version " + now);
+			String newer = null; try { Formats.read(BlueprintMod.dir.resolve(dated("tiny.nbt", now + 1))); } catch (Exception e) { newer = e.getMessage(); } check("refused_newer_game", newer != null && newer.contains("newer game version"), newer);
 			Path cut = BlueprintMod.dir.resolve("cut.litematic"); byte[] all = Files.readAllBytes(BlueprintMod.dir.resolve("house.litematic")); Files.write(cut, Arrays.copyOf(all, all.length / 2)); String why = null; try { Formats.read(cut); } catch (Exception e) { why = e.toString(); } check("refused_half_file", why != null, why); Files.delete(cut);
 			// Put a build into the world by test command, capture it with the menu, read it back.
 			importIt("redstone.nbt", false); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin;

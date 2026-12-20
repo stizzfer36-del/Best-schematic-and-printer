@@ -38,14 +38,16 @@ public final class Formats {
 		CompoundTag e = (CompoundTag) up;
 		BlockState s = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, e);
 		CompoundTag back = NbtUtils.writeBlockState(s);
-		if (!e.contains("id") || !e.getString("id").equals(back.getString("id"))) throw new IllegalArgumentException("unknown block " + t);
-		CompoundTag want = e.getCompoundOrEmpty("properties"), got = back.getCompoundOrEmpty("properties");
+		if (!e.contains(ID) || !e.getString(ID).equals(back.getString(ID))) throw new IllegalArgumentException("unknown block " + t);
+		CompoundTag want = e.getCompoundOrEmpty(PROPERTIES), got = back.getCompoundOrEmpty(PROPERTIES);
 		for (String k : want.keySet()) if (!want.getString(k).equals(got.getString(k))) throw new IllegalArgumentException("unknown property " + k + " in " + t);
 		return s;
 	}
 
 	/** The game renamed the keys of a saved block state in this data version. */
 	private static final int RENAMED = 5006;
+	/** As this game itself writes them. */
+	private static final String ID = NOW >= RENAMED ? "id" : "Name", PROPERTIES = NOW >= RENAMED ? "properties" : "Properties";
 	private static CompoundTag keys(CompoundTag t, String a, String b, String c, String d) { CompoundTag o = new CompoundTag(); o.putString(b, t.getStringOr(a, "")); if (t.contains(c)) o.put(d, t.getCompoundOrEmpty(c).copy()); return o; }
 
 	/** "minecraft:oak_log[axis=x]" to the pre-26.4 tag shape, which the upgrader understands. */
@@ -110,7 +112,7 @@ public final class Formats {
 		CompoundTag bl = fv >= 3 ? r.getCompoundOrEmpty("Blocks") : r;
 		int w = r.getIntOr("Width", 0) & 65535, h = r.getIntOr("Height", 0) & 65535, l = r.getIntOr("Length", 0) & 65535, count = size(w, h, l);
 		CompoundTag pal = bl.getCompoundOrEmpty("Palette"); Map<Integer, BlockState> st = new HashMap<>();
-		for (String k : pal.keySet()) st.put(pal.getIntOr(k, -1), state(parse(k, v >= NOW), v));
+		for (String k : pal.keySet()) st.put(pal.getIntOr(k, -1), state(parse(k, v >= RENAMED), v));
 		byte[] d = bl.getByteArray(fv >= 3 ? "Data" : "BlockData").orElseThrow(() -> new IllegalArgumentException("no block data"));
 		for (int i = 0, q = 0; i < count; i++) {
 			int id = 0, sh = 0; byte c;
@@ -159,7 +161,7 @@ public final class Formats {
 				BlockPos p = e.getKey(); long id = ix.get(e.getValue()), bit = (long) ((p.getY() * size.getZ() + p.getZ()) * size.getX() + p.getX()) * bits; int w = (int) (bit >> 6), off = (int) (bit & 63);
 				a[w] |= id << off; if (off + bits > 64) a[w + 1] |= id >>> (64 - off); if (id != 0) solid++;
 			}
-			CompoundTag g = new CompoundTag(); g.put("Position", xyz(BlockPos.ZERO)); g.put("Size", xyz(size)); ListTag old = new ListTag(); for (int i = 0; i < pt.size(); i++) old.add(keys(pt.getCompoundOrEmpty(i), "id", "Name", "properties", "Properties")); g.put("BlockStatePalette", old); g.putLongArray("BlockStates", a);
+			CompoundTag g = new CompoundTag(); g.put("Position", xyz(BlockPos.ZERO)); g.put("Size", xyz(size)); ListTag old = new ListTag(); for (int i = 0; i < pt.size(); i++) old.add(keys(pt.getCompoundOrEmpty(i), ID, "Name", PROPERTIES, "Properties")); g.put("BlockStatePalette", old); g.putLongArray("BlockStates", a);
 			for (String k : List.of("Entities", "TileEntities", "PendingBlockTicks", "PendingFluidTicks")) g.put(k, new ListTag());
 			CompoundTag regs = new CompoundTag(); regs.put(base, g); CompoundTag md = new CompoundTag(); md.putString("Name", base); md.putString("Author", ""); md.putString("Description", ""); md.putInt("RegionCount", 1);
 			md.putInt("TotalBlocks", solid); md.putInt("TotalVolume", count); md.putLong("TimeCreated", System.currentTimeMillis()); md.putLong("TimeModified", System.currentTimeMillis()); md.put("EnclosingSize", xyz(size));

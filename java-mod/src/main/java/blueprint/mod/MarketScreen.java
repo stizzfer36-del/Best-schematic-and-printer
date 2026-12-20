@@ -4,10 +4,9 @@ import java.nio.file.*;
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 
 /** What the saved auction and order pages add up to. */
-public final class MarketScreen extends Screen {
+public final class MarketScreen extends McScreen {
 	static List<MarketStats.Row> rows = List.of(); static String note = ""; private static int sort, from;
 	private static final String[] SORTS = {"profit", "jump", "gone", "name"};
 	public MarketScreen() { super(BlueprintMod.t("market")); }
@@ -29,8 +28,8 @@ public final class MarketScreen extends Screen {
 		catch (java.io.IOException | RuntimeException e) { BlueprintMod.LOG.warn("market", e); note = "Not saved: " + e.getMessage(); }
 	}
 	private static String n(double v) { if (Double.isNaN(v) || v == 0) return "-"; double a = Math.abs(v); return a >= 1e9 ? String.format(Locale.ROOT, "%.2fB", v / 1e9) : a >= 1e6 ? String.format(Locale.ROOT, "%.2fM", v / 1e6) : a >= 1e4 ? String.format(Locale.ROOT, "%.1fK", v / 1e3) : String.format(Locale.ROOT, "%.2f", v); }
-	@Override public void extractRenderState(GuiGraphicsExtractor g) {
-		super.extractRenderState(g); g.text(font, title, 8, 8, 0xFFFFFFFF); g.text(font, note, 8, 44, 0xFFAAAAAA); int y = 58; String[] h = {"item", "low", "median", "change", "order", "gain", "gone", "hours"}; int k = Math.clamp((width - 16) / 3, 100, 170), w = (width - 16 - k) / 7; int[] x = new int[8]; x[0] = 8; for (int i = 1; i < 8; i++) x[i] = 8 + k + (i - 1) * w;
+	@Override protected void draw(GuiGraphicsExtractor g) {
+		g.text(font, title, 8, 8, 0xFFFFFFFF); g.text(font, note, 8, 44, 0xFFAAAAAA); int y = 58; String[] h = {"item", "low", "median", "change", "order", "gain", "gone", "hours"}; int k = Math.clamp((width - 16) / 3, 100, 170), w = (width - 16 - k) / 7; int[] x = new int[8]; x[0] = 8; for (int i = 1; i < 8; i++) x[i] = 8 + k + (i - 1) * w;
 		for (int i = 0; i < h.length; i++) g.text(font, h[i], x[i], y, 0xFFFFFF55);
 		for (MarketStats.Row q : rows.subList(Math.min(from, rows.size()), rows.size())) { y += 11; if (y > height - 10) break; String[] v = {font.plainSubstrByWidth(q.item.replace("minecraft:", ""), k - 6), n(q.low), n(q.median), q.before == 0 ? "-" : Math.round(q.jump() * 100) + "%", n(q.order), n(q.margin()), "" + q.gone, n(q.hours)}; for (int i = 0; i < v.length; i++) g.text(font, v[i], x[i], y, i == 5 && q.margin() > 0 ? 0xFF55FF55 : i == 3 && Math.abs(q.jump()) >= .25 ? 0xFFFFAA00 : 0xFFDDDDDD); }
 	}

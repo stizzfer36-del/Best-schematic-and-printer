@@ -1,0 +1,16 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.4/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: compileJava
+
+> Configure project :
+Fabric Loom: 1.20.2
+
+> Task :compileJava
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+[Incubating] Problems report is available at: file:///C:/Users/levi/Documents/Default%20Project/blueprint-mod/versions/26.4/java-mod/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 48s
+1 actionable task: 1 executed
+Configuration cache entry stored.

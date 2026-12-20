@@ -8,7 +8,6 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.*;
 import net.minecraft.core.BlockPos;
@@ -52,7 +51,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			ghost.tick(mc, mc.player == null ? null : placement);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { printer.tick(mc, false); Market.tick(mc); });
-		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("blueprintmod", "status"), g -> {
+		Mc.hud("blueprintmod", "status", g -> {
 			Minecraft mc = Minecraft.getInstance(); printer.frame(mc); if (placement == null && !printer.on()) return;
 			String s = printer.on() ? "Printer ON  " + printer.placed + " placed   Stop: " + stopKey.getTranslatedKeyMessage().getString() : "Printer " + printer.status;
 			g.fill(4, 4, 12 + mc.font.width(s), 18, printer.on() ? 0xC0A00000 : 0x80000000); g.text(mc.font, s, 8, 7, 0xFFFFFFFF); String d = printer.doing;
