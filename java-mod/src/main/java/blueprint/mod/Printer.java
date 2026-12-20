@@ -39,6 +39,9 @@ public final class Printer {
 	private Job job;
 	/** The motion model, and how well it predicted every tick so far. */
 	public final Track track = new Track();
+	/** Only for comparing: steer by the fixed numbers from before the model. */
+	boolean guess;
+	long slice = 11_000_000; // ns of planning per half tick
 	private BlockPos goal; boolean maySpan; String way = ""; double byModel;
 	private final List<Runnable> forGameThread = new ArrayList<>();
 	public String status = "off";
@@ -148,7 +151,7 @@ public final class Printer {
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
 		/** Long planning gives the frame back to the game. */
-		void breathe() { if (System.nanoTime() - turnStart > (fast ? 11_000_000 : 6_000_000)) half(); }
+		void breathe() { if (System.nanoTime() - turnStart > (fast ? slice : slice / 2)) half(); }
 
 		// ---- the only code that touches the controls ----
 		private void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
@@ -266,7 +269,6 @@ public final class Printer {
 			if (work == null) { aiming = false; ticks(fast ? 2 : 4); }
 			mark(stance); return true;
 		}
-		boolean guess; // the fixed numbers from before the model, to compare with
 		/** Jumping now, with the keys that are down: does it come down on top of the next cell? */
 		boolean lands(Model m, double floor, BlockPos cell) { m.now(); int k = Model.keys(mc); float y = mc.player.getYRot(); Model.State s = m.step(k | Model.JUMP, y); for (int i = 0; i < 14 && !s.ground(); i++) s = m.step(k, y); return s.ground() && Math.abs(s.y() - floor) < .1 && Math.abs(s.x() - cell.getX() - .5) < .8 && Math.abs(s.z() - cell.getZ() - .5) < .8; }
 		/** How far a jump right now and the stop after it would carry. */

@@ -72,19 +72,22 @@ final class Moves {
 	}
 
 	// ---- jumping over gaps ----
-	/** From the rollout's present place: jump this very tick, hold forward, let go in time. How far from missing the landing on g is (negative: misses), and the ticks it takes. */
+	/** From the rollout's present place: jump this very tick, hold forward for some ticks, let go. {how far from missing the landing on g is (negative: misses), ticks in the air, ticks to hold}, for the best time to let go. */
 	double[] land(Node g, float yaw, boolean sprint, double ax, double az) {
-		int go = Model.F | (sprint ? Model.SPRINT : 0); Model.State s = model.step(go | Model.JUMP, yaw, 15); if (s.ground()) return new double[]{-9, 0}; int n = 1;
-		for (; n < 40 && !s.ground(); n++) { boolean hold = (g.x() - s.x()) * ax + (g.z() - s.z()) * az > -.1; if (hold && n > 3) { Model.State r = model.rest(0, yaw, 30); hold = (g.x() - r.x()) * ax + (g.z() - r.z()) * az > .05 || r.y() < g.y - .05; } s = model.step(hold ? go : 0, yaw, 15); if (s.y() < g.y - 1.5) break; }
-		if (!s.ground() || Math.abs(s.y() - g.y) > .06) return new double[]{-9, n}; double at = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; Model.State r = model.rest(0, yaw, 20); double end = (r.x() - g.x()) * ax + (r.z() - g.z()) * az; if (r.y() < g.y - .05) return new double[]{-9, n};
-		return new double[]{.8 - Math.max(Math.abs(at), Math.abs(end)), n};
+		int go = Model.F | (sprint ? Model.SPRINT : 0); if (model.step(go | Model.JUMP, yaw, 15).ground()) return new double[]{-9, 0, 0}; model.mark2(); double[] best = {-9, 0, 0};
+		for (int lo = 0, hi = 15; lo <= hi; ) { int h = (lo + hi) / 2; double[] t = fall(g, yaw, go, ax, az, h); if (t[0] > best[0]) best = new double[]{t[0], t[2], h}; if (t[1] < 0) lo = h + 1; else hi = h - 1; } return best;
+	}
+	/** {margin, where it ends along the way, seen from the middle of g, ticks in the air} */
+	private double[] fall(Node g, float yaw, int go, double ax, double az, int hold) {
+		model.back2(); Model.State s = model.state(); int n = 0; for (; n < 40 && !s.ground() && s.y() > g.y - 1.5; n++) s = model.step(n < hold ? go : 0, yaw, 15); double at = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; if (!s.ground() || Math.abs(s.y() - g.y) > .06) return new double[]{-9, at, n};
+		for (int i = 0; i < 14 && s.speed() > .003; i++) s = model.step(0, yaw, 15); double end = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; return new double[]{s.y() < g.y - .05 ? -9 : .8 - Math.max(Math.abs(at), Math.abs(end)), end, n};
 	}
 	/** The run-up that lands safest, or null when none is safe. */
 	Jump jump(Node a, Node g, Direction dir, double safe) {
 		int room = 0; for (Node b = a; room < 4 && b != null; ) { b = spot(a.cell.relative(dir.getOpposite(), room + 1)); if (b == null || b.kind != 'f' || b.y != a.y || b.low) break; room++; }
 		List<Object> key = key(a, g, room, room); if (known.containsKey(key)) return known.get(key) instanceof Jump q && q.margin >= safe ? q : null;
 		float yaw = dir.toYRot(); double ax = dir.getStepX(), az = dir.getStepZ(); Jump best = null;
-		for (int back = 0; back <= room; back++) for (boolean sprint : new boolean[]{false, true}) {
+		for (int back = 0; back <= room && (best == null || best.margin < .45); back++) for (boolean sprint : new boolean[]{false, true}) {
 			j.breathe(); sims++; model.at(a.at().subtract(ax * back, 0, az * back), Vec3.ZERO, true); Model.State s = model.state();
 			for (int n = 0; n < 40 && s.ground() && s.y() > a.y - .1; n++) {
 				double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; // to the last point that still carries
@@ -96,7 +99,7 @@ final class Moves {
 	}
 
 	// ---- finding a way ----
-	boolean mayPlace; BlockPos goal; private static final Object NO = new Object();
+	boolean mayPlace, bold; BlockPos goal; private static final Object NO = new Object();
 	private Leg check(Node a, Node g, How how) {
 		boolean level0 = plain(a) && plain(g) && a.y == g.y && a.cell.distManhattan(g.cell) == 1; if (level0 && !careful) return new Leg(a, g, How.WALK, 3.6, null);
 		Object t = known.computeIfAbsent(key(a, g, how, 0), k -> { int n = tryOut(a, g, false); return n < 0 ? NO : n; }); return t == NO ? null : new Leg(a, g, how, (Integer) t, null);
@@ -105,18 +108,20 @@ final class Moves {
 		List<Leg> l = new ArrayList<>(); int dirt = mayPlace ? j.count(Printer.HELPER.asItem()) : 0;
 		for (Direction d : Direction.Plane.HORIZONTAL) {
 			boolean beside = false; for (int y = 1; y >= -3 && !beside; y--) { Node g = spot(a.cell.relative(d).above(y)); if (g == null) continue; Leg k = check(a, g, g.kind == 'w' || a.kind == 'w' ? How.SWIM : How.WALK); if (k != null) { l.add(k); beside = y <= 0 && y > -2; } }
-			if (beside || a.kind != 'f' || a.low) continue; boolean over = false;
+			if (!bold || beside || a.kind != 'f' || a.low) continue; boolean over = false;
 			for (int n = 2; n <= 6 && !over; n++) for (int y = 1; y >= -3 && !over; y--) { Node g = spot(a.cell.relative(d, n).above(y)); if (g == null || g.kind != 'f' || g.low) continue; Jump q = jump(a, g, d, SAFE); if (q != null) { l.add(new Leg(a, g, How.GAP, q.ticks + 12 + 10 * q.back, q)); over = true; } }
 			if (dirt > 0 && level.getBlockState(a.cell.below()).isCollisionShapeFullBlock(level, a.cell.below())) for (int n = 2; n <= Math.min(dirt + 1, 24); n++) { BlockPos c = a.cell.relative(d, n - 1); if (spot(c) != null && n > 2 || !level.getBlockState(c).isAir() || !level.getBlockState(c.above()).isAir() || !level.getBlockState(c.below()).canBeReplaced()) break; Node g = spot(a.cell.relative(d, n)); if (g != null && g.kind == 'f' && g.y == a.y) { l.add(new Leg(a, g, How.SPAN, 22 * n, null)); break; } if (a.cell.relative(d, n).equals(goal)) { l.add(new Leg(a, new Node(goal, 'f', goal.getY(), false), How.SPAN, 22 * n, null)); break; } }
 		}
 		for (int y : new int[]{1, -1}) { Node g = spot(a.cell.above(y)); if (g == null || a.kind == 'f' && g.kind == 'f') continue; Leg k = check(a, g, g.kind == 'w' && a.kind == 'w' ? How.SWIM : How.CLIMB); if (k != null) l.add(k); }
-		if (dirt > 0 && a.kind == 'f' && a.y == a.cell.getY()) for (int h = 1; h <= Math.min(dirt, 8); h++) {
+		if (bold && dirt > 0 && a.kind == 'f' && a.y == a.cell.getY()) for (int h = 1; h <= Math.min(dirt, 8); h++) {
 			boolean free = true; for (int i = 0; i <= h + 1 && free; i++) free = level.getBlockState(a.cell.above(i)).isAir(); if (!free) break; BlockPos top = a.cell.above(h);
 			if (top.equals(goal)) { l.add(new Leg(a, new Node(top, 'f', top.getY(), false), How.PILLAR, 16 * h + 10, null)); break; } if (h > 1) for (Direction d : Direction.Plane.HORIZONTAL) { Node g = spot(top.relative(d)); if (g != null && g.kind == 'f' && g.y == top.getY()) l.add(new Leg(a, g, How.PILLAR, 16 * h + 16, null)); }
 		}
 		return l;
 	}
-	List<Leg> path(Node from, BlockPos to) {
+	/** Jumps over gaps and building a way are only thought about when nothing else gets there. */
+	List<Leg> path(Node from, BlockPos to) { bold = false; List<Leg> l = path1(from, to); if (l == null) { bold = true; l = path1(from, to); } return l; }
+	private List<Leg> path1(Node from, BlockPos to) {
 		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>();
 		while (!q.isEmpty() && done.size() < 6000) {
 			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
@@ -143,10 +148,11 @@ final class Moves {
 	void settle() { j.halt(); j.release(j.mc.options.keyShift); Vec3 was; for (int i = 0; i < 60; i++) { was = j.mc.player.position(); if (j.mc.player.isInWater()) j.hold(j.mc.options.keyJump); j.tick(); if (was.distanceTo(j.mc.player.position()) < .003 && i > 2) break; } j.release(j.mc.options.keyJump); j.pr().track.takeKnock(); }
 	private void apply(int k) { var o = j.mc.options; j.set(o.keyUp, (k & Model.F) != 0); j.set(o.keyDown, (k & Model.B) != 0); j.set(o.keyLeft, (k & Model.L) != 0); j.set(o.keyRight, (k & Model.R) != 0); j.set(o.keyShift, (k & Model.SNEAK) != 0); j.set(o.keySprint, (k & Model.SPRINT) != 0); j.set(o.keyJump, (k & Model.JUMP) != 0); }
 	private Model.State real() { model.now(); return model.state(); }
+	private static boolean column(Leg k) { return k.from.cell.getX() == k.to.cell.getX() && k.from.cell.getZ() == k.to.cell.getZ(); }
 	private static Direction way(Node a, Node g) { int x = g.cell.getX() - a.cell.getX(), z = g.cell.getZ() - a.cell.getZ(); return x == 0 && z == 0 ? g.cell.getY() > a.cell.getY() ? Direction.UP : Direction.DOWN : Math.abs(x) > Math.abs(z) ? x > 0 ? Direction.EAST : Direction.WEST : z > 0 ? Direction.SOUTH : Direction.NORTH; }
 	boolean follow(List<Leg> in) {
 		List<Leg> l = new ArrayList<>(); // straight level runs in one go
-		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else l.add(k); }
+		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else if (p != null && p.how == How.CLIMB && k.how == How.CLIMB && column(p) && column(k) && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.CLIMB, p.ticks + k.ticks, null)); else l.add(k); }
 		for (int i = 0; i < l.size(); i++) {
 			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> leap(k); case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
 			if (!ok) { if (j.pr().track.knocked) { j.say("knocked off course", j.pr().track.how); } else if (why.isEmpty()) why = k.how.name().toLowerCase(Locale.ROOT) + " to " + k.to.cell.toShortString() + " did not work"; j.halt(); return false; }
@@ -173,17 +179,17 @@ final class Moves {
 		for (int t = 0; t < 40; t++) {
 			if (track.knocked) return false; j.atStart(); Model.State s = real(); double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; double[] now = {-9}, next = {-9}; boolean off = false, stays = true;
 			if (left < .8) { model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }
-			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); j.tick(); return fly(g, yaw, go, ax, az); }
+			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); j.tick(); return fly(g, yaw, go, (int) now[2], ax, az); }
 			if (off || !stays && next[0] < SAFE / 2) { apply(Model.SNEAK); why = "no safe take-off"; j.ticks(6); return false; }
 			apply(go); j.say("run up", k.jump.sprint ? "sprinting" : "walking"); j.tick();
 		}
 		return false;
 	}
-	private boolean fly(Node g, float yaw, int go, double ax, double az) {
+	private boolean fly(Node g, float yaw, int go, int hold, double ax, double az) {
 		Track track = j.pr().track;
 		for (int t = 0; t < 50; t++) {
 			if (track.knocked) return false; j.atStart(); Model.State s = real(); if (s.ground()) { if (arrived(s, g, .85)) return walk(new Leg(g, g, How.WALK, 5, null), null); return false; }
-			Model.State r = model.rest(0, yaw, 30); boolean hold = (g.x() - r.x()) * ax + (g.z() - r.z()) * az > .05 || r.y() < g.y - .05 && (g.x() - s.x()) * ax + (g.z() - s.z()) * az > -.1; apply(hold ? go : 0); j.tick();
+			apply(t < hold ? go : 0); j.tick();
 		}
 		return false;
 	}

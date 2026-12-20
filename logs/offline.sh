@@ -8,4 +8,4 @@ G
 # the -cp value goes through a file: it is longer than a Windows command line
 { echo -n '-cp "'; { cat $O/cp.txt; echo; cygpath -w "$PWD/$O/classes"; } | sed 's/\\/\\\\/g' | tr '\n' ';'; echo '"'; } > $O/args
 rm -rf $O/classes/*; javac -nowarn -Xlint:none -d $O/classes @$O/args java-mod/src/offline/java/blueprint/mod/*.java java-mod/src/gametest/java/blueprint/mod/{Places,Courses}.java 2>&1 | grep -E -A3 'error:' | head -${E:-30}
-java -Xmx900m --sun-misc-unsafe-memory-access=allow @$O/args "blueprint.mod.${1:-ModelOff}" "${@:2}" 2>&1 | sed "s/.*\[STD[A-Z]*\]: //"
+java $JOPT -Xmx900m --sun-misc-unsafe-memory-access=allow @$O/args "blueprint.mod.${1:-ModelOff}" "${@:2}" 2>&1 | sed "s/.*\[STD[A-Z]*\]: //"

@@ -34,14 +34,14 @@ public final class Model {
 	/** The keys for a world direction with this camera direction, the same choice as Printer.steer. */
 	public static int toward(double x, double z, float yaw, boolean run) { int s = (int) Math.rint(net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(-x, z)) - yaw) / 45), n = Math.abs(s); return (n <= 1 ? F : 0) | (n >= 3 ? B : 0) | (s >= 1 && s <= 3 ? R : 0) | (s <= -1 && s >= -3 ? L : 0) | (run && n <= 1 ? SPRINT : 0); }
 
-	private final Minecraft mc; private final ClientLevel level; private final Body a, b, r;
-	public Model(Minecraft mc) { this.mc = mc; level = mc.level; a = new Body(mc); b = new Body(mc); r = new Body(mc); }
+	private final Minecraft mc; private final ClientLevel level; private final Body a, b, r, c;
+	public Model(Minecraft mc) { this.mc = mc; level = mc.level; a = new Body(mc); b = new Body(mc); r = new Body(mc); c = new Body(mc); }
 	boolean fits(Minecraft mc) { return mc.level == level; }
 
 	/** Start from the real character as it is now. */
 	public Model now() { copy(mc.player, a); return this; }
 	/** Start from somewhere else, standing still: for planning a way that is still ahead. */
-	public Model at(Vec3 p, Vec3 v, boolean ground) { copy(mc.player, a); a.teleport(p, v, ground); return this; }
+	public Model at(Vec3 p, Vec3 v, boolean ground) { copy(mc.player, a); a.teleport(p, v, ground); if (ground && v == Vec3.ZERO) for (int i = 0; i < 2; i++) a.run(0, mc.player.getYRot(), mc.player.getXRot()); return this; } // two ticks of standing: the first gives it the pull downwards, the second the floor
 	public State state() { return of(a); }
 	/** One tick with these keys. */
 	public State step(int keys, float yaw, float pitch) { a.run(keys, yaw, pitch); return of(a); }
@@ -49,6 +49,9 @@ public final class Model {
 	/** Remembers the place in the rollout, so that another choice can be tried from there. */
 	public Model mark() { copy(a, b); return this; }
 	public Model back() { copy(b, a); return this; }
+	/** A second place to come back to, for a search inside a search. */
+	Model mark2() { copy(a, c); return this; }
+	Model back2() { copy(c, a); return this; }
 	/** Where it comes to rest with no keys (or just crouch) from the present place of the rollout. Falls to the next floor. At most "max" ticks. The rollout itself stays where it is. */
 	public State rest(int keys, float yaw, int max) { copy(a, r); State s = of(a); for (int i = 0; i < max; i++) { r.run(keys & SNEAK, yaw, mc.player.getXRot()); s = of(r); if (s.ground && s.speed() < .003) break; } return s; }
 
@@ -113,6 +116,7 @@ public final class Model {
 	@SuppressWarnings("unchecked") private static void copy(LocalPlayer from, Body to) {
 		try {
 			Object[] x = (Object[]) ITEMS.get(from.getEntityData()), y = (Object[]) ITEMS.get(to.getEntityData()); for (int i = 0; i < x.length; i++) if (x[i] != null) ((SynchedEntityData.DataItem<Object>) y[i]).setValue(((SynchedEntityData.DataItem<Object>) x[i]).getValue());
+			((Map<?, ?>) VALUES.get(to.getAttributes())).keySet().retainAll(((Map<?, ?>) VALUES.get(from.getAttributes())).keySet()); // the game makes an attribute when it is first changed; one that the real character does not have yet must not keep what a plan left in it
 			to.getAttributes().assignAllValues(from.getAttributes());
 			var fx = (Map<Object, net.minecraft.world.effect.MobEffectInstance>) EFFECTS.get(from); var gx = (Map<Object, net.minecraft.world.effect.MobEffectInstance>) EFFECTS.get(to); gx.clear(); gx.putAll(fx); // tickEffects is off, so they are only read
 			List<Object> ft = (List<Object>) TRACKERS.get(FLUIDS.get(from)), tt = (List<Object>) TRACKERS.get(FLUIDS.get(to)); tt.clear(); for (Object t : ft) { Object n = TRACKER.newInstance(kind(t)); for (Field f : TRACK) f.set(n, f.get(t)); tt.add(n); }
@@ -123,9 +127,9 @@ public final class Model {
 			USING.set(to, ((net.minecraft.world.item.ItemStack) USING.get(from)).copy()); to.keys.like(from.input);
 		} catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
 	}
-	private static final Field USING, KIND;
+	private static final Field USING, KIND, VALUES;
 	static {
-		try { USING = open(LivingEntity.class, "useItem"); KIND = open(TRACKER.getDeclaringClass(), "fluidType"); } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
+		try { USING = open(LivingEntity.class, "useItem"); VALUES = open(net.minecraft.world.entity.ai.attributes.AttributeMap.class, "attributes"); KIND = open(TRACKER.getDeclaringClass(), "fluidType"); } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
 	}
 
 	private static Object kind(Object tracker) throws IllegalAccessException { return KIND.get(tracker); }
