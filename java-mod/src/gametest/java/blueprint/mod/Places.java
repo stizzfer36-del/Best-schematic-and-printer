@@ -17,7 +17,7 @@ final class Places {
 		places.put("carpet and snow", List.of("fill -9 -60 -9 9 -60 9 white_carpet", "fill -9 -60 2 9 -60 9 snow[layers=3]", "fill -9 -60 -9 9 -60 -2 snow[layers=6]"));
 		places.put("ladders", List.of("fill -1 -60 2 1 -50 2 stone", "fill -1 -60 1 1 -50 1 ladder[facing=north]", "fill -1 -60 -2 1 -50 -2 stone", "fill -1 -60 -1 1 -50 -1 ladder[facing=south]"));
 		places.put("scaffolding", List.of("fill -2 -60 -2 2 -55 2 scaffolding[distance=0,bottom=false]"));
-		places.put("water", List.of("fill -9 -64 -9 9 -61 9 water", "fill -9 -61 4 9 -61 9 stone"));
+		places.put("water", List.of("fill -9 -63 -9 9 -61 9 water", "fill -9 -61 4 9 -61 9 stone"));
 		places.put("flowing water", List.of("fill -9 -60 -9 9 -60 9 stone", "fill -8 -60 -8 8 -60 8 air", "setblock 0 -60 8 water", "setblock -8 -60 0 water"));
 		places.put("soul sand", List.of("fill -9 -61 -9 9 -61 9 soul_sand"));
 		places.put("ice", List.of("fill -9 -61 -9 9 -61 0 ice", "fill -9 -61 1 9 -61 9 blue_ice"));

@@ -1,3 +1,10 @@
-[22:31:52] [main/INFO]: [STDOUT]: course	good	seconds	blocks/s	off at the end	model's time	knocks	end
-[22:31:56] [main/INFO]: [STDOUT]: 0 courses not all good
-kind, ticks ahead	n	average	95%	worst
+[22:32:59] [main/INFO]: [STDOUT]: grass_block | walk 4.32/s, 95% after 5 ticks, slides 0.26 | sprint 5.61/s, 95% after 5 ticks, slides 0.33 | crouch 1.30/s, 95% after 1 ticks, slides 0.07 | sprint-jump 7.13/s, 95% after 13 ticks | jump 1.25 high, lands after 12
+[22:32:59] [main/INFO]: [STDOUT]: soul_sand | walk 2.51/s, 95% after 2 ticks, slides 0.03 | sprint 3.26/s, 95% after 2 ticks, slides 0.04 | crouch 0.75/s, 95% after 1 ticks, slides 0.01 | sprint-jump 3.17/s, 95% after 1 ticks | jump 1.25 high, lands after 12
+[22:32:59] [main/INFO]: [STDOUT]: ice | walk 4.15/s, 95% after 27 ticks, slides 1.67 | sprint 5.40/s, 95% after 27 ticks, slides 2.18 | crouch 1.25/s, 95% after 24 ticks, slides 0.48 | sprint-jump 9.23/s, 95% after 13 ticks | jump 1.25 high, lands after 12
+[22:33:00] [main/INFO]: [STDOUT]: packed_ice | walk 4.15/s, 95% after 27 ticks, slides 1.67 | sprint 5.40/s, 95% after 27 ticks, slides 2.18 | crouch 1.25/s, 95% after 24 ticks, slides 0.48 | sprint-jump 9.23/s, 95% after 13 ticks | jump 1.25 high, lands after 12
+[22:33:00] [main/INFO]: [STDOUT]: blue_ice | walk 4.37/s, 95% after 29 ticks, slides 1.91 | sprint 5.68/s, 95% after 29 ticks, slides 2.49 | crouch 1.31/s, 95% after 26 ticks, slides 0.56 | sprint-jump 9.30/s, 95% after 13 ticks | jump 1.25 high, lands after 12
+[22:33:00] [main/INFO]: [STDOUT]: honey_block | walk 2.51/s, 95% after 2 ticks, slides 0.03 | sprint 3.26/s, 95% after 2 ticks, slides 0.04 | crouch 0.75/s, 95% after 1 ticks, slides 0.01 | sprint-jump 2.36/s, 95% after 1 ticks | jump 0.38 high, lands after 7
+[22:33:00] [main/INFO]: [STDOUT]: slime_block | walk 1.19/s, 95% after 3 ticks, slides 0.02 | sprint 1.54/s, 95% after 3 ticks, slides 0.03 | crouch 0.91/s, 95% after 3 ticks, slides 0.05 | sprint-jump 7.98/s, 95% after 13 ticks | jump 1.25 high, lands after 12
+[22:33:00] [main/INFO]: [STDOUT]: grass, speed II | walk 6.04/s, 95% after 5 ticks, slides 0.36 | sprint 7.86/s, 95% after 5 ticks, slides 0.47 | crouch 1.81/s, 95% after 1 ticks, slides 0.10 | sprint-jump 7.64/s, 95% after 1 ticks
+[22:33:00] [main/INFO]: [STDOUT]: grass, slowness I | walk 3.67/s, 95% after 5 ticks, slides 0.21 | sprint 4.77/s, 95% after 5 ticks, slides 0.28 | crouch 1.10/s, 95% after 1 ticks, slides 0.06 | sprint-jump 6.93/s, 95% after 13 ticks
+[22:33:00] [main/INFO]: [STDOUT]: grass, potions cleared | walk 4.32/s, 95% after 5 ticks, slides 0.26 | sprint 5.61/s, 95% after 5 ticks, slides 0.33 | crouch 1.30/s, 95% after 1 ticks, slides 0.07 | sprint-jump 7.13/s, 95% after 13 ticks
