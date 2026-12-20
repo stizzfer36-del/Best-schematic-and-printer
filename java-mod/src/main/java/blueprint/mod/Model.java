@@ -99,19 +99,17 @@ public final class Model {
 		@Override public boolean isSteppingCarefully() { return super.isSteppingCarefully() || getBlockStateOn().getBlock() instanceof RedStoneOreBlock; } // ore lights up under real feet only
 		@Override public void sendOpenInventory() {}
 	}
-	private static final List<Field> PLAIN = new ArrayList<>(); private static final Field SOUNDS, ITEMS, EFFECTS, FLUIDS, TRACKERS; private static final Constructor<?> TRACKER; private static final List<Field> TRACK = new ArrayList<>();
+	private static final List<Field> PLAIN = new ArrayList<>(); private static final Field SOUNDS, ITEMS, EFFECTS;
 	static {
 		try {
-			SOUNDS = open(LocalPlayer.class, "ambientSoundHandlers"); ITEMS = open(SynchedEntityData.class, "itemsById"); EFFECTS = open(LivingEntity.class, "activeEffects"); FLUIDS = open(Entity.class, "fluidInteraction");
-			TRACKERS = open(FLUIDS.getType(), "fluidTrackers"); Class<?> t = Class.forName(FLUIDS.getType().getName() + "$Tracker"); TRACKER = t.getDeclaredConstructors()[0]; TRACKER.setAccessible(true);
-			for (Field f : t.getDeclaredFields()) if (!Modifier.isStatic(f.getModifiers()) && !Modifier.isFinal(f.getModifiers()) && plain(f.getType())) { f.setAccessible(true); TRACK.add(f); }
+			SOUNDS = open(LocalPlayer.class, "ambientSoundHandlers"); ITEMS = open(SynchedEntityData.class, "itemsById"); EFFECTS = open(LivingEntity.class, "activeEffects");
 			Set<String> not = Set.of("id", "levelCallback", "portalProcess");
 			for (Class<?> c = LocalPlayer.class; c != Object.class; c = c.getSuperclass()) for (Field f : c.getDeclaredFields()) if (!Modifier.isStatic(f.getModifiers()) && !Modifier.isFinal(f.getModifiers()) && plain(f.getType()) && !not.contains(f.getName())) { f.setAccessible(true); PLAIN.add(f); }
 		} catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
 	}
 	private static Field open(Class<?> c, String n) throws ReflectiveOperationException { Field f = c.getDeclaredField(n); f.setAccessible(true); return f; }
 	/** Values that can be shared: nothing in them changes after they are made. */
-	private static boolean plain(Class<?> t) { return t.isPrimitive() || t.isEnum() || t == Vec3.class || t == BlockPos.class || t == net.minecraft.world.level.ChunkPos.class || t == AABB.class || t == Optional.class || t == EntityDimensions.class || t == net.minecraft.world.level.block.state.BlockState.class; }
+	static boolean plain(Class<?> t) { return t.isPrimitive() || t.isEnum() || t == Vec3.class || t == BlockPos.class || t == net.minecraft.world.level.ChunkPos.class || t == AABB.class || t == Optional.class || t == EntityDimensions.class || t == net.minecraft.world.level.block.state.BlockState.class; }
 
 	@SuppressWarnings("unchecked") private static void copy(LocalPlayer from, Body to) {
 		try {
@@ -119,7 +117,7 @@ public final class Model {
 			((Map<?, ?>) VALUES.get(to.getAttributes())).keySet().retainAll(((Map<?, ?>) VALUES.get(from.getAttributes())).keySet()); // the game makes an attribute when it is first changed; one that the real character does not have yet must not keep what a plan left in it
 			to.getAttributes().assignAllValues(from.getAttributes());
 			var fx = (Map<Object, net.minecraft.world.effect.MobEffectInstance>) EFFECTS.get(from); var gx = (Map<Object, net.minecraft.world.effect.MobEffectInstance>) EFFECTS.get(to); gx.clear(); gx.putAll(fx); // tickEffects is off, so they are only read
-			List<Object> ft = (List<Object>) TRACKERS.get(FLUIDS.get(from)), tt = (List<Object>) TRACKERS.get(FLUIDS.get(to)); tt.clear(); for (Object t : ft) { Object n = TRACKER.newInstance(kind(t)); for (Field f : TRACK) f.set(n, f.get(t)); tt.add(n); }
+			to.fluids(from);
 			to.getAbilities().apply(from.getAbilities().pack()); to.getFoodData().setFoodLevel(from.getFoodData().getFoodLevel());
 			for (EquipmentSlot s : EquipmentSlot.values()) if (s != EquipmentSlot.MAINHAND && s.getType() != EquipmentSlot.Type.ANIMAL_ARMOR) { var i = from.getItemBySlot(s); if (!net.minecraft.world.item.ItemStack.matches(i, to.getItemBySlot(s))) to.wear(s, i.copy()); }
 			to.getInventory().setSelectedSlot(from.getInventory().getSelectedSlot()); var hand = from.getMainHandItem(); if (!net.minecraft.world.item.ItemStack.matches(hand, to.getMainHandItem())) to.getInventory().setItem(from.getInventory().getSelectedSlot(), hand.copy());
@@ -127,10 +125,9 @@ public final class Model {
 			USING.set(to, ((net.minecraft.world.item.ItemStack) USING.get(from)).copy()); to.keys.like(from.input);
 		} catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
 	}
-	private static final Field USING, KIND, VALUES;
+	private static final Field USING, VALUES;
 	static {
-		try { USING = open(LivingEntity.class, "useItem"); VALUES = open(net.minecraft.world.entity.ai.attributes.AttributeMap.class, "attributes"); KIND = open(TRACKER.getDeclaringClass(), "fluidType"); } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
+		try { USING = open(LivingEntity.class, "useItem"); VALUES = open(net.minecraft.world.entity.ai.attributes.AttributeMap.class, "attributes"); } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
 	}
 
-	private static Object kind(Object tracker) throws IllegalAccessException { return KIND.get(tracker); }
 }
