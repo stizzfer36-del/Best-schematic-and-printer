@@ -40,7 +40,7 @@ final class ShopHands implements Hands {
 		StringBuilder before = new StringBuilder(); ClickEvent[] now = {null}; StringBuilder text = new StringBuilder(); Runnable end = () -> { if (now[0] != null && !text.toString().isBlank()) links.add(new Link(lines.size() - 1, Component.literal(text.toString()), before.toString().trim() + " " + text, now[0])); before.setLength(now[0] != null ? 0 : before.length()); text.setLength(0); now[0] = null; };
 		c.visitWithoutResult((style, t) -> { ClickEvent e = style.getClickEvent(); if (!Objects.equals(e, now[0])) { end.run(); now[0] = e; } if (e != null) text.append(t); else for (String p : t.split("(?<=\n)")) { before.append(p.replace("\n", " ")); if (p.endsWith("\n")) before.setLength(0); } return Optional.empty(); }, Style.EMPTY); end.run();
 	}
-	void fresh() { lines.clear(); links.clear(); }
+	void fresh() { guess = null; lines.clear(); links.clear(); }
 	@Override public int heard() { return lines.size(); }
 	@Override public List<String> heard(int from) { return List.copyOf(lines.subList(Math.clamp(from, 0, lines.size()), lines.size())); }
 
@@ -54,7 +54,8 @@ final class ShopHands implements Hands {
 		lore(s, lore); return new View.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), s.getMaxStackSize(), plain.getHoverName().getString(), s.getHoverName().getString(), lore, odd);
 	}
 	private static void lore(ItemStack s, List<String> to) { var l = s.get(DataComponents.LORE); if (l != null) for (Component c : l.lines()) to.add(c.getString()); }
-	@Override public List<View.Stack> bag() { List<View.Stack> l = new ArrayList<>(); Inventory i = mc.player.getInventory(); for (int k = 0; k < 36; k++) l.add(stack(i.getItem(k))); return l; }
+	@Override public List<View.Stack> bag() { return guessing() ? bagBefore : carried(); }
+	private List<View.Stack> carried() { List<View.Stack> l = new ArrayList<>(); Inventory i = mc.player.getInventory(); for (int k = 0; k < 36; k++) l.add(stack(i.getItem(k))); return l; }
 	@Override public Map<String, String> names() {
 		if (names == null) { names = new HashMap<>(); for (Item i : BuiltInRegistries.ITEM) if (i != Items.AIR) names.putIfAbsent(Shopper.key(new ItemStack(i).getHoverName().getString()), BuiltInRegistries.ITEM.getKey(i).toString()); names.remove(""); } return names;
 	}
@@ -64,7 +65,11 @@ final class ShopHands implements Hands {
 	private static View.Stack bare(String id, Component name, List<String> lore, boolean leaves) { return new View.Stack(id, 1, 1, "", name.getString(), lore, leaves ? List.of("link") : List.of()); }
 	/** Opens something outside, or puts text where the player did not ask for it. */
 	private static boolean leaves(ClickEvent e) { return !(e instanceof ClickEvent.RunCommand || e instanceof ClickEvent.Custom || e instanceof ClickEvent.ShowDialog || e instanceof ClickEvent.ChangePage); }
-	@Override public View look() {
+	/** A click into a chest is first shown as the game itself would do it: the thing hangs on the mouse until the server answers. That is no news. Until then, or until enough time passed for an answer, it looks as it was before the click. */
+	private View before, guess; private List<View.Stack> bagBefore; private long until;
+	private boolean guessing() { if (guess == null) return false; if (j == null || j.age > until || !guess.same(now()) || !guess.slots().equals(now().slots())) { guess = null; return false; } return true; }
+	@Override public View look() { return guessing() ? before : now(); }
+	private View now() {
 		Screen s = mc.gui.screen(); String kind = View.NONE, title = ""; List<View.Slot> slots = new ArrayList<>(); View.Stack cursor = null; List<View.Trade> trades = List.of(); List<String> text = new ArrayList<>(); List<Field> fields = new ArrayList<>();
 		if (s instanceof MerchantScreen m) { kind = View.TRADES; title = s.getTitle().getString(); trades = new ArrayList<>(); int at = 0; for (var o : m.getMenu().getOffers()) trades.add(new View.Trade(at++, stack(o.getCostA()), stack(o.getCostB()), stack(o.getResult()), o.isOutOfStock() ? 0 : o.getMaxUses() - o.getUses())); }
 		else if (s instanceof AnvilScreen) { kind = View.ANVIL; title = s.getTitle().getString(); }
@@ -112,6 +117,11 @@ final class ShopHands implements Hands {
 	private static void mouse(AbstractWidget w, double across) { var e = new MouseButtonEvent(w.getX() + across, w.getY() + w.getHeight() / 2.0, new MouseButtonInfo(0, 0)); w.mouseClicked(e, false); w.mouseReleased(e); }
 
 	// ---- doing: each on the game thread in this very tick ----
+	/** A link or button with a command that the server did not announce: the game asks once more whether to run it. That belongs to the same click. Commands that need an operator are never confirmed. */
+	private static void asked(Screen from) {
+		Minecraft mc = Minecraft.getInstance(); if (!(mc.gui.screen() instanceof ConfirmScreen c) || c == from) return; Component m = (Component) field(c, ConfirmScreen.class, "message"); AbstractWidget yes = (AbstractWidget) field(c, ConfirmScreen.class, "yesButton");
+		if (m.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().equals("multiplayer.confirm_command.parse_errors") && yes != null && yes.active) mouse(yes, yes.getWidth() / 2.0); else mc.gui.setScreen(from);
+	}
 	private void run(Runnable r) { j.input(); Screen s = mc.gui.screen(); j.later(() -> { if (mc.gui.screen() == s) r.run(); }); j.half(); }
 	@Override public void rest(int n) { j.ticks(n); }
 	@Override public void aim() { j.ticks(j.rhythm.ticks(Math.max(3, j.pr().feel.bag()), 3, j.age)); }
@@ -124,12 +134,14 @@ final class ShopHands implements Hands {
 		run(() -> {
 			Screen s = mc.gui.screen(); if (at >= View.CHAT) { if (at - View.CHAT < links.size()) Game.click(links.get(at - View.CHAT).does, s); }
 			else if (s instanceof BookViewScreen b) { if (at == 900) mouse((AbstractWidget) field(b, BookViewScreen.class, "forwardButton"), 3); else { var a = (BookViewScreen.BookAccess) field(b, BookViewScreen.class, "bookAccess"); var l = spans(a.getPage((int) field(b, BookViewScreen.class, "currentPage"))); if (at < l.size()) Game.click(l.get(at).does, s); } }
-			else if (s instanceof DialogScreen<?> d) { var l = buttons(d); if (at < l.size()) mouse(l.get(at), l.get(at).getWidth() / 2.0); }
-			else if (s instanceof AbstractContainerScreen<?> c && mc.player.containerMenu == c.getMenu() && at < c.getMenu().slots.size()) mc.gameMode.handleContainerInput(c.getMenu().containerId, at, button, ContainerInput.PICKUP, mc.player);
+			else if (s instanceof DialogScreen<?> d) { var l = buttons(d); if (at < l.size()) { mouse(l.get(at), l.get(at).getWidth() / 2.0); asked(s); } }
+			else if (s instanceof AbstractContainerScreen<?> c && mc.player.containerMenu == c.getMenu() && at < c.getMenu().slots.size()) { View was = now(); bagBefore = carried(); mc.gameMode.handleContainerInput(c.getMenu().containerId, at, button, ContainerInput.PICKUP, mc.player); View is = now(); if (!is.same(was) || !is.slots().equals(was.slots())) { before = was; guess = is; var me = mc.getConnection().getPlayerInfo(mc.player.getUUID()); until = j.age + 20 + (me == null ? 0 : Math.clamp(me.getLatency() / 25, 0, 40)); } }
 		});
 	}
 	/** Reaches the protected way in which every screen of the game handles a link. */
-	private static final class Game extends Screen { private Game() { super(Component.empty()); } static void click(ClickEvent e, Screen from) { if (!leaves(e)) defaultHandleGameClickEvent(e, Minecraft.getInstance(), from); } }
+	private static final class Game extends Screen { private Game() { super(Component.empty()); } static void click(ClickEvent e, Screen from) {
+			if (leaves(e)) return; Minecraft mc = Minecraft.getInstance(); defaultHandleGameClickEvent(e, mc, from); asked(from);
+		} }
 	@Override public void set(int at, String v) {
 		if (!(mc.gui.screen() instanceof DialogScreen<?> d)) return; var l = inputs(d); if (at >= l.size()) return; AbstractWidget w = l.get(at);
 		if (w instanceof EditBox e) run(() -> e.setValue(v)); else if (w instanceof MultiLineEditBox e) run(() -> e.setValue(v)); else if (w instanceof Checkbox c) { if (c.selected() != Boolean.parseBoolean(v)) run(() -> mouse(c, 5)); }

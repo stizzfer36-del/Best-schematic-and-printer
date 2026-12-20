@@ -60,9 +60,12 @@ public final class Shop {
 	public List<String> learned() { open(); return known.told(); } Known known() { open(); return known; } Shopper shopper() { return shopper; }
 	public void forget() { open(); known = new Known(); shopper = null; list = List.of(); save(); }
 
+	/** Only for tests: this is missing, whatever the blueprint says. */ List<Shopper.Wish> pretend;
+
 	// ---- the two buttons ----
 	/** What is missing for the visible part of the blueprint, less what he carries. */
 	private List<Shopper.Wish> missing() {
+		if (pretend != null) return pretend;
 		Minecraft mc = Minecraft.getInstance(); List<Shopper.Wish> l = new ArrayList<>(); BlueprintMod.placement.materials(mc.level).forEach((i, n) -> { int have = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); if (n > have && i != Items.WATER_BUCKET) l.add(new Shopper.Wish(BuiltInRegistries.ITEM.getKey(i).toString(), new ItemStack(i).getHoverName().getString(), n - have)); }); return l;
 	}
 	/** Looks what is for sale. Costs nothing. */
