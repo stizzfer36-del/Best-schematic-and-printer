@@ -859,7 +859,7 @@ public final class Printer {
 		static boolean upward(BlockState w) { return w.getBlock() instanceof ObserverBlock && w.getValue(ObserverBlock.FACING) == net.minecraft.core.Direction.UP; }
 		static boolean plant(BlockState w) { return w.getBlock() instanceof SugarCaneBlock || w.getBlock() instanceof VegetationBlock; }
 		/** Blocks that care where the character looks from first, while there is room around them; plants last. */
-		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock || w.getBlock() instanceof FenceGateBlock ? 1 : 3; } // a gate that is the last gap could only be set from inside
+		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock || w.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING) || w.getBlock() instanceof FenceGateBlock ? 1 : 3; } // a gate that is the last gap could only be set from inside, and a dispenser at the end of a lane only from within the lane
 		/** A plant whose foot is above the eyes: planted from a step, while the inside is still open. */
 		boolean tall(BlockPos p, BlockState w) { return inside != null && plant(w) && p.getY() >= inside.getY() + 2; }
 		/** Measured: a jump from rest keeps the eyes more than half a block higher for nine ticks. */
