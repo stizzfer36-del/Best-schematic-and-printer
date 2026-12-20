@@ -61,6 +61,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		check.is("survival_start",printer.status.contains("diamond or better"),printer.status);
 		check.is("food",ctx.computeOnClient(c->c.player.getInventory().getNonEquipmentItems().stream().anyMatch(s->s.is(Items.CARROT))),printer.status);
 		int survivalDrops=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-10,-66,-10,10,-55,10)).stream().mapToInt(e->e.getItem().getCount()).sum());
-		check.is("survival_drops_recovered",survivalDrops==0,survivalDrops+" item drops remain");
+		String dropsLeft=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-10,-66,-10,10,-55,10)).stream().map(e->e.getItem()+" at "+e.blockPosition().toShortString()).toList().toString());
+		check.is("survival_drops_recovered",survivalDrops==0,survivalDrops+" item drops remain "+dropsLeft);
 	}
 }
