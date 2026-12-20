@@ -1,0 +1,144 @@
+package blueprint.mod;
+
+import blueprint.mod.shop.*;
+import com.google.gson.*;
+import java.nio.file.*;
+import java.util.*;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.*;
+import net.fabricmc.fabric.api.client.screen.v1.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.*;
+import net.minecraft.client.gui.screens.dialog.DialogScreen;
+import net.minecraft.client.gui.screens.inventory.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.*;
+
+/**
+ * Buys missing material in the shops of the player's own server, with his money in the game and never for more than he said. Off until he switches it on, per server.
+ * The learning is in the package shop, the eyes and hands in ShopHands; here are the settings, the limit of each build, what is remembered per server, and the gates.
+ */
+public final class Shop {
+	private final Path dir, log; private final Printer printer; private String server = ""; private JsonObject file = new JsonObject(); private Known known = new Known();
+	private final ShopHands hands = new ShopHands(this::write); private Shopper shopper; private String shopperFor = ""; private long listed; private List<Shopper.Line> list = List.of(); private Teacher teacher; private boolean hearing;
+	/** What the last run has to say, for the menu. */
+	public List<String> answer = List.of(); /** Opens the menu again when a run that was started there is over. */ private boolean back;
+
+	Shop(Path dir, Path log, Printer printer) { this.dir = dir; this.log = log; this.printer = printer; }
+
+	// ---- settings, per server ----
+	private String here() { var p = BlueprintMod.permission.here(); return p == null ? "" : p.id(); }
+	private void open() {
+		String id = here(); if (id.equals(server)) return; server = id; file = new JsonObject(); known = new Known(); shopper = null; list = List.of(); teacher = null; answer = List.of(); if (id.isEmpty()) return; Path f = path();
+		try { if (Files.exists(f)) { file = JsonParser.parseString(Files.readString(f)).getAsJsonObject(); if (file.has("shop")) known = Known.of(file.getAsJsonObject("shop")); } } catch (Exception e) { BlueprintMod.LOG.warn("Could not read {}: the shop is off and has to be learned again", f, e); file = new JsonObject(); known = new Known(); file.addProperty("unreadable", true); try { Files.copy(f, f.resolveSibling(f.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING); } catch (java.io.IOException x) { BlueprintMod.LOG.warn("copy", x); } }
+	}
+	private Path path() { return dir.resolve(server.replaceAll("[^A-Za-z0-9._-]", "_") + ".json"); }
+	/** A limit that cannot be written down must not be spent. */
+	private void save() {
+		file.add("shop", known.json()); try { Files.createDirectories(dir); Path f = path(), t = f.resolveSibling(f.getFileName() + ".tmp"); Files.writeString(t, new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(file)); Files.move(t, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+		catch (java.io.IOException e) { BlueprintMod.LOG.error("Could not save the shop file", e); throw new Shopper.Halt("the file with the limit cannot be written: " + e.getMessage()); }
+	}
+	private void put(String key, boolean v) { open(); if (server.isEmpty()) return; file.addProperty(key, v); try { save(); } catch (Shopper.Halt e) { file.remove(key); answer = List.of("Not saved: " + e.getMessage()); } }
+	private boolean get(String key) { open(); return file.has(key) && file.get(key).getAsBoolean(); }
+	/** May it use shops here at all? */
+	public boolean on() { return get("on"); } public void on(boolean yes) { if (!yes && printer.shopping()) printer.stop("the shop was switched off"); put("on", yes); if (!yes) showing(false); }
+	/** Buy by itself when something runs out while building, within the same limit. */
+	public boolean restock() { return get("restock"); } public void restock(boolean yes) { put("restock", yes); }
+	/** How far the player trusts it with this build. */
+	public double limit() { JsonObject b = build(false); return b == null || !b.has("limit") ? 0 : b.get("limit").getAsDouble(); }
+	public void limit(double v) { JsonObject b = build(true); if (b == null) return; b.addProperty("limit", Math.max(0, v)); try { save(); } catch (Shopper.Halt e) { b.addProperty("limit", 0); answer = List.of(e.getMessage()); } }
+	public double spent() { JsonObject b = build(false); return b == null || !b.has("spent") ? 0 : b.get("spent").getAsDouble(); }
+	/** Begins a new limit for this build: what was spent before does not count any more. */
+	public void again() { JsonObject b = build(true); if (b != null && !printer.on()) { b.addProperty("spent", 0); try { save(); } catch (Shopper.Halt e) { answer = List.of(e.getMessage()); } } }
+	/** The limit belongs to a blueprint in its place. */
+	private JsonObject build(boolean make) {
+		open(); Placement p = BlueprintMod.placement; if (server.isEmpty() || p == null) return null; String k = p.file.getFileName() + " at " + p.origin.toShortString(); if (!file.has("builds")) { if (!make) return null; file.add("builds", new JsonObject()); } JsonObject all = file.getAsJsonObject("builds"); if (!all.has(k)) { if (!make) return null; all.add(k, new JsonObject()); } return all.getAsJsonObject(k);
+	}
+	/** Null when it may buy here, otherwise why not. */
+	public String why() { if (!on()) return "the shop is switched off"; if (!BlueprintMod.permission.allowed()) return "the Printer is not allowed here"; return OwnPlace.why(); }
+	public List<String> learned() { open(); return known.told(); }
+	public void forget() { open(); known = new Known(); shopper = null; list = List.of(); save(); }
+
+	// ---- the two buttons ----
+	/** What is missing for the visible part of the blueprint, less what he carries. */
+	private List<Shopper.Wish> missing() {
+		Minecraft mc = Minecraft.getInstance(); List<Shopper.Wish> l = new ArrayList<>(); BlueprintMod.placement.materials(mc.level).forEach((i, n) -> { int have = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); if (n > have && i != Items.WATER_BUCKET) l.add(new Shopper.Wish(BuiltInRegistries.ITEM.getKey(i).toString(), new ItemStack(i).getHoverName().getString(), n - have)); }); return l;
+	}
+	/** Looks what is for sale. Costs nothing. */
+	public boolean find() { return errand(false); }
+	/** Buys what is on the list that was shown. */
+	public boolean buy() { if (!ready()) { answer = List.of("Look for prices first"); return false; } return errand(true); }
+	/** There is a list for this blueprint, and it is fresh. */
+	public boolean ready() { return shopper != null && shopperFor.equals(key()) && System.currentTimeMillis() - listed < 600_000 && list.stream().anyMatch(l -> l.can() > 0) && limit() > spent(); }
+	private String key() { Placement p = BlueprintMod.placement; return p == null ? "" : server + p.file + p.origin; }
+	public List<Shopper.Line> list() { return list; }
+
+	private boolean errand(boolean buy) {
+		String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; } if (BlueprintMod.placement == null) { answer = List.of("Load a blueprint first"); return false; } if (buy && limit() <= spent()) { answer = List.of("The limit for this build is used up"); return false; } showing(false); List<Shopper.Wish> w = missing(); if (w.isEmpty()) { answer = List.of("Nothing is missing"); return false; }
+		answer = List.of(); boolean ok = printer.errand(j -> buy ? buying(j, w) : looking(j, w)); if (!ok) answer = List.of(printer.status); back = ok; return ok;
+	}
+	private Purse purse() { return new Purse(limit(), spent()) { @Override protected void save() { JsonObject b = build(true); b.addProperty("spent", spent()); Shop.this.save(); } }; }
+	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
+	private void end() { hearing = false; hands.j = null; if (known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
+	private String looking(Printer.Job j, List<Shopper.Wish> w) {
+		begin(j); shopper = new Shopper(hands, known, purse()); shopper.gate = this::why; shopperFor = key(); try { list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
+	}
+	private String buying(Printer.Job j, List<Shopper.Wish> w) {
+		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); return l.getFirst().toLowerCase(Locale.ROOT); }
+		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
+	}
+	/** While building: something ran out. Only inside the same limit. True when some came. */
+	boolean fetch(Printer.Job j, Item i, List<Item> all) {
+		if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; List<Shopper.Wish> w = missing(); String id = BuiltInRegistries.ITEM.getKey(i).toString(); w.removeIf(x -> !x.id().equals(id)); if (w.isEmpty()) return false; int had = j.count(i); begin(j); j.caring = true;
+		try { Shopper s = new Shopper(hands, known, purse()); s.gate = this::why; s.list(w); s.buy(w); s.problems.forEach(p -> printer.problems.add("shop: " + p)); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = false; end(); } return j.count(i) > had;
+	}
+	private static String name(String id) { return new ItemStack(BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(id))).getHoverName().getString(); }
+	private List<String> text(List<Shopper.Wish> w) {
+		List<String> l = new ArrayList<>(); double all = 0; for (Shopper.Line x : list) { all += x.cost(); l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest()))); }
+		l.addFirst("For sale now, altogether " + Shopper.money(all) + ". Your limit: " + Shopper.money(limit()) + ", spent " + Shopper.money(spent())); shopper.problems.forEach(p -> l.add("! " + p)); return l;
+	}
+
+	// ---- the log: everything with its reason, at once ----
+	private void write(String what, String why) {
+		JsonObject o = new JsonObject(); o.addProperty("t", System.currentTimeMillis()); o.addProperty("shop", what); o.addProperty("why", why); o.addProperty("server", server); o.addProperty("limit", limit()); o.addProperty("spent", spent());
+		try { Files.createDirectories(log.getParent()); Files.writeString(log, o + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("decision log", e); }
+	}
+
+	// ---- being shown ----
+	public boolean showing() { return teacher != null; }
+	/** Watches the player buy one thing himself. Does nothing on its own meanwhile. */
+	public void showing(boolean yes) {
+		open(); if (!yes) { if (teacher != null) { teacher = null; hearing = false; } return; } if (why() != null || printer.on()) { answer = List.of("Not possible: " + (why() != null ? why() : "the Printer is on")); return; } hands.j = null; hands.fresh(); hearing = true; teacher = new Teacher(hands, known); answer = List.of("Close this and buy one cheap thing yourself, from the first command on. I only watch.");
+	}
+
+	// ---- which screens are its own ----
+	/** A screen the server opened because of what the shopping did. The player's own ones are not: they stop it. */
+	boolean owns(Screen s) { return hearing && teacher == null && (s instanceof AbstractContainerScreen<?> && !(s instanceof InventoryScreen) && !(s instanceof CreativeModeInventoryScreen) || s instanceof DialogScreen<?> || s instanceof net.minecraft.client.gui.screens.dialog.WaitingForResponseScreen || s instanceof AbstractSignEditScreen || s instanceof BookViewScreen); }
+	void abandon() { Minecraft mc = Minecraft.getInstance(); if (hearing && hands.j != null) { Screen s = mc.gui.screen(); boolean mine = owns(s); hearing = false; hands.j = null; write("stopped", printer.status); if (mine && mc.isSameThread() && mc.player != null) hands.away(); } }
+	void register() {
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (hearing) hands.hear(m, !overlay); }); ClientReceiveMessageEvents.TITLE.register(m -> { if (hearing) hands.hear(m, false); }); ClientReceiveMessageEvents.SUBTITLE.register(m -> { if (hearing) hands.hear(m, false); });
+		ClientSendMessageEvents.COMMAND.register(c -> { if (teacher != null) teacher.command(c); }); ClientSendMessageEvents.CHAT.register(c -> { if (teacher != null) teacher.type(c); });
+		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !printer.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while the shop was open"));
+			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button()); } } return true; });
+			if (screen instanceof AbstractSignEditScreen g) ScreenEvents.remove(screen).register(s -> { if (teacher != null) teacher.type(hands.sign(g)); });
+		});
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			if (mc.player == null || mc.level == null) { showing(false); return; }
+			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
+			if (back && !printer.on()) { back = false; if (mc.gui.screen() == null && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
+		});
+		MenuScreen.more.add(this::menu);
+	}
+
+	// ---- a few buttons; the menu may arrange them nicer ----
+	static double parse(String s) { try { String t = s.trim().toLowerCase(Locale.ROOT).replace(",", "").replace(" ", ""); double f = t.endsWith("k") ? 1e3 : t.endsWith("m") ? 1e6 : t.endsWith("b") ? 1e9 : 1; double v = Double.parseDouble(f > 1 ? t.substring(0, t.length() - 1) : t) * f; return v >= 0 && v < 1e15 ? v : 0; } catch (NumberFormatException e) { return 0; } }
+	private void menu(MenuScreen m) {
+		boolean has = BlueprintMod.placement != null, may = why() == null; EditBox box = new EditBox(Minecraft.getInstance().font, 10, 18, BlueprintMod.t("shop.limit")); box.setValue(limit() == 0 ? "" : plain(limit())); box.setHint(BlueprintMod.t("shop.limit")); box.setTooltip(Tooltip.create(BlueprintMod.t("shop.limit.tip"))); box.active = has && may; box.setEditable(has && may);
+		MenuScreen.Cell buy = m.b(1, "shop.buy", ready() && !printer.on(), () -> { Minecraft.getInstance().gui.setScreen(null); buy(); }, Shopper.money(Math.max(0, limit() - spent()))); box.setResponder(s -> { limit(parse(s)); buy.w().setMessage(BlueprintMod.t("shop.buy", Shopper.money(Math.max(0, limit() - spent())))); buy.w().active = ready() && !printer.on(); });
+		m.group("g.shop").row(m.toggle(1, "shop.on", this::on, this::on), m.toggle(1, "shop.restock", this::restock, this::restock)).row(new MenuScreen.Cell(1, box), m.b(1, "shop.again", has && spent() > 0 && !printer.on(), this::again, Shopper.money(spent())))
+			.row(m.b(1, "shop.find", has && may && !printer.on(), () -> { Minecraft.getInstance().gui.setScreen(null); if (!find()) MenuScreen.say(answer); }), buy).row(m.toggle(1, "shop.show", this::showing, this::showing), m.b(1, "shop.known", !server.isEmpty(), () -> MenuScreen.say(learned().isEmpty() ? List.of("Nothing learned here yet") : learned())), m.b(1, "shop.forget", !learned().isEmpty() && !printer.on(), this::forget));
+	}
+	private static String plain(double v) { return v == Math.rint(v) ? "" + (long) v : "" + v; }
+}
