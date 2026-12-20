@@ -12,6 +12,8 @@ final class HudPanel {
 	private static final int PAD = 4, LINE = 10, WHITE = 0xFFFFFFFF, GREY = 0xFFB8C0CC, AMBER = 0xFFFFC91F;
 	private record Text(String s, int color) {}
 	private record Need(ItemStack item, String n) {}
+	/** What is being built now, such as "object 3 of 9: wall"; empty when the order of work gives nothing. Read twice a second while ON. */
+	static java.util.function.Supplier<String> object = () -> "";
 	private int wait, changes = -1, done, all; private boolean known, on; private String head = "", right = "", bar = "", needs = ""; private final List<Text> lines = new ArrayList<>(); private final List<Need> icons = new ArrayList<>();
 	private int food, totems; private float health; // how the player is, shown while ON
 	private Placement of; private int version; private int[] left = {}; private int bottom;
@@ -37,7 +39,7 @@ final class HudPanel {
 			changes = ghost.changes; done = ghost.count(Placement.Diff.CORRECT); all = p.visible.size(); bottom = p.minY; left = new int[Math.max(0, p.maxY - p.minY + 1)]; for (int i = 0; i < left.length; i++) left[i] = ghost.missingAt(bottom + i);
 		}
 		head = on ? "Printer ON" : p.file.getFileName().toString(); right = on ? "Stop: " + stopKey.getTranslatedKeyMessage().getString() : ""; bar = n(done) + " / " + n(all) + "  " + (all == 0 ? 0 : done == all ? 100 : Math.min(99, (int) (100L * done / all))) + "%";
-		if (on) { String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), WHITE)); }
+		if (on) { String o = object.get(); if (o != null && !o.isEmpty()) lines.add(new Text(Character.toUpperCase(o.charAt(0)) + o.substring(1), 0xFF8FDCFF)); String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), WHITE)); }
 		else if (!printer.status.equals("off")) lines.add(new Text("Printer " + printer.status, printer.status.equals("complete") ? 0xFF8FE08F : AMBER));
 		int wrong = ghost.count(Placement.Diff.WRONG), turned = ghost.count(Placement.Diff.STATE), extra = ghost.count(Placement.Diff.EXTRA), far = ghost.count(Placement.Diff.UNVERIFIED);
 		if (!on && wrong + turned + extra > 0) lines.add(new Text((wrong > 0 ? n(wrong) + " wrong  " : "") + (turned > 0 ? n(turned) + " turned  " : "") + (extra > 0 ? n(extra) + " extra" : ""), AMBER));
@@ -65,7 +67,7 @@ final class HudPanel {
 	void draw(GuiGraphicsExtractor g, Minecraft mc) {
 		if (!known || mc.gui.screen() != null && !on || mc.getDebugOverlay().showDebugScreen()) return;
 		Font f = mc.font; int sw = g.guiWidth(), sh = g.guiHeight(), w = Math.min(190, sw / 2 - 12), in = w - 2 * PAD, most = sh / 2 - 14; // clear of the crosshair, and of the chat below it
-		List<Text> text = new ArrayList<>(); for (Text t : lines) { String s = t.s; if (f.width(s) > in && text.size() < 3) { String a = f.plainSubstrByWidth(s, in); int k = a.lastIndexOf(' '); if (k > 0) a = a.substring(0, k); text.add(new Text(a, t.color)); s = s.substring(a.length()).trim(); } text.add(new Text(cut(f, s, in), t.color)); }
+		List<Text> text = new ArrayList<>(); for (Text t : lines) { String s = t.s; if (f.width(s) > in && text.size() < 4) { String a = f.plainSubstrByWidth(s, in); int k = a.lastIndexOf(' '); if (k > 0) a = a.substring(0, k); text.add(new Text(a, t.color)); s = s.substring(a.length()).trim(); } text.add(new Text(cut(f, s, in), t.color)); }
 		int fixed = 2 * PAD + 12 + (of == null ? 0 : 13) + (on ? 11 : 0), want = needs.isEmpty() ? 0 : icons.isEmpty() ? LINE : LINE + 19; while (text.size() > 1 && fixed + want + text.size() * LINE > most) text.removeLast();
 		int h = fixed + text.size() * LINE + want, x = 4, y = 4; g.fill(x, y, x + w, y + h, 0xA8101418); g.fill(x, y, x + w, y + 14, on ? 0xE0B02A18 : 0xC02A3440); g.outline(x, y, w, h, 0x50FFFFFF);
 		int r = right.isEmpty() ? 0 : f.width(right) + 6; g.text(f, cut(f, head, in - r), x + PAD, y + 3, WHITE); if (r > 0) { g.fill(x + w - r - 2, y + 2, x + w - 2, y + 13, 0xFFFFFFFF); g.text(f, right, x + w - r + 1, y + 4, 0xFF801408, false); }
