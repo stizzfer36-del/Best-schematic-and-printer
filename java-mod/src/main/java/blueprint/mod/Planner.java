@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
 
@@ -205,9 +206,12 @@ final class Planner {
 	}
 	/** A second cell to treat as solid, for questions about two blocks at once. */
 	static BlockPos also;
+	/** On a long walk over open country: keep out of what burns, pricks or swallows. The build itself is never asked this. */
+	static boolean travel;
+	private static boolean harms(BlockState s, BlockState floor) { Block b = s.getBlock(), f = floor.getBlock(); return b instanceof BaseFireBlock || b instanceof SweetBerryBushBlock || b instanceof PowderSnowBlock || b instanceof WebBlock || b instanceof WitherRoseBlock || f instanceof MagmaBlock || f instanceof CampfireBlock || f instanceof PowderSnowBlock; }
 	/** Cells that are about to be under water or lava. */
 	static Set<BlockPos> flooded = Set.of();
-	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !flooded.contains(p) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
+	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !flooded.contains(p) && !(travel && l.hasChunkAt(p) && harms(l.getBlockState(p), l.getBlockState(p.below()))) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
 
 	/** Stance must be reachable now, and must still have a way home after the block is placed. */
 	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe) { return plan(l, p, stack, t, want, now, safe, planned, bad, breathe, 0, List::getFirst); }
