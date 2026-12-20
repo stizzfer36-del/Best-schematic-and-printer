@@ -274,7 +274,7 @@ public final class Printer {
 			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
 			long set = age; Vec3 from0 = mc.player.position();
-			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(); boolean hop = false, ok = false; double whole = -1;
+			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false; double whole = -1;
 			for (;;) {
 				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
@@ -282,8 +282,9 @@ public final class Printer {
 				double ex = dx - v.x * slide, ez = dz - v.z * slide; boolean ground = p.onGround() && Math.abs(dy) < .6;
 				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { ok = true; break; }
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
-				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
+				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
+				if (d < nearest - .05) { nearest = d; stuck = 0; } else if (p.onGround() && d > .6 && ++stuck > 20) break; // a second without getting nearer: something is in the way
 				if (spent++ > limit) break;
 				double rest = d; for (int i = at; i + 1 < path.size() && rest < 12; i++) rest += Math.sqrt(path.get(i).distSqr(path.get(i + 1)));
 				if (whole < 0) whole = rest; // a short trip needs no look at the way: the feet go sideways just as well
@@ -366,13 +367,18 @@ public final class Printer {
 				if (solid && !given && (closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w))) { note("exit kept", p, "left out for now: it would shut in a place that is still needed"); continue; }
 				if (solid && !given && p.getY() > here.getY() && depth(p) < mine - 1 || count(item) == 0 || moving && slotOf(item) < 0) continue;
 				if (solid && new AABB(p).inflate(.02).intersects(mc.player.getBoundingBox()) || w.getBlock() instanceof BedBlock && new AABB(p.relative(w.getValue(BedBlock.FACING))).inflate(.02).intersects(mc.player.getBoundingBox())) continue;
-				if (solid && moving) { boolean cross = false; for (BlockPos c : path) cross |= c.equals(p) || c.above().equals(p) || path.size() > 1 && Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()) < 2 && (p.getY() == c.getY() || p.getY() == c.getY() + 1); if (cross) continue; }
+				if (solid && moving) { boolean cross = false; for (BlockPos c : path) cross |= c.equals(p) || c.above().equals(p) || path.size() > 1 && Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()) < 2 && (p.getY() == c.getY() || p.getY() == c.getY() + 1); cross |= bodyPasses(p, path.getFirst()); if (cross) continue; }
 				BlockState step = Steps.next(level, p, s, w); Planner.Click a = Planner.aimFrom(level, mc.player, new ItemStack(item), p, step, here, eye, Planner.REACH, false);
 				if (a == null || !low && Steps.opens(level.getBlockState(a.hit().getBlockPos()))) continue;
 				if (solid && !way(stance, home, p) || solid && moving && !way(here, stance, p)) { note("exit kept", p, "left out for now: it would shut the way out"); continue; }
 				return new Shot(job, p, step, a, age, k.turn, moving);
 			}
 			return null;
+		}
+		/** Would the body run into a block put at p on its straight line to c? The line cuts corners, so it also goes through cells the way does not list. */
+		boolean bodyPasses(BlockPos p, BlockPos c) {
+			Vec3 a = mc.player.position(), b = new Vec3(c.getX() + .5, a.y, c.getZ() + .5); int low = Math.min(feet().getY(), c.getY()), high = Math.max(feet().getY(), c.getY()) + 1; if (p.getY() < low || p.getY() > high) return false;
+			AABB box = new AABB(p.getX() - .35, a.y - 1, p.getZ() - .35, p.getX() + 1.35, a.y + 1, p.getZ() + 1.35); return box.contains(a) || box.contains(b) || box.clip(a, b).isPresent();
 		}
 		/** Follows the target with the camera as the character moves. False when it can no longer be clicked. */
 		boolean track() { Planner.crouching = crouched(); seeing(); try { return track1(); } finally { Planner.crouching = true; Planner.viewYaw = Double.NaN; } }
