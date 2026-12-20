@@ -86,14 +86,14 @@ final class Planner {
 		return true;
 	}
 
-	/** A face is only clicked when a player would see it: not looked at along its surface, and at least a third of it in view. */
-	static final double SLANT = Math.sin(Math.toRadians(8)); static final int IN_VIEW = 3;
+	/** A face is only clicked when a player would see it: the strip it makes on the screen is at least 0.8 degrees high (about 12 pixels at 1920x1080), and at least a third of it is in view. */
+	static final double SLANT = Math.toRadians(.8); static final int IN_VIEW = 3;
 	private static boolean seen(Level l, BlockPos n, Direction f, AABB b, Vec3 eye, Holding held) {
 		int in = 0; double slant = 0;
 		for (double u : new double[]{.5, .2, .8}) for (double v : new double[]{.5, .2, .8}) {
 			double x = b.minX + (b.maxX - b.minX) * u, y = b.minY + (b.maxY - b.minY) * v, z = b.minZ + (b.maxZ - b.minZ) * (f.getAxis() == Direction.Axis.X ? u : v);
 			switch (f) { case UP -> y = b.maxY; case DOWN -> y = b.minY; case EAST -> x = b.maxX; case WEST -> x = b.minX; case SOUTH -> z = b.maxZ; case NORTH -> z = b.minZ; }
-			Vec3 dir = new Vec3(x, y, z).subtract(eye); double d = dir.length(); if (d > 6 || d < .3) continue; double s = -(dir.x * f.getStepX() + dir.y * f.getStepY() + dir.z * f.getStepZ()) / d; if (s <= 0) continue; slant = Math.max(slant, s);
+			Vec3 dir = new Vec3(x, y, z).subtract(eye); double d = dir.length(); if (d > 6 || d < .3) continue; double s = -(dir.x * f.getStepX() + dir.y * f.getStepY() + dir.z * f.getStepZ()) / d; if (s <= 0) continue; slant = Math.max(slant, s / d);
 			BlockHitResult h = l.clip(new ClipContext(eye, eye.add(dir.scale((d + .05) / d)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, held));
 			if (h.getType() == HitResult.Type.BLOCK && h.getDirection() == f && h.getBlockPos().equals(n) && slant >= SLANT && ++in >= IN_VIEW) return true;
 		}
