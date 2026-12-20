@@ -64,6 +64,7 @@ final class Look {
 			size(NORMAL); t.menu(); everySize("menu-empty");
 			t.pick(LONG); t.press("Import"); everySize("menu-loaded"); t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
 			t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
+			LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
 			LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
 			ghosts(w); hud(w);
 		} finally { Files.deleteIfExists(BlueprintMod.dir.resolve(LONG)); }

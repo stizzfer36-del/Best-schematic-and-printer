@@ -27,17 +27,30 @@ public final class MenuScreen extends Screen {
 	public static List<String> info() { return info; }
 
 	// ---- building blocks ----
-	private record Cell(double share, AbstractWidget w) {}
-	private final class Group { final String title; final List<List<Cell>> rows = new ArrayList<>(); Group(String t) { title = t; } Group row(Cell... c) { rows.add(List.of(c)); return this; } int high() { int h = 11; for (List<Cell> r : rows) h += 2 + r.getFirst().w.getHeight(); return h; } }
+	record Cell(double share, AbstractWidget w) {}
+	final class Group { final String title; final List<List<Cell>> rows = new ArrayList<>(); Group(String t) { title = t; } Group row(Cell... c) { rows.add(List.of(c)); return this; } int high() { int h = 11; for (List<Cell> r : rows) h += 2 + r.getFirst().w.getHeight(); return h; } }
 	private final List<Group> groups = new ArrayList<>(); private ScrollableLayout area; private double at; private boolean open;
 	private static final int ROW = 18, GAP = 2, SPLIT = 8, NARROW = 188, WIDE = 220;
-	private Group group(String key) { Group g = new Group(key); groups.add(g); return g; }
+	Group group(String key) { Group g = new Group(key); groups.add(g); return g; }
 	/** A button that takes its share of the row. Its tooltip is the text "blueprintmod.KEY.tip". */
-	private Cell b(double share, String key, boolean on, Runnable r, Object... a) {
+	Cell b(double share, String key, boolean on, Runnable r, Object... a) {
 		Button b = Button.builder(BlueprintMod.t(key, a), q -> { List<String> was = info; r.run(); if (info != was) open = info.size() > 1; rebuild(); }).size(10, ROW).build(); b.active = on;
 		if (Language.getInstance().has("blueprintmod." + key + ".tip")) b.setTooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))); return new Cell(share, b);
 	}
 	private Cell label(double share, String s) { return new Cell(share, new Parts.Label(font, s, 10, ROW, 0xFFFFFFFF, 1, true) ); }
+	/** An on/off button: the text "blueprintmod.KEY" has one %s for the state. */
+	Cell toggle(double share, String key, java.util.function.BooleanSupplier get, java.util.function.Consumer<Boolean> set) { return b(share, key, true, () -> set.accept(!get.getAsBoolean()), get.getAsBoolean() ? "on" : "off"); }
+	/** A slider for a number between low and high; the text "blueprintmod.KEY" has one %s for the value. */
+	Cell slider(double share, String key, int low, int high, java.util.function.IntSupplier get, java.util.function.IntConsumer set) {
+		AbstractSliderButton a = new AbstractSliderButton(0, 0, 10, ROW, BlueprintMod.t(key, get.getAsInt()), (get.getAsInt() - low) / (double) (high - low)) {
+			private int now() { return low + (int) Math.round(value * (high - low)); }
+			@Override protected void updateMessage() { setMessage(BlueprintMod.t(key, now())); }
+			@Override protected void applyValue() { set.accept(now()); }
+		};
+		if (Language.getInstance().has("blueprintmod." + key + ".tip")) a.setTooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))); return new Cell(share, a);
+	}
+	/** Groups of other parts of the mod ("Speed profile", "Care"): each entry calls m.group("g.NAME").row(m.toggle(...), m.slider(...)). They stand after "Layers and area". */
+	static final List<java.util.function.Consumer<MenuScreen>> more = new ArrayList<>();
 	private static int widths(List<Cell> row, int w) { double all = 0, sum = 0; for (Cell c : row) all += c.share; int in = w - GAP * (row.size() - 1), x = 0; for (Cell c : row) { sum += c.share; int to = (int) Math.round(in * sum / all); c.w.setWidth(to - x); x = to; } return w; }
 	private static LinearLayout line(List<Cell> row, int w) { widths(row, w); LinearLayout l = LinearLayout.horizontal().spacing(GAP); for (Cell c : row) l.addChild(c.w); return l; }
 	private LinearLayout column(List<Group> of, int w) {
@@ -61,6 +74,7 @@ public final class MenuScreen extends Screen {
 				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
 			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)))
 			.row(b(1, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"));
+		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
 		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));
@@ -77,8 +91,8 @@ public final class MenuScreen extends Screen {
 		add(new Parts.Label(font, status, half, 10, printer.on() ? 0xFFFF7766 : 0xFFDDE3EA, 0, false), m, y); if (!say.isEmpty()) add(new Parts.Label(font, say, in - half - 8, 10, say.startsWith("Not ") ? 0xFFFFC91F : 0xFF8FE08F, 2, false), m + half + 8, y);
 		y += 13; add(box, m, y); if (one) add(line(List.of(speed, start, stop), Math.min(280, in - tick - 12)), width - m - Math.min(280, in - tick - 12), y); else { widths(List.of(speed), Math.min(90, in - tick - 6)); add(speed.w, width - m - speed.w.getWidth(), y); add(line(List.of(start, stop), in), m, y + 20); }
 		// the groups, and beside them the last list when there is room for it
-		int top = 20, high = foot - top - 4, bar = 10; boolean side = in >= 2 * NARROW + 3 * 12 + 170 + bar; boolean show = side || open; int cols = in - bar < 2 * NARROW + 12 || show && !side ? 1 : 2; if (show && in < NARROW + 190) cols = 0;
-		int list = !show ? 0 : cols == 0 ? in : cols == 1 ? Math.max(170, in - NARROW - bar - 12) : in - bar - 2 * Math.min(WIDE, (in - bar - 24 - 170) / 2) - 24, each = cols == 0 ? 0 : Math.min(cols == 1 && !show ? in - bar : WIDE, (in - bar - (show ? list + 12 : 0) - 12 * (cols - 1)) / cols);
+		int top = 20, high = foot - top - 4, bar = 10; boolean side = in >= 2 * NARROW + 3 * 12 + 170 + bar; boolean show = side || open; int free = in - bar - (side ? 170 + 12 : 0), cols = show && !side ? 1 : Math.clamp((free + 12) / (NARROW + 12), 1, 3); if (show && in < NARROW + 190) cols = 0;
+		int list = !show ? 0 : cols == 0 ? in : Math.max(170, in - bar - cols * (Math.min(WIDE, (free + 12) / cols - 12) + 12)), each = cols == 0 ? 0 : Math.min(cols == 1 && !show ? in - bar : WIDE, (in - bar - (show ? list + 12 : 0) - 12 * (cols - 1)) / cols);
 		if (cols > 0) {
 			LinearLayout all = LinearLayout.horizontal().spacing(12); int sum = groups.stream().mapToInt(g -> g.high() + SPLIT).sum(), so = 0, from = 0;
 			for (int i = 0, k = 1; i <= groups.size(); i++) { if (i == groups.size() || k < cols && so + groups.get(i).high() / 2 > sum / cols) { all.addChild(column(groups.subList(from, i), each)); from = i; so = 0; k++; } if (i < groups.size()) so += groups.get(i).high() + SPLIT; }
