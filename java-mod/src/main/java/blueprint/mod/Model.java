@@ -55,14 +55,14 @@ public final class Model {
 	/** Where it comes to rest with no keys (or just crouch) from the present place of the rollout. Falls to the next floor. At most "max" ticks. The rollout itself stays where it is. */
 	public State rest(int keys, float yaw, int max) { copy(a, r); State s = of(a); for (int i = 0; i < max; i++) { r.run(keys & SNEAK, yaw, mc.player.getXRot()); s = of(r); if (s.ground && s.speed() < .003) break; } return s; }
 
-	/** How long a way takes, in ticks, walked the way the Printer does: straight to each corner, sprinting if asked, a stop at the end. -1: it does not get there. Ladders, gaps and water need Moves. */
+	/** How long a way takes, in ticks, walked the way the Printer does: straight to each corner, sprinting if asked (with jumps on stretches of more than 8 blocks), a stop at the end. Takes about 0.1 ms per tick of way. -1: it does not get there. Ladders, gaps and water need Moves. */
 	public int ticks(Vec3 from, List<Vec3> corners, boolean run) {
-		at(from, Vec3.ZERO, true); int n = 0, i = 0; State s = state(), was = s;
+		at(from, Vec3.ZERO, true); int n = 2, i = 0, leg = -1; boolean hop = false; State s = state(), was = s; // 2: the Printer waits that long at the end
 		for (int stuck = 0; i < corners.size(); n++) {
 			Vec3 to = corners.get(i); boolean last = i == corners.size() - 1; double dx = to.x - s.x, dz = to.z - s.z, d = Math.hypot(dx, dz);
-			if (!last && d < .35 || last && d < .3 && s.speed() < .05) { i++; n--; continue; }
-			float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)); int k = F | (run && d > 1.4 ? SPRINT : 0) | (to.y - s.y > .6 && d < 1.6 ? JUMP : 0);
-			if (last) { State r = rest(0, yaw, 12); if ((r.x - s.x) * dx + (r.z - s.z) * dz >= d * d - .05 * d) k = 0; }
+			if (leg != i) { leg = i; hop = run && d > 8; } if (!last && d < .35 || last && d < .3 && s.speed() < .05) { i++; n--; continue; }
+			float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)); int k = F | (run && d > 1.4 ? SPRINT : 0) | (to.y - s.y > .6 && d < 1.6 || hop && d > (s.ground ? 4.4 : 6.5) && s.speed() > .12 ? JUMP : 0);
+			if (last) { State r = rest(0, yaw, 12); if ((r.x - s.x) * dx + (r.z - s.z) * dz >= d * d - .05 * d) k = 0; if (d < .4 && s.ground && Math.hypot(to.x - r.x, to.z - r.z) < .2) { i++; n--; continue; } }
 			s = step(k, yaw, 18); stuck = s.at().distanceToSqr(was.at()) < 1e-5 ? stuck + 1 : 0; was = s; if (stuck > 20 || n > 4000) return -1;
 		}
 		return n;
