@@ -629,7 +629,7 @@
  {
   "name": "spawner",
   "feed": [
-   "setblock {4,5,1} spawner{RequiredPlayerRange:32s,Delay:20s,SpawnData:{entity:{id:\"minecraft:zombie\"}}}",
+   "setblock {4,5,1} spawner{RequiredPlayerRange:32s,Delay:20s,MinSpawnDelay:20s,MaxSpawnDelay:20s,SpawnCount:20s,SpawnData:{entity:{id:\"minecraft:zombie\"}}}",
    900,
    {
     "watch": "caught",
