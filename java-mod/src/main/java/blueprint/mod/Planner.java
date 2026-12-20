@@ -105,7 +105,7 @@ final class Planner {
 		Click best = null; double bestScore = 1e9; var held = new Holding(p, stack);
 		if (want.getBlock() instanceof net.minecraft.world.level.block.BedBlock) { BlockPos head = t.relative(want.getValue(net.minecraft.world.level.block.BedBlock.FACING)); if (head.equals(stance) || head.equals(stance.above())) return null; } // the other half would land on the character
 		List<BlockPos> bases = new ArrayList<>(); List<Direction> faces = new ArrayList<>();
-		if (!l.getBlockState(t).isAir()) for (Direction d : Direction.values()) { bases.add(t); faces.add(d); }
+		if (!l.getBlockState(t).getShape(l, t).isEmpty()) for (Direction d : Direction.values()) { bases.add(t); faces.add(d); }
 		else for (Direction d : Direction.values()) { bases.add(t.relative(d)); faces.add(d.getOpposite()); }
 		if (scaffold(stack) && !crouching) for (BlockPos k = t.below(); l.getBlockState(k).is(net.minecraft.world.level.block.Blocks.SCAFFOLDING); k = k.below()) for (Direction d : Direction.Plane.HORIZONTAL) { bases.add(k); faces.add(d); }
 		for (int i = 0; i < bases.size(); i++) {
@@ -130,6 +130,26 @@ final class Planner {
 				boolean steady = steady(l, p, stack, t, want, hit, yaw, pitch); if (steadyOnly && !steady) continue;
 				double score = dist + (u == .5 && v == .5 ? 0 : .5) + (steady ? 0 : 10) + (Double.isNaN(viewYaw) ? 0 : .012 * Math.hypot(net.minecraft.util.Mth.wrapDegrees(yaw - viewYaw), pitch - viewPitch));
 				if (score < bestScore) { bestScore = score; best = new Click(t, want, stance, yaw, pitch, hit, dist); }
+			}
+		}
+		return best;
+	}
+
+	/** A crouched click with a full bucket that lands in t: on any block face that looks into it. */
+	static Click pourFrom(Level l, Player p, BlockPos t, BlockState want, BlockPos stance, Vec3 eye, double reach) {
+		Click best = null; double score = 1e9;
+		for (Direction d : Direction.values()) {
+			BlockPos n = t.relative(d); Direction f = d.getOpposite(); var shape = l.getBlockState(n).getShape(l, n); if (shape.isEmpty()) continue; AABB b = shape.bounds().move(n);
+			for (double u : new double[]{.5, .2, .8}) for (double v : new double[]{.5, .2, .8}) {
+				double x = b.minX + (b.maxX - b.minX) * u, y = b.minY + (b.maxY - b.minY) * v, z = b.minZ + (b.maxZ - b.minZ) * (f.getAxis() == Direction.Axis.X ? u : v);
+				switch (f) { case UP -> y = b.maxY; case DOWN -> y = b.minY; case EAST -> x = b.maxX; case WEST -> x = b.minX; case SOUTH -> z = b.maxZ; case NORTH -> z = b.minZ; }
+				Vec3 dir = new Vec3(x, y, z).subtract(eye); double dist = dir.length(); if (dist > reach || dist < .3) continue;
+				boolean ok = true; float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), pitch = (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z))); BlockHitResult hit = null;
+				for (int i = 0; i < 5 && ok; i++) { // also when the aim is slightly off
+					Vec3 look = Vec3.directionFromRotation(pitch + (i == 1 ? 1 : i == 2 ? -1 : 0), yaw + (i == 3 ? 1 : i == 4 ? -1 : 0)); BlockHitResult h = l.clip(new ClipContext(eye, eye.add(look.scale(reach + .2)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+					ok = h.getType() == HitResult.Type.BLOCK && h.getBlockPos().relative(h.getDirection()).equals(t); if (i == 0) hit = h;
+				}
+				if (!ok) continue; double s = dist + (u == .5 && v == .5 ? 0 : .5); if (s < score) { score = s; best = new Click(t, want, stance, yaw, pitch, hit, dist); }
 			}
 		}
 		return best;
@@ -189,7 +209,9 @@ final class Planner {
 	/** On a long walk over open country: keep out of what burns, pricks or swallows. The build itself is never asked this. */
 	static boolean travel;
 	private static boolean harms(BlockState s, BlockState floor) { Block b = s.getBlock(), f = floor.getBlock(); return b instanceof BaseFireBlock || b instanceof SweetBerryBushBlock || b instanceof PowderSnowBlock || b instanceof WebBlock || b instanceof WitherRoseBlock || f instanceof MagmaBlock || f instanceof CampfireBlock || f instanceof PowderSnowBlock; }
-	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !(travel && l.hasChunkAt(p) && harms(l.getBlockState(p), l.getBlockState(p.below()))) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
+	/** Cells that are about to be under water or lava. */
+	static Set<BlockPos> flooded = Set.of();
+	private static boolean free(Level l, BlockPos p, BlockPos blocked) { return !flooded.contains(p) && !(travel && l.hasChunkAt(p) && harms(l.getBlockState(p), l.getBlockState(p.below()))) && !p.equals(blocked) && !p.equals(also) && l.hasChunkAt(p) && l.getBlockState(p).getFluidState().isEmpty() && l.getBlockState(p).getCollisionShape(l, p).isEmpty(); }
 
 	/** Stance must be reachable now, and must still have a way home after the block is placed. */
 	static Click plan(Level l, Player p, ItemStack stack, BlockPos t, BlockState want, Flood now, Flood safe, Set<BlockPos> planned, Set<BlockPos> bad, Runnable breathe) { return plan(l, p, stack, t, want, now, safe, planned, bad, breathe, 0, List::getFirst); }

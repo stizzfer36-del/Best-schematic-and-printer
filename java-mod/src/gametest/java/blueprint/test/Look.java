@@ -51,7 +51,7 @@ final class Look {
 				for (AbstractWidget b : all) if (a != b && System.identityHashCode(a) <= System.identityHashCode(b) && in.get(a) == in.get(b) && a.getX() < b.getRight() && b.getX() < a.getRight() && a.getY() < b.getBottom() && b.getY() < a.getBottom()) bad.add("overlap: " + n + " / " + b.getMessage().getString());
 			}
 			if (all.isEmpty()) bad.add("no widgets"); List<String> say = all.stream().map(a -> a.getMessage().getString()).toList();
-			if (s instanceof MenuScreen) { for (String g : List.of("Start Printer", "Stop")) if (!say.contains(g)) bad.add("not there: " + g); if (say.contains("Blueprint file") || !say.contains("Close list")) for (String g : List.of("Blueprint file", "Position", "Check", "Layers and area", "Speed profile", "Supply chests", "Save from world", "Market")) if (!say.contains(g)) bad.add("not there: " + g); }
+			if (s instanceof MenuScreen) { for (String g : List.of("Start Printer", "Stop")) if (!say.contains(g)) bad.add("not there: " + g); if (say.contains("Blueprint file") || !say.contains("Close list")) for (String g : List.of("Blueprint file", "Position", "Check", "Layers and area", "Speed profile", "Look after me", "Supply chests", "Save from world", "Market")) if (!say.contains(g)) bad.add("not there: " + g); }
 			return bad;
 		});
 	}

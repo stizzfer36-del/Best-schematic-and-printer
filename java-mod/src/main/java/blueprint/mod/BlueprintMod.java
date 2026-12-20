@@ -24,7 +24,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	private static final HudPanel panel = new HudPanel();
 	public static Path dir;
 	public static Permission permission;
-	public static Printer printer;
+	public static Printer printer; public static Care care;
 	public static Placement placement;
 	public static KeyMapping menuKey, stopKey;
 	public static BlockPos cornerA, cornerB;
@@ -36,7 +36,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		dir = FabricLoader.getInstance().getGameDir().resolve("blueprints");
 		try { Files.createDirectories(dir); } catch (java.io.IOException e) { LOG.error("blueprints folder", e); }
 		permission = new Permission(FabricLoader.getInstance().getConfigDir().resolve("blueprint-mod.json"));
-		printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl")); printer.feel.open(FabricLoader.getInstance().getConfigDir().resolve("blueprint-feel.json"));
+		care = new Care(FabricLoader.getInstance().getConfigDir().resolve("blueprint-care.json")); printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl")); printer.feel.open(FabricLoader.getInstance().getConfigDir().resolve("blueprint-feel.json"));
 		var cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("blueprintmod", "main"));
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
 		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));

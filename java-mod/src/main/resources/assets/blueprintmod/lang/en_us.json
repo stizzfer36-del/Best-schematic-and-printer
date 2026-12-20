@@ -126,5 +126,22 @@
  "blueprintmod.chests": "Chests: %s",
  "blueprintmod.mark.tip": "The Printer may take materials from the chest you look at. Look at it, then open this menu.",
  "blueprintmod.unmark.tip": "The Printer no longer takes anything from the chest you look at",
- "blueprintmod.chests.tip": "Lists the marked chests"
+ "blueprintmod.chests.tip": "Lists the marked chests",
+ "blueprintmod.eat": "Eat: %s",
+ "blueprintmod.eat.tip": "Eats from your bag when hungry, while the Printer is on",
+ "blueprintmod.totem": "Totem: %s",
+ "blueprintmod.totem.tip": "Keeps a totem in the other hand, while the Printer is on",
+ "blueprintmod.armour": "Armour: %s",
+ "blueprintmod.armour.tip": "Puts armour on and changes a piece before it breaks",
+ "blueprintmod.sort": "Sort bag: %s",
+ "blueprintmod.sort.tip": "Puts the next blocks in the hotbar, joins half stacks and throws out what you marked as junk",
+ "blueprintmod.rest": "Rest if hurt: %s",
+ "blueprintmod.rest.tip": "Pauses at low health until it is back, and stops if it does not come back",
+ "blueprintmod.restat": "Rest at: %s",
+ "blueprintmod.restat.tip": "Health points at which it pauses. 2 points are 1 heart.",
+ "blueprintmod.goonat": "Go on at: %s",
+ "blueprintmod.goonat.tip": "Health points at which it goes on. 2 points are 1 heart.",
+ "blueprintmod.junk": "In hand is junk: %s",
+ "blueprintmod.junk.tip": "Only items marked here are ever thrown away. Hold one to mark it.",
+ "blueprintmod.g.care": "Look after me"
 }

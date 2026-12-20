@@ -52,8 +52,10 @@ public final class MenuScreen extends Screen {
 		};
 		if (Language.getInstance().has("blueprintmod." + key + ".tip")) a.setTooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))); return new Cell(share, a);
 	}
-	/** Groups of other parts of the mod (such as "Care"): each entry calls m.group("g.NAME").row(m.toggle(...), m.slider(...)). They stand after "Speed profile". */
+	/** Groups of other parts of the mod : each entry calls m.group("g.NAME").row(m.toggle(...), m.slider(...)). They stand after "Look after me". */
 	static final List<java.util.function.Consumer<MenuScreen>> more = new ArrayList<>();
+	/** Marks the item in the player's hand as junk, or takes the mark off. */
+	private Cell junk() { var i = minecraft.player.getMainHandItem().getItem(); boolean some = i != net.minecraft.world.item.Items.AIR, yes = some && care.junk().contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(i).toString()); return b(1, "junk", some, () -> care.junk(i, !yes), !some ? "-" : yes ? "yes" : "no"); }
 	private static int widths(List<Cell> row, int w) { double all = 0, sum = 0; for (Cell c : row) all += c.share; int in = w - GAP * (row.size() - 1), x = 0; for (Cell c : row) { sum += c.share; int to = (int) Math.round(in * sum / all); c.w.setWidth(to - x); x = to; } return w; }
 	private static LinearLayout line(List<Cell> row, int w) { widths(row, w); LinearLayout l = LinearLayout.horizontal().spacing(GAP); for (Cell c : row) l.addChild(c.w); return l; }
 	private LinearLayout column(List<Group> of, int w) {
@@ -83,6 +85,9 @@ public final class MenuScreen extends Screen {
 			.row(slider(1, "smooth", 0, 250, 10, q::smooth, q::smooth), slider(1, "click", 0, 20, 1, q::click, q::click))
 			.row(slider(1, "pause", 0, 40, 1, q::pause, q::pause), slider(1, "ahead", 0, 6, 1, q::ahead, q::ahead))
 			.row(slider(1, "vary", 0, 50, 1, q::vary, q::vary), slider(1, "bag", 1, 20, 1, q::bag, q::bag)).row(slips);
+		group("g.care").row(toggle(1, "eat", care::eat, care::eat), toggle(1, "totem", care::totem, care::totem))
+			.row(toggle(1, "armour", care::armour, care::armour), toggle(1, "sort", care::sort, care::sort))
+			.row(toggle(1, "rest", care::rest, care::rest), slider(1, "restat", 2, 18, 1, care::restAt, care::restAt)).row(junk(), slider(1, "goonat", 3, 20, 1, care::goOnAt, care::goOnAt));
 		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
 		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
