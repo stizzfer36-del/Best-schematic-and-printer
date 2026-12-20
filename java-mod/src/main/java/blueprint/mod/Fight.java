@@ -100,14 +100,16 @@ final class Fight {
 	private int bag(java.util.function.Predicate<ItemStack> ok) { return j.find(ok); }
 	private boolean shieldReady() { return mc.player.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS); }
 	private boolean shieldThere() { return shieldReady() || !Care.saves(mc.player.getOffhandItem()) && bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)) >= 0; }
+	/** Whether it may choose a place to hold: up on two blocks, or a spot with one way in. Off: the owner does not need it, and it was not proven. The shield stays. */
+	private static final boolean PLACES = false;
 	private JsonArray options; private boolean noTower, noNarrow;
 
 	private Decision decide(List<Foe> foes, Decision now) {
 		var p = mc.player; List<Weapon> all = Combat.weapons(p), melee = new ArrayList<>(all); melee.removeIf(Weapon::shoots); Foe near = foes.getFirst(); melee.sort(Comparator.comparingDouble(w -> -Combat.blow(p, w, near.e(), false) / Math.max(w.delay(), 10) * (w.slot() > 8 ? .8 : 1))); if (melee.size() > 2) melee = melee.subList(0, 2); if (melee.size() > 1 && melee.get(1).damage() < melee.getFirst().damage() / 2) melee = melee.subList(0, 1);
 		Weapon bow = null; for (Weapon w : all) if (w.shoots() && (bow == null || Combat.blow(p, w, near.e(), false) / w.delay() > Combat.blow(p, bow, near.e(), false) / bow.delay())) bow = w;
 		double hp = strength(); boolean shield = shieldThere();
-		boolean up = !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.away() < 4) && open(3);
-		BlockPos narrow = noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
+		boolean up = PLACES && !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.away() < 4) && open(3);
+		BlockPos narrow = !PLACES || noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
 		List<Plan> plans = new ArrayList<>(); for (Weapon w : melee) {
 			if (j.raised > 0) { plans.add(new Plan(Way.TOWER, w, null)); continue; }
 			plans.add(new Plan(Way.HIT, w, null)); if (open(2) && !near.creeper() && !(near.e() instanceof Phantom)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield) plans.add(new Plan(Way.SHIELD, w, null)); if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));

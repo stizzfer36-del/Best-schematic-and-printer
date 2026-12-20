@@ -33,7 +33,7 @@ public final class Danger {
 	private static long mix; // only one thread plays
 	private static double dice() { mix ^= mix << 13; mix ^= mix >>> 7; mix ^= mix << 17; return (mix >>> 11) * 0x1p-53; }
 	/** How much of the usual chance to be hit is left with each technique. Fitted on recorded fights. */
-	static double open(String way, boolean shield) { return switch (way) { case "shield" -> shield ? .4 : 1; case "sprint" -> .5; default -> 1; }; }
+	static double open(String way, boolean shield) { return switch (way) { case "shield" -> shield ? .4 : 1; case "hit", "sprint" -> .35; case "sweep" -> .6; default -> 1; }; } // a jump ends close to him: against piglins and vindicators 12 fights with jumps only cost 4 to 17 health each, 23 without a jump cost none
 
 	static Result play(Scene s, Arm a, Choice what, int rounds, long seed) {
 		mix = seed * 0x9E3779B97F4A7C15L | 1; int n = s.foes.size(), low = 0, die = 0, ended = 0; double[] lost = new double[rounds], at = new double[n], hp = new double[n], pace = new double[n]; double time = 0; int[] cool = new int[n], shoot = new int[n], back = new int[n], wait = new int[n];
