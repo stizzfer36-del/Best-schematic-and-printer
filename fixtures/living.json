@@ -569,6 +569,89 @@
   ]
  },
  {
+  "name": "raid-guardian",
+  "feed": [
+   "summon guardian {2,2,2} {Health:6f}",
+   "summon pillager {2,2,2} {Health:6f}",
+   "summon guardian {2,2,2} {Health:6f}",
+   "summon pillager {2,2,2} {Health:6f}",
+   "summon guardian {2,2,2} {Health:6f}",
+   "summon pillager {2,2,2} {Health:6f}",
+   "summon guardian {2,2,2} {Health:6f}",
+   "summon pillager {2,2,2} {Health:6f}",
+   900,
+   {
+    "entity": "guardian",
+    "box": [
+     0,
+     0,
+     0,
+     4,
+     6,
+     4
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "entity": "pillager",
+    "box": [
+     0,
+     0,
+     0,
+     4,
+     6,
+     4
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     0,
+     0,
+     1
+    ],
+    "item": "prismarine_shard",
+    "min": 1
+   },
+   {
+    "in": [
+     0,
+     0,
+     1
+    ],
+    "item": "*",
+    "min": 2
+   }
+  ]
+ },
+ {
+  "name": "spawner",
+  "feed": [
+   "setblock {4,5,1} spawner{RequiredPlayerRange:32s,Delay:20s,SpawnData:{entity:{id:\"minecraft:zombie\"}}}",
+   900,
+   {
+    "watch": "caught",
+    "min": 1
+   }
+  ],
+  "watch": [
+   {
+    "id": "caught",
+    "entity": "zombie",
+    "box": [
+     9,
+     0,
+     1,
+     10,
+     2.5,
+     2
+    ]
+   }
+  ]
+ },
+ {
   "name": "iron-spawn",
   "feed": [
    "summon villager {1.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1000000L}}}}",

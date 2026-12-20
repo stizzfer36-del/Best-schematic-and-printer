@@ -1011,8 +1011,8 @@ public final class Printer {
 		}
 
 		// ---- loose water and lava ----
-		/** A source that still has to be poured is right below: closed in, no bucket could reach it. */
-		boolean covers(BlockPos p) { BlockState w = want.get(p.below()); return Steps.source(w) && !Steps.source(level.getBlockState(p.below())) && !(want.get(p).getBlock() instanceof LiquidBlock); }
+		/** A source that still has to be poured is right below, or under a little air: closed in, no bucket could reach it. */
+		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return Steps.source(w) && !Steps.source(level.getBlockState(q)); } return false; }
 		/** May it go in now? Only when it stays where the blueprint wants it. */
 		boolean pourable(BlockPos p, boolean wide) {
 			BlockState s = level.getBlockState(p); if (!s.isAir() && !s.canBeReplaced()) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
