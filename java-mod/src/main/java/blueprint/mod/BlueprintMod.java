@@ -35,7 +35,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		dir = FabricLoader.getInstance().getGameDir().resolve("blueprints");
 		try { Files.createDirectories(dir); } catch (java.io.IOException e) { LOG.error("blueprints folder", e); }
 		permission = new Permission(FabricLoader.getInstance().getConfigDir().resolve("blueprint-mod.json"));
-		printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl"));
+		printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl")); printer.feel.open(FabricLoader.getInstance().getConfigDir().resolve("blueprint-feel.json")); printer.pick(printer.feel.profile());
 		var cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("blueprintmod", "main"));
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
 		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));

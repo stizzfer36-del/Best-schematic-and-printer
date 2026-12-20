@@ -80,8 +80,8 @@ final class Supply {
 	private static String name(Item i) { return new ItemStack(i).getHoverName().getString(); }
 
 	private interface Need { void at(BlockPos p, Item i, int n); }
-	/** When its turn comes in the order of work: the lower the sooner. */
-	private long turn(BlockPos p) { return p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
+	/** When its turn comes in the order of work: thing by thing, each from the lowest layer up. */
+	private long turn(BlockPos p) { return (j.things == null ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
 	/** Everything still missing, in the order it gets built. Water counts as one water bucket. */
 	private void needs(Need f) {
 		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;

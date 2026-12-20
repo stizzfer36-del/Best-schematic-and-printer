@@ -1,0 +1,136 @@
+package blueprint.mod;
+
+import net.minecraft.core.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import java.util.*;
+
+/**
+ * Splits a blueprint into the things a player sees in it: a platform, a wall, a machine, a loose part. They are built one after the other.
+ * Only says what belongs together and what comes first; every rule about a single block stays with the Printer.
+ */
+final class Things {
+	enum Kind { PLATFORM, MACHINE, PART, WALL }
+	/** One thing. group: things that stand together or above each other. rows: its blocks by height. */
+	static final class Thing {
+		final Kind kind; final List<BlockPos> cells; int group, number; final BlockPos low, high; final TreeMap<Integer, List<BlockPos>> rows = new TreeMap<>(); final Set<Thing> needs = new HashSet<>();
+		Thing(Kind k, List<BlockPos> c) {
+			kind = k; cells = c; int[] a = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, b = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+			for (BlockPos p : c) { a[0] = Math.min(a[0], p.getX()); a[1] = Math.min(a[1], p.getY()); a[2] = Math.min(a[2], p.getZ()); b[0] = Math.max(b[0], p.getX()); b[1] = Math.max(b[1], p.getY()); b[2] = Math.max(b[2], p.getZ()); }
+			low = new BlockPos(a[0], a[1], a[2]); high = new BlockPos(b[0], b[1], b[2]);
+		}
+		/** Blocks of air between the two boxes, seen from above. */
+		int gap(Thing o) { return Math.max(0, Math.max(low.getX() - o.high.getX(), o.low.getX() - high.getX())) + Math.max(0, Math.max(low.getZ() - o.high.getZ(), o.low.getZ() - high.getZ())); }
+		@Override public String toString() { return kind.name().toLowerCase(Locale.ROOT) + " of " + cells.size() + " blocks, " + low.toShortString() + " to " + high.toShortString(); }
+	}
+
+	final List<Thing> order = new ArrayList<>(); final Map<BlockPos, Thing> of = new HashMap<>();
+	private final Map<BlockPos, BlockState> want; private final Runnable breathe;
+	static final int BAND = 4; // a wall is finished this high before it goes on: as far as one reaches from the ground
+
+	Things(Map<BlockPos, BlockState> want, Runnable breathe) {
+		this.want = want; this.breathe = breathe;
+		List<BlockPos> all = new ArrayList<>(want.keySet()); all.sort(Comparator.naturalOrder()); // the same blueprint always gives the same things
+		machines(all); planes(all, Direction.Axis.Y, true); upright(all); planes(all, Direction.Axis.Y, false);
+		for (List<BlockPos> c : parts(all, p -> !of.containsKey(p), true)) add(Kind.PART, c);
+		for (BlockPos p : all) { lo[0] = Math.min(lo[0], p.getX()); hi[0] = Math.max(hi[0], p.getX()); lo[1] = Math.min(lo[1], p.getZ()); hi[1] = Math.max(hi[1], p.getZ()); }
+		legs(); group(); sort();
+	}
+	private void add(Kind k, List<BlockPos> c) { Thing t = new Thing(k, c); order.add(t); for (BlockPos p : c) of.put(p, t); }
+
+	static boolean machine(BlockState s) {
+		Block b = s.getBlock();
+		return b instanceof DiodeBlock || b instanceof RedstoneWireBlock || b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock || b instanceof ObserverBlock || b instanceof DispenserBlock || b instanceof HopperBlock || b instanceof TntBlock || b instanceof NoteBlock
+			|| b instanceof BaseRailBlock || b instanceof SlimeBlock || b instanceof HoneyBlock || b instanceof LeverBlock || b instanceof BaseTorchBlock && s.isSignalSource() || b instanceof TripWireBlock || b instanceof TripWireHookBlock || b instanceof CrafterBlock || b instanceof TargetBlock || s.is(Blocks.REDSTONE_BLOCK);
+	}
+	/** Redstone that touches, also over a corner, with the blocks it lies on and those it encloses. */
+	private void machines(List<BlockPos> all) {
+		for (List<BlockPos> c : parts(all, p -> machine(want.get(p)), true)) {
+			if (c.size() < 3) continue; Set<BlockPos> in = new LinkedHashSet<>(c);
+			for (BlockPos p : c) { Block b = want.get(p).getBlock(); BlockPos u = p.below(); if ((b instanceof DiodeBlock || b instanceof RedstoneWireBlock || b instanceof BaseRailBlock) && want.containsKey(u) && !of.containsKey(u)) in.add(u); }
+			for (BlockPos p : c) for (Direction d : Direction.values()) { BlockPos q = p.relative(d); if (!want.containsKey(q) || in.contains(q) || of.containsKey(q)) continue; int n = 0; for (Direction e : Direction.values()) if (in.contains(q.relative(e))) n++; if (n >= 3) in.add(q); }
+			add(Kind.MACHINE, new ArrayList<>(in));
+		}
+	}
+	/** Level areas. wide: only those at least three blocks wide somewhere; a ring of walls has none. */
+	private void planes(List<BlockPos> all, Direction.Axis axis, boolean wide) {
+		Set<BlockPos> flat = squares(all, axis);
+		for (List<BlockPos> c : sheets(flat, axis)) {
+			if (c.size() < 4) continue;
+			if (wide) { Set<BlockPos> in = new HashSet<>(c); boolean ok = false; for (BlockPos p : c) { ok = true; for (int i = 0; i < 9 && ok; i++) ok = in.contains(p.offset(i % 3, 0, i / 3)); if (ok) break; } if (!ok) continue; }
+			add(axis == Direction.Axis.Y ? Kind.PLATFORM : Kind.WALL, c);
+		}
+	}
+	/** Upright sheets, the largest first, so that a corner belongs to the longer wall. Cut into bands that can be reached. */
+	private void upright(List<BlockPos> all) {
+		List<List<BlockPos>> found = new ArrayList<>();
+		for (Direction.Axis a : new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Z}) found.addAll(sheets(squares(all, a), a));
+		found.sort(Comparator.comparingInt((List<BlockPos> c) -> -c.size()));
+		for (List<BlockPos> c : found) {
+			c.removeIf(of::containsKey); if (c.size() < 4) continue; breathe.run();
+			for (List<BlockPos> piece : parts(c, p -> !of.containsKey(p), false)) {
+				if (piece.size() < 4) continue; int low = piece.stream().mapToInt(BlockPos::getY).min().orElseThrow(); TreeMap<Integer, List<BlockPos>> bands = new TreeMap<>();
+				for (BlockPos p : piece) bands.computeIfAbsent((p.getY() - low) / BAND, k -> new ArrayList<>()).add(p); for (List<BlockPos> b : bands.values()) add(Kind.WALL, b);
+			}
+		}
+	}
+	/** Free cells that are part of a 2 by 2 square in the plane across this axis. */
+	private Set<BlockPos> squares(List<BlockPos> all, Direction.Axis axis) {
+		Direction u = axis == Direction.Axis.X ? Direction.SOUTH : Direction.EAST, v = axis == Direction.Axis.Y ? Direction.SOUTH : Direction.UP; Set<BlockPos> r = new LinkedHashSet<>();
+		for (BlockPos p : all) { BlockPos a = p.relative(u), b = p.relative(v), c = a.relative(v); if (free(p) && free(a) && free(b) && free(c)) { r.add(p); r.add(a); r.add(b); r.add(c); } }
+		return r;
+	}
+	private boolean free(BlockPos p) { return want.containsKey(p) && !of.containsKey(p); }
+	private List<List<BlockPos>> sheets(Set<BlockPos> cells, Direction.Axis axis) {
+		List<Direction> d = new ArrayList<>(); for (Direction e : Direction.values()) if (e.getAxis() != axis) d.add(e); return flow(cells, cells::contains, p -> d.stream().map(p::relative).toList());
+	}
+	private List<List<BlockPos>> parts(Collection<BlockPos> all, java.util.function.Predicate<BlockPos> in, boolean corners) {
+		Set<BlockPos> set = new HashSet<>(all);
+		return flow(all, p -> set.contains(p) && in.test(p), p -> { List<BlockPos> n = new ArrayList<>(); if (!corners) for (Direction d : Direction.values()) n.add(p.relative(d)); else for (BlockPos q : BlockPos.betweenClosed(p.offset(-1, -1, -1), p.offset(1, 1, 1))) n.add(q.immutable()); return n; });
+	}
+	private List<List<BlockPos>> flow(Collection<BlockPos> all, java.util.function.Predicate<BlockPos> in, java.util.function.Function<BlockPos, List<BlockPos>> near) {
+		List<List<BlockPos>> r = new ArrayList<>(); Set<BlockPos> seen = new HashSet<>(); int n = 0;
+		for (BlockPos s : all) { if (!in.test(s) || !seen.add(s)) continue; List<BlockPos> c = new ArrayList<>(List.of(s)); for (int i = 0; i < c.size(); i++) { if (++n % 500 == 0) breathe.run(); for (BlockPos q : near.apply(c.get(i))) if (in.test(q) && seen.add(q)) c.add(q); } r.add(c); }
+		return r;
+	}
+
+	/** Small loose parts that carry nothing but one machine are its legs and belong to it. */
+	private void legs() {
+		Map<Thing, Set<Thing>> over = new HashMap<>(); for (Thing t : order) for (BlockPos p : t.cells) { Thing u = of.get(p.below()); if (u != null && u != t) over.computeIfAbsent(u, k -> new HashSet<>()).add(t); }
+		for (Thing t : List.copyOf(order)) { Set<Thing> s = over.get(t); if (t.kind != Kind.PART || t.cells.size() > 24 || s == null || s.size() != 1) continue; Thing m = of.get(s.iterator().next().cells.getFirst()); if (m.kind != Kind.MACHINE) continue;
+			List<BlockPos> c = new ArrayList<>(m.cells); c.addAll(t.cells); order.remove(m); order.remove(t); add(Kind.MACHINE, c); }
+	}
+
+	/** Things that overlap seen from above, or touch, belong to one group: the lower ones have to be finished before the upper ones shut them off. */
+	private void group() {
+		int[] g = new int[order.size()]; for (int i = 0; i < g.length; i++) g[i] = i;
+		for (int i = 0; i < g.length; i++) { breathe.run(); for (int j = 0; j < i; j++) if (order.get(i).gap(order.get(j)) <= 1) { int a = root(g, i), b = root(g, j); if (a != b) g[Math.max(a, b)] = Math.min(a, b); } }
+		for (int i = 0; i < g.length; i++) order.get(i).group = root(g, i);
+	}
+	private static int root(int[] g, int i) { while (g[i] != i) i = g[i] = g[g[i]]; return i; }
+	/** How far inside the blueprint: the walls of an inner room come before the outer ones. */
+	private int inner(Thing t) { return Math.min(Math.min(t.low.getX() - lo[0], hi[0] - t.high.getX()), Math.min(t.low.getZ() - lo[1], hi[1] - t.high.getZ())); }
+	private final int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE};
+	/** What carries comes before what stands on it; low before high; what is inside before the walls; then the nearest to the last one. One group is finished before the next. */
+	private void sort() {
+		for (Thing t : order) for (BlockPos p : t.cells) {
+			BlockState w = want.get(p); boolean hangs = w.getBlock() instanceof SugarCaneBlock; Thing u = of.get(p.below()); if (u != null && u != t && !hangs) t.needs.add(u);
+		}
+		List<Thing> left = new ArrayList<>(order); order.clear(); Set<Thing> done = new HashSet<>(); Thing last = null;
+		while (!left.isEmpty()) {
+			breathe.run(); Thing best = null; long top = Long.MAX_VALUE;
+			for (Thing t : left) {
+				boolean free = done.containsAll(t.needs), same = last != null && t.group == last.group;
+				long v = (last == null || same ? 0 : 1L << 60) + (free ? 0 : 1L << 59) + ((long) (t.low.getY() + 2048) << 40) + ((t.kind == Kind.WALL ? 1L : 0) << 38) + (t.kind == Kind.WALL ? (long) (1023 - Math.min(1023, inner(t))) << 24 : 0) + (last == null ? 0 : 4L * t.gap(last) + Math.abs(t.low.getX() - last.low.getX()) + Math.abs(t.low.getZ() - last.low.getZ()));
+				if (v < top) { top = v; best = t; }
+			}
+			left.remove(best); done.add(best); best.number = order.size(); order.add(best); last = best;
+		}
+	}
+	/** Blocks by height inside each thing, in building order. shift: plants that hang on what is above them count one lower. */
+	List<Map.Entry<Integer, List<BlockPos>>> lines(java.util.function.ToIntFunction<BlockPos> height) {
+		List<Map.Entry<Integer, List<BlockPos>>> r = new ArrayList<>();
+		for (Thing t : order) { t.rows.clear(); for (BlockPos p : t.cells) t.rows.computeIfAbsent(height.applyAsInt(p), k -> new ArrayList<>()).add(p); r.addAll(t.rows.entrySet()); }
+		return r;
+	}
+}
