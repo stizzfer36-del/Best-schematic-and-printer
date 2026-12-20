@@ -830,7 +830,7 @@ public final class Printer {
 				if (h != null) { plan = h.click(); up = h.up(); }
 			}
 			if (plan == null && climb && counts && bridges && deck == null && pillarBridge(t, w, now, safe)) return true;
-			if (plan == null) bad.remove(t); else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance());
+			if (plan == null) { bad.remove(t); Set<BlockPos> a = aimBad.get(t); if (a != null) bad.put(t, new HashSet<>(a)); } else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance()); // a spot where the real crosshair missed stays out, so a pillar or another side gets its turn
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
 			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
 			if (there) routes.stood(plan.stance()); if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
@@ -905,6 +905,8 @@ public final class Printer {
 		private Planner.Click upright(ItemStack stack, BlockPos t, BlockState w, BlockPos stance) { Planner.crouching = false; try { return Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.crouching = true; } }
 		boolean hits(Planner.Click aim, ItemStack stack, BlockState w, BlockPos t) { return mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(aim.hit().getBlockPos()) && h.getDirection() == aim.hit().getDirection() && Steps.gives(Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t), w); }
 		/** From where the character stands now: aim, check the real crosshair, click once, wait for the server. */
+		/** Spots where the real crosshair could not make the click the plan promised. */
+		final Map<BlockPos, Set<BlockPos>> aimBad = new HashMap<>();
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(Steps.item(w))) return fail(t, "item", "the item is gone");
 			say("place", w.is(HELPER) ? "a temporary block" : "one careful click"); hold(mc.options.keyShift); ticks(rhythm.ticks(2, 1, age));
@@ -913,7 +915,7 @@ public final class Printer {
 			try { aim = Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.viewYaw = Double.NaN; }
 			boolean standing = aim == null && Planner.scaffold(stack);
 			if (standing) { release(mc.options.keyShift); ticks(4); aim = upright(stack, t, w, stance); }
-			if (aim == null) { record(t, w, new Planner.Click(t, w, stance, 0, 0, null, 0), null, 0, 0, "no clear click from the spot"); return fail(t, "aim", "no clear click from the spot"); }
+			if (aim == null) { aimBad.computeIfAbsent(t, k -> new HashSet<>()).add(stance); record(t, w, new Planner.Click(t, w, stance, 0, 0, null, 0), null, 0, 0, "no clear click from the spot"); return fail(t, "aim", "no clear click from the spot"); }
 			double far = aim.hit() == null ? 4 : aim.hit().getLocation().distanceTo(mc.player.getEyePosition()), err = turn(aim.yaw() + rhythm.beside(far), aim.pitch() + rhythm.beside(far), 60, .12); ticks(rhythm.ticks(1, 1, age));
 			if (!rhythm.before && !hits(aim, stack, w, t)) { err = turn(aim.yaw(), aim.pitch(), 60, .12); tick(); } // beside the middle is not good enough here
 			if (!(mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || !h.getBlockPos().equals(aim.hit().getBlockPos()) || h.getDirection() != aim.hit().getDirection()) {
@@ -995,7 +997,7 @@ public final class Printer {
 			List<BlockPos> high = new ArrayList<>(); Planner.Flood up = around(feet(), null, feet()); for (BlockPos b : kept) if (b.getY() - ground.getY() >= 2 && temporary.contains(b) && Planner.reach(level, mc.player, b, up, Set.of()) != null) high.add(b);
 			if (!high.isEmpty()) { note("scaffold goes", high.getFirst(), high.size() + " blocks out of reach from below, while still up here"); high.sort(Comparator.comparingInt(b -> -b.getY())); kept.removeAll(high); String l = last; cleanup(high); last = l; }
 			Planner.Flood now = around(feet(), null, home); boolean there = feet().equals(home) || walk(home, now) || walk(home, around(feet(), null, home));
-			BlockPos top = home; home = ground; aloft = false; if (there) { raised = 99; lower(); } else problems.add("could not get back to the pillar at " + top.toShortString()); perch = null;
+			BlockPos top = home; home = ground; aloft = false; if (there) { raised = 99; lower(); } else { List<BlockPos> col = new ArrayList<>(); for (BlockPos b = top.below(); temporary.contains(b) && ours(level.getBlockState(b)); b = b.below()) col.add(b); note("scaffold goes", top, "the way back up is gone, the pillar is taken down from beside: " + col.size() + " blocks"); raised = 0; String l = last; if (!col.isEmpty()) cleanup(col); last = l; if (col.stream().anyMatch(b -> temporary.contains(b) && ours(level.getBlockState(b)))) problems.add("could not take down the pillar at " + top.toShortString()); } perch = null;
 			for (BlockPos p : triedUp) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); } triedUp.clear(); failedUp.clear();
 		}
 		/** For a platform above reach: one pillar beside it, up to its top side. From then on the top of the pillar counts as the way home, so every rule about getting away again holds up there too. */
