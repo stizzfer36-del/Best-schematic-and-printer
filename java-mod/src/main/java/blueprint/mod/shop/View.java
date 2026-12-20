@@ -26,7 +26,7 @@ public record View(String kind, String title, List<Slot> slots, Stack cursor, Li
 	}
 	/** own: part of the player's own bag. item is null when empty. */
 	public record Slot(int at, boolean own, Stack item) {}
-	public record Trade(int at, Stack first, Stack second, Stack gives, boolean out) {}
+	public record Trade(int at, Stack first, Stack second, Stack gives, int left) { public boolean out() { return left <= 0; } }
 	/** kind: text, slider, choice or switch. */
 	public record Field(int at, String kind, String label, String value, double low, double high, double step, List<String> choices) { public Field { choices = List.copyOf(choices); } }
 	public View { slots = List.copyOf(slots); trades = List.copyOf(trades); board = List.copyOf(board); text = List.copyOf(text); fields = List.copyOf(fields); }

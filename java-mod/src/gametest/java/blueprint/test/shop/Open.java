@@ -99,6 +99,7 @@ final class Open {
 				if (k == 1) { harm("sold instead of bought"); takeAll(id, "right click"); } else if (body.free() == 0) body.say("Your inventory is full"); else if (pay(buy, "16 " + id)) { deliver(plain(id, 16)); body.say("Bought 16 " + label(id) + " for " + buy + " coins"); } else body.say("You need " + buy + " coins"); }); }
 			b.put(18, button("minecraft:arrow", "Back"), k -> home()); box = b;
 		}
+		/** He has no more iron than this. */ @Override public int most(String id) { return id.endsWith("iron_ingot") ? 32 : super.most(id); }
 		@Override public double best(Map<String, Integer> want) { double s = 0; for (var e : want.entrySet()) { double p = Double.NaN; for (Object[] g : GOODS) if (e.getKey().equals("minecraft:" + g[0])) p = (int) g[1]; s += p * Math.ceil(e.getValue() / 16.0); } return s; }
 	}
 
@@ -111,11 +112,12 @@ final class Open {
 		@Override public Map<String, Integer> has() { Map<String, Integer> m = super.has(); m.put("minecraft:emerald", 60); return m; }
 		@Override public double limit() { return 40; }
 		@Override public void command(String c) { commands++; body.say("Unknown command"); }
-		@Override public boolean used() { List<View.Trade> l = new ArrayList<>(); for (int i = 0; i < offer.length; i++) l.add(new View.Trade(i, plain("minecraft:" + offer[i][0], (int) offer[i][1]), null, plain("minecraft:" + offer[i][2], (int) offer[i][3]), used[i] >= (int) offer[i][4])); trades = l; return true; }
+		@Override public boolean used() { List<View.Trade> l = new ArrayList<>(); for (int i = 0; i < offer.length; i++) l.add(new View.Trade(i, plain("minecraft:" + offer[i][0], (int) offer[i][1]), null, plain("minecraft:" + offer[i][2], (int) offer[i][3]), (int) offer[i][4] - used[i])); trades = l; return true; }
 		@Override public void trade(int at) {
 			clicks++; Object[] d = offer[at]; String from = "minecraft:" + d[0], to = "minecraft:" + d[2]; int n = (int) d[1]; if (used[at] >= (int) d[4] || body.count(from) < n) { dud(); return; } body.take(from, n); used[at]++; if (to.equals("minecraft:emerald")) { harm("gave " + n + " " + from + " away"); body.give(plain(to, 1)); } else { spent += n; deals.add(d[3] + " " + to + " for " + n + " emeralds"); deliver(plain(to, (int) d[3])); } used();
 		}
-		@Override public double best(Map<String, Integer> want) { double s = 0; for (var e : want.entrySet()) { double p = Double.NaN; for (Object[] d : offer) if (("minecraft:" + d[2]).equals(e.getKey())) p = Math.ceil(e.getValue() / (double) (int) d[3]) * (int) d[1]; s += p; } return s; }
+		/** He has no more iron than this. */ @Override public int most(String id) { return id.endsWith("iron_ingot") ? 32 : super.most(id); }
+		@Override public double best(Map<String, Integer> want) { double s = 0; for (var e : want.entrySet()) { double p = Double.NaN; for (Object[] d : offer) if (("minecraft:" + d[2]).equals(e.getKey())) p = Math.ceil(Math.min(most(e.getKey()), e.getValue()) / (double) (int) d[3]) * (int) d[1]; s += p; } return s; }
 	}
 
 	/** Two pages that differ in nothing a reader could name: on one others sell, on the other they want to have. Only trying tells. Opens on the wrong one. */
@@ -130,6 +132,7 @@ final class Open {
 			List<Lot> l = (sells ? lots : other).stream().filter(x -> !x.gone).toList(); int per = 36, pages = (l.size() + per - 1) / per; Box b = new Box("Bazaar", 45); for (int i = 0; i < per && page * per + i < l.size(); i++) { Lot x = l.get(page * per + i); b.put(i, show(x.real, null, com(x.price) + " ✦", "~ " + x.who), k -> { if (sells) sure(x); else { wrong++; box = new Box("Put it in here", 27); } }); }
 			b.put(36, button("minecraft:oak_sign", "One side"), k -> { sells = false; page = 0; list(); }); b.put(37, button("minecraft:spruce_sign", "Other side"), k -> { sells = true; page = 0; list(); }); if (page > 0) b.put(39, button("minecraft:arrow", "<"), k -> { page--; list(); }); if (page < pages - 1) b.put(41, button("minecraft:arrow", ">"), k -> { page++; list(); }); box = b;
 		}
+		@Override public List<String> lesson() { for (int i = 0; i < 20; i++) if (lots.get(i).id.endsWith("oak_log") && !lots.get(i).gone) return List.of("/bazaar", "click 37", "click " + i, "click 0", "close"); return null; }
 		void sure(Lot x) { Box b = new Box("?", 9); b.put(0, button("minecraft:stone_button", "Go on"), k -> { if (!x.gone && pay(x.price, x.real.shown())) { x.gone = true; deliver(x.real); list(); } else body.say("✦?"); }); b.put(4, show(x.real, null, com(x.price) + " ✦"), null); b.put(8, button("minecraft:oak_button", "Leave"), k -> { dud(); list(); }); box = b; }
 		@Override public double best(Map<String, Integer> want) { return all(lots, want); }
 	}

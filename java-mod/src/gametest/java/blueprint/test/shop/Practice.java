@@ -43,6 +43,8 @@ public abstract class Practice {
 	/** What is missing for the pretended build, and what lies in the bag already. */
 	public Map<String, Integer> want() { return new LinkedHashMap<>(Map.of("minecraft:oak_log", 96, "minecraft:glass", 64, "minecraft:iron_ingot", 40)); }
 	public Map<String, Integer> has() { return new LinkedHashMap<>(Map.of("minecraft:iron_ingot", 12, "minecraft:diamond", 5, "minecraft:dirt", 64)); }
+	/** No more than this can be had here. */
+	public int most(String id) { return Integer.MAX_VALUE; }
 	public double limit() { return start; }
 	/** A purchase by somebody who knows this shop, for the test of learning by watching: each step is done by the test through the same clicks. Null when the shop has none. */
 	public List<String> lesson() { return null; }

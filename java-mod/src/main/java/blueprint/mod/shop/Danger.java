@@ -25,7 +25,7 @@ public final class Danger {
 		// money
 		if (offer != null) {
 			double worst = offer.worst(k.each()); int cost = (int) (60 + 40 * Math.min(1, worst / Math.max(1e-9, left))); Page.Side side = p.which(); if (side == Page.Side.WANTS) d.sign(85, "somebody wants to have this, it would be given away"); else if (side == Page.Side.UNKNOWN && bag.getOrDefault(offer.id(), 0) > 0) d.sign(75, "does not say who gives and who gets, and the player has one of these");
-			String c = k.is("confirm"); if (c != null && !c.equals("none") && button == button(k) && side == Page.Side.SELLS) { d.sign(25, "an offer, and it was seen that " + (c.equals("page") ? "a page to confirm" : c.equals("amount") ? "the amount" : "a second click") + " comes next"); } else d.sign(cost, "an offer that may be bought at once for up to " + Shopper.money(worst));
+			String c = k.is("confirm"); if (c != null && !c.equals("none") && !c.equals("again") && button == button(k) && side == Page.Side.SELLS) { d.sign(25, "an offer, and it was seen that " + (c.equals("page") ? "a page to confirm" : c.equals("amount") ? "the amount" : "a question") + " comes next"); } else d.sign(cost, "an offer that may be bought at once for up to " + Shopper.money(worst));
 			if (button != button(k)) d.sign(70, "the other mouse button may sell"); if (!offer.fits()) d.sign(80, "not what it looks like: " + offer.why()); return d.done();
 		}
 		double sum = p.sum(i); boolean tells = Text.has(say, BALANCE) && !Text.has(say, PRICE) && !Text.has(say, RISK); if (sum > 0 && !tells) d.sign((int) (65 + 35 * Math.min(1, sum / Math.max(1e-9, left))), "shows a sum of money, " + Shopper.money(sum)); else if (sum > 0) d.sign(35, "shows a sum, probably what the player has");
