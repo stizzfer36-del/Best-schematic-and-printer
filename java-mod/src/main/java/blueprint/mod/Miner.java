@@ -73,8 +73,9 @@ final class Miner {
 	void light() { if (light(j.feet().above()) <= 4 && j.count(Items.TORCH) > 0) { pick.torch(heading); j.ticks(2); } }
 	/** Every few ticks while it mines. Switched to fighting, the Printer's own defence does this. */
 	void watch() {
+		if (on && j.mc.player.onGround()) step();
 		if (!on || handling || j.age % 4 != 0 || j.inventory || j.mc.gui.screen() != null || !j.mc.player.onGround()) return; var p = j.mc.player; if (p.isOnFire() && p.isInLava()) throw new Printer.Halt("in lava");
-		if (BlueprintMod.care.fight()) return; Mob near = null; for (Mob m : j.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12), m -> m instanceof Enemy && m.isAlive() && !(m instanceof Enderman))) { double d = m.distanceTo(p); if (!m.hasLineOfSight(p) || d > 5 && !Sight.onScreen(j.mc, m.getEyePosition().subtract(p.getEyePosition()))) continue; if (near == null || d < near.distanceTo(p)) near = m; }
+		if (BlueprintMod.care.fight()) return; Mob near = null; for (Mob m : j.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12), m -> m instanceof Enemy && m.isAlive() && !m.getType().toShortString().equals("enderman"))) { double d = m.distanceTo(p); if (!m.hasLineOfSight(p) || d > 5 && !Sight.onScreen(j.mc, m.getEyePosition().subtract(p.getEyePosition()))) continue; if (near == null || d < near.distanceTo(p)) near = m; }
 		if (near != null) throw new Alarm(near);
 	}
 	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
@@ -156,6 +157,8 @@ final class Miner {
 			BlockPos me = j.feet(); if (me.equals(to)) return true; if (to.distManhattan(me) < 24 && go(to::equals, Shaft.to(to), 1 << 16)) return true;
 			int near = -1; for (int i = trail.size() - 1; i >= 0; i--) if (near < 0 || trail.get(i).distManhattan(me) < trail.get(near).distManhattan(me)) near = i; if (near < 0) return go(to);
 			int k = near; while (k > 0 && trail.get(k - 1).distManhattan(me) <= 14) k--; if (k == near && k > 0) k--; BlockPos t = k == 0 ? to : trail.get(k); BlockPos was = me;
+			List<BlockPos> seg = new ArrayList<>(); for (int i = near; i >= k; i--) if (seg.isEmpty() || !seg.getLast().equals(trail.get(i))) seg.add(trail.get(i)); boolean steps = seg.size() > 1 && seg.getFirst().equals(me); for (int i = 0; steps && i + 1 < seg.size(); i++) { BlockPos a = seg.get(i), b = seg.get(i + 1); steps = Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()) == 1 && Math.abs(a.getY() - b.getY()) <= 1; }
+			if (steps && calmly(() -> follow(seg))) continue;
 			if (!go(t::equals, Shaft.to(t), 1 << 16)) { if (!go(t::equals, Shaft.to(t), 1 << 18) && j.feet().equals(was)) { trail.subList(Math.max(0, k), trail.size()).clear(); if (trail.isEmpty()) return go(to); } }
 		}
 		return j.feet().equals(to);
