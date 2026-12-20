@@ -77,6 +77,7 @@ public final class Placement {
 	public static int count(BlockState s) {
 		if (s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE) return 2;
 		for (IntegerProperty p : COUNTED) if (s.hasProperty(p)) return s.getValue(p);
+		if (s.getBlock() instanceof MultifaceBlock) { int n = 0; for (var d : net.minecraft.core.Direction.values()) if (MultifaceBlock.hasFace(s, d)) n++; return Math.max(n, 1); }
 		return 1;
 	}
 	public Map<Item, Integer> materials(Level l) {
