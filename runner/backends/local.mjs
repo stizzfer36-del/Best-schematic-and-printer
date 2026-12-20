@@ -16,7 +16,7 @@ function slot() {
   // First come, first served: a ticket per waiting run; tickets of ended runs, or of runs that have a slot, do not count.
   const mine = join(dir, 'wait-' + Date.now() + '-' + process.pid); writeFileSync(mine, ''); process.on('exit', () => { try { unlinkSync(mine); } catch {} });
   const alive = p => { try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
-  const first = () => { const has = [1, 2, 3].map(i => { try { return +readFileSync(join(dir, 'slot' + i), 'utf8'); } catch { return 0; } });
+  const first = () => { const has = [1, 2, 3, 4, 5, 6].map(i => { try { return +readFileSync(join(dir, 'slot' + i), 'utf8'); } catch { return 0; } });
     for (const t of readdirSync(dir).filter(f => f.startsWith('wait-')).sort()) { const p = +t.split('-')[2]; if (p === process.pid) return true; if (!alive(p)) { try { unlinkSync(join(dir, t)); } catch {} continue; } if (!has.includes(p)) return false; } return true; };
   for (let told = false; ; told = true) {
     const max = !first() ? 0 : +readFileSync(join(dir, 'max'), 'utf8');
