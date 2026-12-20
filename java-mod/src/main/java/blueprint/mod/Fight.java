@@ -69,7 +69,7 @@ final class Fight {
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
-		watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null || !OwnPlace.yes()) return;
+		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null || !OwnPlace.yes()) return;
 		if (foes().isEmpty() && !hurtByFriend()) return;
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {

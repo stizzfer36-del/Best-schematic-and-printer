@@ -52,7 +52,7 @@ final class FightTest {
 		try (TestSingleplayerContext world = t.world()) {
 			w = world; for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule mob_griefing false", "gamerule immediate_respawn true", "time set midnight", "difficulty " + System.getenv().getOrDefault("BP_DIFFICULTY", "normal"))) cmd(c);
 			boolean off = ctx.computeOnClient(c -> { try { var k = Care.class.getDeclaredConstructor(java.nio.file.Path.class); k.setAccessible(true); return !k.newInstance(java.nio.file.Path.of("no-such-file.json")).fight(); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }); t.check("fight_off_by_default", off, "a new player has it off"); ctx.runOnClient(c -> BlueprintMod.care.fight(true));
-			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } t.check("danger_in_range", inside >= fought * .9, inside + " of " + fought + " fights lost what was predicted"); if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
+			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } t.check("danger_in_range", inside >= fought * .9, inside + " of " + fought + " fights lost what was predicted"); if (wants("off")) off(); if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
 		}
 	}
 	private static boolean wants(String n) { return ONLY.contains("") || ONLY.contains(n); }
@@ -105,6 +105,16 @@ final class FightTest {
 		BlockPos o = arena(); kit(IRON, 20); ctx.runOnClient(c -> BlueprintMod.care.fight(false)); boolean off = !ctx.computeOnClient(c -> pr.guard()) || !pr.on(); ctx.waitTicks(5); off |= pr.status.contains("switched off"); stop(); ctx.runOnClient(c -> BlueprintMod.care.fight(true)); t.check("fight_switch_off", off && pr.fights.isEmpty(), pr.status);
 		summon(o, "zombie 9 " + ADULT, 0, 0); guard(); for (int k = 0; k < 100 && !pr.doing.startsWith("fight"); k++) ctx.waitTick(); boolean began = pr.doing.startsWith("fight"); t.joined(true); int n = 0; try { while (n < 20 && pr.on()) { ctx.waitTick(); n++; } } finally { t.joined(false); } t.check("not_own_place_ends_the_fight", began && !pr.on() && n <= 3 && t.idle(), "fighting: " + began + ", off after " + n + " ticks: " + pr.status);
 		cmd("effect give @a minecraft:resistance 3 4 true"); boolean no = ctx.computeOnClient(c -> true); t.joined(true); try { no = !ctx.computeOnClient(c -> pr.guard()); } finally { t.joined(false); } t.check("guard_refused_elsewhere", no && !pr.on(), pr.status); guard(); for (int k = 0; k < 100 && !pr.doing.startsWith("fight"); k++) ctx.waitTick(); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(2); cmd("kill @e[type=minecraft:zombie]"); ctx.waitTicks(15); /* it would go on pushing him about */ t.check("stop_key_in_a_fight", !pr.on() && t.idle(), pr.status); cmd("kill @e[type=!minecraft:player]");
+	}
+
+	/** The same house with the same seed, fighting switched off and then on with nobody about: switched off, the fighting part never looks, and the build takes no longer. */
+	private void off() throws Exception {
+		long was = pr.seed; long[] ticks = new long[2]; int[] looks = new int[2]; try {
+			for (int k = 0; k < 2; k++) {
+				boolean on = k == 1; arena(); t.importIt("house.litematic", false); t.give(w, 0); t.hunger(w, 20, 5); ctx.waitTicks(5); ctx.runOnClient(c -> { pr.seed = 4711; BlueprintMod.care.fight(on); }); t.menu(); t.press("Start Printer"); for (; ticks[k] < 20 * 60 * 10 && pr.on(); ticks[k]++) ctx.waitTick(); String status = pr.status; stop(); looks[k] = pr.fightLooks;
+				t.check("house_fighting_" + (on ? "on" : "off"), status.equals("complete") && pr.fights.isEmpty() && (on ? looks[k] > 0 : looks[k] == 0 && pr.danger() == 0), status + " in " + ticks[k] + " ticks, the fighting part looked " + looks[k] + " times, " + pr.inputs + " inputs " + pr.problems); t.compare(w, "house_fighting_" + (on ? "on" : "off"));
+			}
+		} finally { ctx.runOnClient(c -> { pr.seed = was; BlueprintMod.care.fight(true); }); }
 	}
 
 	/** A whole house with visitors on the way to it from the start: the work is interrupted, and the house must come out complete. */

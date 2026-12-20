@@ -39,6 +39,8 @@ public final class Printer {
 	public int mistakesMade;
 	/** What came of every fight of this run: expected and measured. */
 	public final List<JsonObject> fights = new ArrayList<>();
+	/** How many ticks of this run the fighting part looked around. Stays 0 while fighting is switched off. */
+	public int fightLooks;
 	/** The danger meter, 0 to 100, and its reason in one line. 0 while the Printer is off. See Danger for the limits. */
 	public int danger() { Job j = job; return j == null ? 0 : j.fight.meter; }
 	public String dangerWhy() { Job j = job; return j == null ? "" : j.fight.meterWhy; }
@@ -106,7 +108,7 @@ public final class Printer {
 		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
-		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
+		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
 		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
 		return true;
 	}
