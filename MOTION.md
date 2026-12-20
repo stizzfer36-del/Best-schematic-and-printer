@@ -32,6 +32,35 @@ Gap jumps, taking off 0 to 1.2 blocks before the last possible point in steps of
 Turning speed, same house, one run each: 540°/s 87 s, 900°/s 82 s, 1400°/s 72 s. 900 is used: one run each is too few to
 call 1400 better, and it makes the camera sharper. Careful mode turns at 360°/s.
 
+## The motion model (`Model.java`)
+It holds no movement numbers. A second body, never in the world and never seen, copies the whole state of the character and runs
+the game's own player tick with the keys that are asked about. One copy takes about 0.3 ms, 20 ticks ahead about 1 ms.
+
+**Checked without a client** (`logs/offline.sh`: the game's own player and block classes, no window, no server):
+- 19 kinds of floor, 100 rounds of 20 ticks of random keys each: 1900 of 1900 rounds exact to the last tick.
+- It gives the speeds that were measured in the real client earlier, to the second decimal: walk 4.32, diagonal 4.41, sprint 5.61,
+  sprint diagonal 5.73, crouch 1.30, sprint-jump 6.97, walk-jump 3.82 (same time window), slides 0.26 / 0.33, jump 1.25 high, lands after 12 ticks.
+- This shows that the copy is complete. It cannot show what a server adds: corrections, pushes, blocks that arrive late.
+
+Computed by the model, not measured in the client:
+
+| Floor | Walk | Sprint | Sprint-jump | Slides on, walk / sprint | Jump height |
+|---|---|---|---|---|---|
+| Grass, stone | 4.32 | 5.61 | 7.13 | 0.26 / 0.33 | 1.25 |
+| Soul sand | 2.51 | 3.26 | 3.17 | 0.03 / 0.04 | 1.25 |
+| Honey | 2.51 | 3.26 | 2.36 | 0.03 / 0.04 | 0.38 |
+| Slime | 1.19 | 1.54 | 7.98 | 0.02 / 0.03 | 1.25 |
+| Ice, packed ice | 4.15 | 5.40 | 9.23 | 1.67 / 2.18 | 1.25 |
+| Blue ice | 4.37 | 5.68 | 9.30 | 1.91 / 2.49 | 1.25 |
+| Grass, speed II | 6.04 | 7.86 | 7.64 | 0.36 / 0.47 | |
+| Grass, slowness I | 3.67 | 4.77 | 6.93 | 0.21 / 0.28 | |
+
+Sprint-jump here is over four whole jumps; the 6.97 above was over ticks 16 to 40.
+
+**What it changed.** The fixed slide of 2.2 times the last step was already right on normal floors: no gain there. On ice that number was
+0.8 to 1.0 blocks off after 10 ticks; with the model the stop on ice took 2.34 s instead of 2.83 s, a sprint to an edge 1.77 s instead of 1.90 s (simulated, 20 tries each).
+New with the model: jumps over gaps of 1 to 4, ladders, scaffolding, getting out of water, ceilings one and a half high, and noticing a push.
+
 ## What the Printer does with that
 - Walks short steps, sprints on clear stretches, sprint-jumps only on long clear ones, crouches at edges and at blocks that open.
 - Looks at the next block while still walking, and clicks on the way when the crosshair really is on the right face.
