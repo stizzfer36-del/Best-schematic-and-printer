@@ -53,6 +53,11 @@ public final class MenuScreen extends Screen {
 		b(x, y, 94, "start", has && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }); b(x + 96, y, 94, "stop", true, () -> printer.stop("Stop button"));
 		b(x + 194, y, 60, "speed", !printer.on(), () -> printer.pick(Feel.Profile.values()[(printer.feel.profile().ordinal() + 1) % 4]), printer.feel.profile().name().toLowerCase(Locale.ROOT)); y += r;
 		addRenderableWidget(Button.builder(BlueprintMod.t("market"), q -> minecraft.gui.setScreen(new MarketScreen())).bounds(x, y, 94, 18).build());
+		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
+		b(x + 96, y, 94, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }); b(x + 194, y, 60, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size());
+	}
+	private void chests() {
+		List<String> l = new ArrayList<>(); l.add("Supply chests: " + printer.supplies.size()); printer.supplies.forEach(c -> l.add("  " + c.toShortString() + (!minecraft.level.hasChunkAt(c) ? " (far away)" : Supply.chest(minecraft.level.getBlockState(c)) ? "" : " (no chest there now)"))); info = l;
 	}
 
 	private void importFile(Path f) {
