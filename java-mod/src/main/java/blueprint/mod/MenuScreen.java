@@ -92,6 +92,15 @@ public final class MenuScreen extends McScreen {
 		more.forEach(m -> m.accept(this));
 		boolean c = cornerA != null && cornerB != null;
 		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
+		group("g.gather")
+			.row(toggle(1,"safeExplore",()->Gather.safety,v->Gather.safety=v),b(1,"predict",!printer.on(),()->{
+				if(minecraft.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK)
+					say(printer.track.model(minecraft).machine(hit.getBlockPos()));
+				else say(List.of("Aim at a rail, machine, crop or TNT"));
+			}))
+			.row(b(1, "digA", !printer.on(), () -> Gather.mark(minecraft, true), set(Gather.a)), b(1, "digB", !printer.on(), () -> Gather.mark(minecraft, false), set(Gather.b)))
+			.row(toggle(1,"autoDig", () -> Gather.auto, v -> Gather.auto = v),toggle(1,"patch", () -> Gather.patch, v -> Gather.patch = v))
+			.row(b(1,"quarry",permission.allowed() && !printer.on() && Gather.ready(), () -> { onClose(); quarry = true; }, Gather.volume()));
 		group("g.chests").row(b(1, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }), b(1, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size()));
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
 		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));

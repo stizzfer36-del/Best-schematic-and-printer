@@ -1,0 +1,47 @@
+package blueprint.mod;
+import net.fabricmc.fabric.api.client.gametest.v1.context.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.Items;
+import static blueprint.mod.BlueprintMod.*;
+public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Check check){
+	public interface Check{void is(String name,boolean ok,Object detail);}
+	void cmd(String c){w.getServer().runCommand(c);}
+	void waitDone(){for(int i=0;i<1500&&printer.on();i++)ctx.waitTick();if(printer.on())ctx.runOnClient(c->printer.stop("timeout"));}
+	public void run(){
+		cmd("tp @a 0.5 -60 0.5 0 0");
+		cmd("fill 5 -60 1 5 -60 3 rail[shape=north_south]");cmd("setblock 5 -60 2 detector_rail[shape=north_south]");
+		cmd("setblock 3 -60 2 lava");cmd("setblock -4 -61 0 air");cmd("setblock -4 -62 0 air");cmd("setblock -4 -63 0 air");
+		cmd("setblock 3 -60 1 stone");cmd("setblock 3 -60 3 stone");cmd("setblock 4 -60 2 stone");
+		cmd("setblock 2 -60 2 stone");cmd("clear @a");
+		cmd("give @a diamond_pickaxe");cmd("give @a diamond_axe");cmd("give @a dirt 8");
+		cmd("setblock 0 -60 2 oak_log");cmd("setblock 1 -60 2 stone");cmd("setblock 2 -60 2 stone");
+		cmd("setblock -1 -60 2 dirt");cmd("setblock -3 -60 2 chest");
+		w.getConnection().waitForChunksRender();for(int i=0;i<25;i++)ctx.waitTick();
+		ctx.runOnClient(c->{
+			var model=printer.track.model(c);
+			var cart=model.cart(new BlockPos(5,-60,1),net.minecraft.core.Direction.SOUTH,.4,30);
+			check.is("cart_detector",cart.detectors()==1&&cart.path().size()==3,cart);
+			var p=new net.minecraft.world.phys.Vec3(7.5,-60,2.5);var zero=net.minecraft.world.phys.Vec3.ZERO;
+			var blasts=Forecast.cannon(c.level,java.util.List.of(new Forecast.Charge(p,zero,1),new Forecast.Charge(p.add(1,0,0),zero,12)),15);
+			check.is("tnt_cannon",blasts.size()==2&&blasts.get(1).center().x>p.x+3&&blasts.get(1).tick()==12,blasts);
+			check.is("explosion",blasts.getFirst().damage(p,1)>0&&blasts.getFirst().damage(p,0)==0&&blasts.getFirst().damage(p.add(9,0,0),1)==0,blasts);
+			var grid=new java.util.ArrayList<>(java.util.Collections.nCopies(9,""));grid.set(0,"oak_planks");grid.set(3,"oak_planks");
+			var output=Forecast.crafter(grid);
+			check.is("craft_preview",output.result().equals("stick")&&output.count()==4,output);
+			var smelt=Forecast.furnace("raw_iron",12,0,0,1600,64);
+			check.is("smelt_preview",smelt.count()==8&&smelt.ticks()==1600,smelt);
+			check.is("dispense_preview",Forecast.dispenser("water_bucket",true,false).result().equals("water")&&Forecast.dispenser("water_bucket",false,false).count()==0,"water");
+			check.is("compost_preview",Forecast.compost(0,7,1)==1&&Forecast.compost(0,6,1)==0&&Forecast.compost(6,1,.5)==.5,"7 layers");
+			check.is("bone_meal_preview",Forecast.ripe(2,7,1)==.25&&Forecast.ripe(0,7,4)==1,"wheat");
+			Gather.a=new BlockPos(-3,-60,2);Gather.b=new BlockPos(1,-60,2);Gather.auto=true;
+			printer.errand(placement,j->{j.home=j.feet();j.shopping=false;
+				check.is("lava_and_fall",!j.gather.ground(new BlockPos(3,-60,2))&&!j.gather.ground(new BlockPos(-3,-60,0)),j.feet());
+				j.shortOf=Items.STICK;boolean made=j.gather.fetch();
+				return "sticks "+j.count(Items.STICK)+" crafted "+made;});
+		});
+		waitDone();check.is("chop_and_craft",printer.status.startsWith("sticks 4 crafted true"),printer.status);
+		ctx.runOnClient(c->printer.quarry());waitDone();
+		check.is("quarry",ctx.computeOnClient(c->c.level.getBlockState(new BlockPos(1,-60,2)).isAir()&&c.level.getBlockState(new BlockPos(-1,-60,2)).isAir()),printer.status);
+		check.is("bounds_and_chest",ctx.computeOnClient(c->!c.level.getBlockState(new BlockPos(2,-60,2)).isAir()&&c.level.getBlockEntity(new BlockPos(-3,-60,2))!=null),printer.status);
+	}
+}

@@ -29,6 +29,12 @@ public final class Track {
 		keys = Model.keys(mc); will = mine(mc).now().step(keys, mc.player.getYRot(), mc.player.getXRot());
 	}
 	private double outside;
+	String unsafe(Minecraft mc){
+		if(tick%4==0)for(var b:mine(mc).explosions()){
+			if(b.tick()<=40&&b.center().distanceTo(mc.player.position())<8)return "TNT blast predicted in "+b.tick()+" ticks";
+		}
+		return mine(mc).danger(Model.keys(mc));
+	}
 	void after(Minecraft mc) {
 		if (will == null) return; tick++; Model.State s = Model.of(mc.player); double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
 		StringBuilder b = new StringBuilder(k).append('\t').append(round(s.speed() * 20)).append('\t').append(fine(p)).append('\t').append(fine(v)).append('\t').append(fine(outside)).append('\t');

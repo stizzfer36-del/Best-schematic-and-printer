@@ -23,7 +23,7 @@ import net.minecraft.world.phys.*;
 public final class Printer {
 	private static final class Stopped extends RuntimeException { Stopped() { super(null, null, false, false); } }
 	/** The Printer ends this run itself and says why. */
-	private static final class Halt extends RuntimeException { Halt(String why) { super(why, null, false, false); } }
+	static final class Halt extends RuntimeException { Halt(String why) { super(why, null, false, false); } }
 	public static final Block HELPER = Blocks.DIRT;
 	/** Walking, turning, delays: what the player picked. */
 	public final Feel feel = new Feel();
@@ -99,7 +99,12 @@ public final class Printer {
 
 	// ---- game thread ----
 	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
-	public boolean guard() { return start(null, true); }
+	public boolean guard() { errand = null; return start(null, true); }
+	public boolean quarry() {
+		if (on() || !Gather.ready()) return false;
+		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return j.gather.clear(); };
+		boolean ok = start(null,true); if (!ok) errand = null; return ok;
+	}
 	public boolean start(Placement pl) { errand = null; return start(pl, false); }
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
 	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
@@ -155,11 +160,18 @@ public final class Printer {
 			workerTurn = true; lock.notifyAll();
 			while (workerTurn) try { lock.wait(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
 		}
-		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) track.before(mc);
+		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
+			if (Gather.safety || j.gather.busy) {
+				String hazard=track.unsafe(mc);
+				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
+			}
+			track.before(mc);
+		}
 	}
 
 	// ---- worker ----
 	final class Job implements Runnable {
+		final Gather gather = new Gather(this);
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
 		final Thread thread = new Thread(this, "blueprint-printer");
@@ -695,7 +707,7 @@ public final class Printer {
 		void eat() {
 			if (!BlueprintMod.care.eat() || noFood) return; var f = mc.player.getFoodData();
 			for (int n = 0; n < 6; n++) {
-				ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s == null && (f.getFoodLevel() <= 10 || f.getFoodLevel() < 18 && mc.player.getHealth() < mc.player.getMaxHealth()) && food(f.getFoodLevel(), f.getSaturationLevel())) s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed);
+				ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s == null && (f.getFoodLevel() <= 10 || f.getFoodLevel() < 18 && mc.player.getHealth() < mc.player.getMaxHealth()) && (food(f.getFoodLevel(), f.getSaturationLevel()) || gather.food())) s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed);
 				if (s == null) { if (f.getFoodLevel() <= 8) tell("too hungry to sprint: carry some bread or cooked meat"); return; }
 				if (!Care.hungry(s, f.getFoodLevel(), mc.player.getHealth(), mc.player.getMaxHealth())) return; if (!bite(s.getItem())) { noFood = true; return; }
 			}
@@ -1049,7 +1061,7 @@ public final class Printer {
 			want.forEach((p, w) -> { if (Steps.unsupported(w) && !(w.getBlock() instanceof LiquidBlock) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
-			while (shortOf == null || supply.fetch() || shop != null && shop.fetch(this)) {
+			while (shortOf == null || supply.fetch() || gather.fetch() || shop != null && shop.fetch(this)) {
 				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
