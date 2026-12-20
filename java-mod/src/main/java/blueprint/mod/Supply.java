@@ -23,6 +23,8 @@ final class Supply {
 	private final Printer printer; private final Printer.Job j; private final Minecraft mc; private final Set<BlockPos> marks;
 	/** What each chest held when it was last open, during this run. */
 	private final Map<BlockPos, Map<Item, Integer>> seen = new LinkedHashMap<>();
+	/** When each was last open, in ticks of this run. */
+	private final Map<BlockPos, Long> when = new HashMap<>();
 	private final Map<BlockPos, String> trouble = new LinkedHashMap<>(); private final Set<BlockPos> looked = new LinkedHashSet<>();
 	private final Map<Item, Integer> own, taken = new HashMap<>(); private final Set<Item> none = new HashSet<>();
 	private List<BlockPos> order; private boolean full, noDirt, noFood;
@@ -98,20 +100,20 @@ final class Supply {
 			goal.merge(i, want, Math::max);
 		}
 	}
-	/** What to bring, most urgent first, as the number to have afterwards. Each stack taken is a slot; two stay free for swaps, and more where buckets will be filled. */
+	/** What to bring, most urgent first, as the number to have afterwards. Each stack taken is a slot; two stay free (one when there is little room), and more where buckets will be filled. */
 	private LinkedHashMap<Item, Integer> plan(Set<Item> ask, int least) {
-		Load l = new Load(); int[] dry = {0, Integer.MAX_VALUE}; needs((p, i, n) -> { if (i == Items.WATER_BUCKET) { int y = p.getY(); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
+		Load l = new Load(); final int keep = l.room > 8 ? 2 : 1; int[] dry = {0, Integer.MAX_VALUE}; needs((p, i, n) -> { if (i == Items.WATER_BUCKET) { int y = p.getY(); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
 		if (!has(ask) || least > 1) for (Item i : ask) if (stock(i) > 0 || l.unknown && ask.size() == 1) { l.to(i, Math.max(least, 1), 0); break; }
-		Item dirt = Printer.HELPER.asItem(); if (j.count(dirt) < 24) l.to(dirt, 40, 2);
-		int full = j.count(Items.WATER_BUCKET), many = Math.min(dry[0], 20); if (j.count(Items.BUCKET) + full < Math.min(dry[0], 8)) l.to(Items.BUCKET, many - full, 2);
-		if (sum(Printer.Job.FOOD) < 8) for (Item i : Printer.Job.FOOD) if (stock(i) > 0) { l.to(i, 32, 2); break; }
+		Item dirt = Printer.HELPER.asItem(); if (j.count(dirt) < 24) l.to(dirt, 40, keep);
+		int full = j.count(Items.WATER_BUCKET), many = Math.min(dry[0], 20); if (j.count(Items.BUCKET) + full < Math.min(dry[0], 8)) l.to(Items.BUCKET, many - full, keep);
+		if (sum(Printer.Job.FOOD) < 8) for (Item i : Printer.Job.FOOD) if (stock(i) > 0) { l.to(i, 32, keep); break; }
 		boolean[] past = {false};
 		needs((p, i, n) -> {
 			if (i == Items.WATER_BUCKET) return;
 			if (!past[0] && layer(p, j.want.get(p)) > dry[1]) { // what is still in the backpack when the buckets get filled
 				past[0] = true; int held = 0; for (var e : l.cover.entrySet()) if (e.getKey() != Items.WATER_BUCKET) held += Mth.positiveCeilDiv(Math.max(0, e.getValue() - l.need.getOrDefault(e.getKey(), 0)), max(e.getKey())); l.room = Math.min(l.room, Math.max(2, 36 - held - Math.min(many, 18)));
 			}
-			l.to(i, l.need.merge(i, n, Integer::sum), 2);
+			l.to(i, l.need.merge(i, n, Integer::sum), keep);
 		});
 		return l.goal;
 	}
@@ -143,7 +145,7 @@ final class Supply {
 	private BlockPos choose(Set<Item> ask, int least, boolean must, int was) {
 		boolean still = sum(ask) <= was; if (full && still) return null;
 		Set<BlockPos> all = new LinkedHashSet<>(marks); all.removeAll(looked); all.removeIf(c -> !usable(c)); if (all.isEmpty()) return null; List<Set<BlockPos>> tiers = new ArrayList<>();
-		if (still) { tiers.add(holding(all, ask)); tiers.add(fresh(all)); if (must) tiers.add(all); }
+		if (still) { tiers.add(holding(all, ask)); tiers.add(fresh(all)); if (must) { Set<BlockPos> old = new LinkedHashSet<>(all); old.removeIf(c -> j.age - when.getOrDefault(c, -999L) < 200); tiers.add(old); } }
 		else {
 			Set<Item> more = new HashSet<>(); boolean unknown = false;
 			for (var e : plan(ask, least).entrySet()) { int lack = e.getValue() - j.count(e.getKey()); if (lack <= 0) continue; more.add(e.getKey()); for (BlockPos c : all) lack -= seen.getOrDefault(c, Map.of()).getOrDefault(e.getKey(), 0); unknown |= lack > 0; }
@@ -157,7 +159,7 @@ final class Supply {
 
 	private void visit(BlockPos c, Set<Item> ask, int least) {
 		String bad = goOpen(c); if (bad != null) { trouble.put(c, bad); seen.remove(c); return; }
-		printer.chestsOpened++; ChestMenu menu = open.getMenu(); int size = rows * 9; seen.put(c, contents(menu, size)); int pace = printer.fast ? 3 : 5; j.ticks(pace);
+		printer.chestsOpened++; when.put(c, j.age); j.say("chest", "take what the coming layers need"); ChestMenu menu = open.getMenu(); int size = rows * 9; seen.put(c, contents(menu, size)); int pace = printer.fast ? 3 : 5; j.ticks(pace);
 		boolean lacking = !has(ask); tidy(menu, size, ask, pace);
 		for (var e : plan(ask, least).entrySet()) {
 			Item i = e.getKey(); int stuck = 0;
@@ -212,7 +214,7 @@ final class Supply {
 
 	/** For the message at the end: where it looked, and what was wrong there. */
 	String note() {
-		if (!any()) return ""; if (full) return ". Your backpack is full: make room for it first"; StringBuilder s = new StringBuilder(); List<String> l = new ArrayList<>(); for (BlockPos c : looked) if (usable(c)) l.add(c.toShortString());
+		if (!any()) return ""; if (full) return ". Your backpack is full: make room for it first"; StringBuilder s = new StringBuilder(); List<String> l = new ArrayList<>(); for (BlockPos c : marks) if (usable(c) && when.containsKey(c)) l.add(c.toShortString());
 		if (!l.isEmpty()) s.append(". Looked in the marked chests at ").append(String.join(" / ", l)); trouble.forEach((c, w) -> s.append(". The chest at ").append(c.toShortString()).append(" ").append(w)); return s.toString();
 	}
 
