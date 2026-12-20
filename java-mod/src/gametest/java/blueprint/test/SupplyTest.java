@@ -1,5 +1,6 @@
 package blueprint.test;
 
+import blueprint.mod.Speed;
 import blueprint.mod.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.gametest.v1.context.*;
@@ -83,8 +84,8 @@ final class SupplyTest {
 		scene("house", "house.litematic", true, (w, o) -> {
 			BlockPos far = ground(w, o.getX(), o.getY(), o.getZ() + 3), a = o.offset(-12, 0, 1), b = o.offset(-12, 0, 5), other = o.offset(-9, 0, 8); Map<Item, Integer> all = needed(), one = half(all, 0); one.put(Items.DIRT, 32);
 			put(w, a, "chest"); put(w, b, "barrel"); put(w, other, "chest"); fill(w, a, "chest", one); fill(w, b, "barrel", half(all, 1)); fill(w, other, "chest", all); int before = held(w, other);
-			mark(w, a); mark(w, b); tp(w, far); int cmds = commands; double[] from = t.pose(); long t0 = System.nanoTime(); start(); wait(400, () -> screen() instanceof ContainerScreen); ctx.takeScreenshot("chest-open");
-			t.waitPrinter(12000); t.check("house_finished", pr.status.equals("complete"), told() + ", seconds " + (System.nanoTime() - t0) / 1_000_000_000L + ", started " + Math.round(o.getX() - from[0]) + " blocks away");
+			mark(w, a); mark(w, b); tp(w, far); int cmds = commands; double[] from = t.pose(); long t0 = Speed.now(); start(); wait(400, () -> screen() instanceof ContainerScreen); ctx.takeScreenshot("chest-open");
+			t.waitPrinter(12000); t.check("house_finished", pr.status.equals("complete"), told() + ", seconds " + (Speed.now() - t0) / 1_000_000_000L + ", started " + Math.round(o.getX() - from[0]) + " blocks away");
 			t.check("house_no_command_after_start", commands == cmds, commands - cmds); t.compare(w, "house"); t.check("house_other_chest_untouched", held(w, other) == before, before);
 		});
 		scene("calm", "tiny.nbt", false, (w, o) -> {
