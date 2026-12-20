@@ -25,8 +25,9 @@ final class Look {
 		List<Size> l = new ArrayList<>(); l.add(new Size(320, 240, 1)); l.add(new Size(640, 480, 2));
 		for (int[] w : new int[][]{{854, 480}, {1280, 720}, {1920, 1080}}) for (int s = 1; s <= max(w[0], w[1]); s++) l.add(new Size(w[0], w[1], s)); return l;
 	}
+	private int wide, high;
 	private void size(Size s) {
-		ctx.getInput().resizeWindow(s.w, s.h); ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
+		if (s.w != wide || s.h != high) { ctx.getInput().resizeWindow(s.w, s.h); wide = s.w; high = s.h; ctx.waitTicks(10); } ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
 		int got = ctx.computeOnClient(c -> (int) c.getWindow().getGuiScale()); if (got != s.scale) throw new AssertionError("scale " + got + " instead of " + s);
 	}
 	private static final Size NORMAL = new Size(854, 480, 2), BIG = new Size(1920, 1080, 4);
@@ -61,6 +62,7 @@ final class Look {
 		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING);
 		try (TestSingleplayerContext w = t.world()) {
 			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false");
+			ctx.runOnClient(c -> c.options.menuBackgroundBlurriness().set(0)); // the game lost the graphics device once while the window changed size behind its blur
 			size(NORMAL); t.menu(); everySize("menu-empty");
 			t.pick(LONG); t.press("Import"); everySize("menu-loaded"); t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
 			t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
