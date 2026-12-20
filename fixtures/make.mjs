@@ -102,6 +102,16 @@ const stairs = (n, facing, half = 'bottom') => [n + '_stairs', { facing, half, s
   b.set(5, 0, 8, 'oak_fence').set(6, 0, 8, 'oak_fence').set(6, 0, 7, 'oak_fence'); b.join().nbt('reactions.nbt');
 }
 
+// Loose water and lava: a source that falls one step and runs on, a still pool partly under a cover, lava in a box, lava that runs. The levels are what the game itself makes.
+{
+  const b = new Build(14, 3, 8), q = l => ({ level: String(l) }), box = (x0, x1, z0, z1, n) => { for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { b.set(x, 0, z, 'stone'); if (x === x0 || x === x1 || z === z0 || z === z1) b.set(x, 1, z, n); } };
+  box(0, 6, 0, 2, 'stone'); b.set(1, 1, 1, 'stone'); for (const [x, z] of [[0, 1], [1, 0], [1, 2], [2, 0], [2, 2], [3, 1]]) b.set(x, 2, z, 'glass');
+  b.set(1, 2, 1, 'water', q(0)).set(2, 2, 1, 'water', q(1)).set(2, 1, 1, 'water', q(8)).set(3, 1, 1, 'water', q(1)).set(4, 1, 1, 'water', q(2)).set(5, 1, 1, 'water', q(3));
+  box(0, 3, 4, 7, 'stone'); for (const [x, z] of [[1, 5], [2, 5], [1, 6], [2, 6]]) b.set(x, 1, z, 'water', q(0)); b.set(0, 2, 5, 'stone').set(1, 2, 5, 'stone');
+  box(8, 10, 0, 2, 'obsidian'); b.set(9, 1, 1, 'lava', q(0));
+  box(8, 13, 4, 6, 'stone'); for (let i = 0; i < 4; i++) b.set(9 + i, 1, 5, 'lava', q(2 * i));
+  b.nbt('fluids.nbt');
+}
 // Furniture: beds in all four directions next to walls, scaffolding columns with a sideways overhang, double doors in all four directions and single ones with each hinge.
 {
   const b = new Build(16, 5, 14), S = 'stone', dir = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };

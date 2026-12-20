@@ -1,5 +1,6 @@
 package blueprint.test;
 
+import blueprint.mod.Speed;
 import blueprint.mod.*;
 import com.google.gson.*;
 import com.mojang.blaze3d.platform.Window;
@@ -19,22 +20,24 @@ import net.minecraft.world.level.block.state.BlockState;
 public class ModTest implements FabricClientGameTest {
 	private final JsonObject result = new JsonObject(); private final List<String> failed = new ArrayList<>();
 	private ClientGameTestContext ctx; private Path run, fixtures;
+	private String name = "";
 	private static final String TEST = env("BP_TEST", "build"), RATE = env("BP_RATE", "20");
 	private static String env(String k, String d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : v; }
 
 	void check(String name, boolean ok, Object detail) {
-		JsonObject o = new JsonObject(); o.addProperty("pass", ok); o.addProperty("detail", String.valueOf(detail)); result.add(name, o);
+		name = this.name + name; JsonObject o = new JsonObject(); o.addProperty("pass", ok); o.addProperty("detail", String.valueOf(detail)); result.add(name, o);
 		System.out.println("BPCHECK " + (ok ? "PASS " : "FAIL ") + name + " :: " + detail); if (!ok) failed.add(name);
 	}
 
 	@Override public void runTest(ClientGameTestContext c) {
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("blueprinttest", "frames"), g -> { Motion.frames++; Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
+		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
+			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
-		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
+		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
 		try {
 			Files.writeString(run.resolve("result.json"), new GsonBuilder().setPrettyPrinting().create().toJson(result));
 			Path log = BlueprintMod.dir.resolve("logs").resolve("placements.jsonl"); if (Files.exists(log)) Files.copy(log, run.resolve("placements.jsonl"), StandardCopyOption.REPLACE_EXISTING); Path why = log.resolveSibling("decisions.jsonl"); if (Files.exists(why)) Files.copy(why, run.resolve("decisions.jsonl"), StandardCopyOption.REPLACE_EXISTING);
@@ -45,7 +48,7 @@ public class ModTest implements FabricClientGameTest {
 	// ---- helpers ----
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
-		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + RATE); return w;
+		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
 	}
 	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
 	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
@@ -62,7 +65,7 @@ public class ModTest implements FabricClientGameTest {
 	private void debug() { System.out.println("BPDEBUG " + ctx.computeOnClient(m -> m.gui.screen() + " mouse " + m.mouseHandler.getScaledXPos(m.getWindow()) + "," + m.mouseHandler.getScaledYPos(m.getWindow()) + " grabbed " + m.mouseHandler.isMouseGrabbed() + (m.gui.screen() == null ? "" : m.gui.screen().children().stream().map(x -> x instanceof AbstractWidget w ? w.getMessage().getString() + "@" + w.getX() + "," + w.getY() + (w.active ? "" : " off") : "?").toList()) + BlueprintMod.files())); ctx.takeScreenshot("failure"); }
 	private BlockState server(TestSingleplayerContext w, BlockPos p) { return w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getBlockState(p)); }
 	/** Test set-up: exactly the listed materials plus dirt for temporary blocks, handed out before the printer starts. */
-	private void give(TestSingleplayerContext w, int spare) {
+	void give(TestSingleplayerContext w, int spare) {
 		Map<net.minecraft.world.item.Item, Integer> m = ctx.computeOnClient(c -> BlueprintMod.placement.materials(c.level));
 		w.getServer().runCommand("give @a minecraft:dirt 8");
 		m.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + (n + spare))); ctx.waitTicks(5);
@@ -111,11 +114,12 @@ public class ModTest implements FabricClientGameTest {
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
 			give(w, 0); menu(); closeMenu(); profile(env("BP_PROFILE", "fast")); menu(); check("profile", BlueprintMod.printer.feel.profile().name().equalsIgnoreCase(env("BP_PROFILE", "fast")), BlueprintMod.printer.feel.profile()); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
-			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
+			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = Speed.now();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000); if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
-			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
-			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem())) n += s.getCount(); return n; });
-			check("materials_exact", left == 0, "left over: " + left); look(); ctx.takeScreenshot("4-finished");
+			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (Speed.now() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
+			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem()) && !s.is(net.minecraft.world.item.Items.BUCKET)) n += s.getCount(); return n; });
+			// A still pool makes some of its own sources: exactly that many full buckets stay in the bag. Empty buckets come back by design.
+			long poured = BlueprintMod.placement.visible.values().stream().filter(s -> s.getFluidState().isSource()).count(), formed = poured - BlueprintMod.printer.filled; check("materials_exact", left == formed && (formed == 0 || BlueprintMod.placement.visible.values().stream().anyMatch(s -> s.is(net.minecraft.world.level.block.Blocks.WATER))), "left over: " + left + ", sources that formed by themselves: " + formed); look(); ctx.takeScreenshot("4-finished");
 		}
 	}
 
@@ -127,7 +131,7 @@ public class ModTest implements FabricClientGameTest {
 	/** Several small builds in one world, one after the other, each with its own folder of logs. BP_LIST = file:profile[:switch], separated by spaces. */
 	/** Several tests in one client start, gates first: BP_LIST = gates supply tools redstone.nbt ... */
 	private void round() throws Exception {
-		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else build(x); } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
+		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("living")) living(); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
 	}
 	private void feel() throws Exception {
 		Printer pr = BlueprintMod.printer; int n = 0;
@@ -138,7 +142,7 @@ public class ModTest implements FabricClientGameTest {
 				w.getServer().runCommand("clear @a"); w.getServer().runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(40 * (n++ + 1), w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender(); Files.deleteIfExists(log.resolve("placements.jsonl")); Files.deleteIfExists(log.resolve("decisions.jsonl"));
 				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); boolean wrong = a.length > 2 && a[2].equals("fault"); give(w, wrong ? 1 : 0); profile(a[1]); Map<BlockPos, BlockState> plan = Map.copyOf(BlueprintMod.placement.visible); List<String> faults = new ArrayList<>(); pr.feel.mistakes(a.length > 2 && a[2].equals("slips")); pr.mistakesMade = 0; pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers");
 				if (n == 1) { menu(); press("I've confirmed"); closeMenu(); } Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(dir, env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0")));
-				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
+				menu(); press("Start Printer"); ctx.waitTicks(2); long t = Speed.now(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (Speed.now() - t) / 1e9; ctx.waitTicks(3);
 				System.out.println("BPFILM " + name + " " + Recorder.on.finish()); for (String f : List.of("placements.jsonl", "decisions.jsonl")) if (Files.exists(log.resolve(f))) Files.copy(log.resolve(f), dir.resolve(f), StandardCopyOption.REPLACE_EXISTING);
 				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + (pr.feel.mistakes() ? ", mistakes on purpose " + pr.mistakesMade : "") + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
 			}
@@ -187,10 +191,10 @@ public class ModTest implements FabricClientGameTest {
 				if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); }
 			int placed = 0, clicks = 0, filled = 0, helpers = 0, rounds = 0; double build = 0; Set<String> problems = new LinkedHashSet<>(); long limit = System.nanoTime() + Long.parseLong(env("BP_MINUTES", "60")) * 60_000_000_000L;
 			while (rounds++ < 60 && System.nanoTime() < limit) {
-				if (sup == null) restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); int shot = 0;
+				if (sup == null) restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = Speed.now(); int shot = 0;
 				while (pr.on() && System.nanoTime() < limit) { ctx.waitTicks(20); if (++shot % 60 == 0) System.out.println("BPPROGRESS " + pr.placed + " placed, " + pr.filled + " filled, at " + Arrays.toString(pose()).substring(0, 40)); }
 				if (pr.on()) { ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); }
-				double sec = (System.nanoTime() - t) / 1e9; build += sec; placed += pr.placed; clicks += pr.clicks; filled += pr.filled; helpers += pr.helpers; problems.addAll(pr.problems.stream().limit(25).toList());
+				double sec = (Speed.now() - t) / 1e9; build += sec; placed += pr.placed; clicks += pr.clicks; filled += pr.filled; helpers += pr.helpers; problems.addAll(pr.problems.stream().limit(25).toList());
 				System.out.println("BPROUND " + rounds + ": " + pr.status + " placed " + pr.placed + " filled " + pr.filled + " in " + (int) sec + " s " + pr.problems.stream().limit(6).toList()); ctx.takeScreenshot("4-round-" + rounds);
 				if (sup != null) { check("start_pressed_once_no_command_after", sup.commands == cmds, sup.told()); result.addProperty("supplyTrips", pr.supplyTrips); result.addProperty("chestsOpened", pr.chestsOpened); result.addProperty("supplySeconds", pr.supplyTicks / 20); }
 				if (sup != null || !pr.status.startsWith("needs more")) break;
@@ -210,7 +214,7 @@ public class ModTest implements FabricClientGameTest {
 	}
 	private static String xyz(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
 	private void tp(TestSingleplayerContext w, BlockPos p) { w.getServer().runCommand("tp @a " + (p.getX() + .5) + " " + p.getY() + " " + (p.getZ() + .5)); ctx.waitTicks(10); }
-	private static boolean matches(BlockState s, String want, boolean age) {
+	static boolean matches(BlockState s, String want, boolean age) {
 		if (s == null) return false; String have = s.toString(); int b = want.indexOf('['); if (!have.startsWith("Block{minecraft:" + (b < 0 ? want : want.substring(0, b)) + "}")) return false; if (b < 0) return true;
 		Set<String> h = new HashSet<>(List.of(have.substring(have.indexOf('[') + 1, have.length() - 1).split(","))); for (String kv : want.substring(b + 1, want.length() - 1).split(",")) if (!h.contains(kv) && (age || !kv.startsWith("age="))) return false; return true;
 	}
@@ -220,10 +224,72 @@ public class ModTest implements FabricClientGameTest {
 			Map<net.minecraft.world.item.Item, Integer> need = new LinkedHashMap<>(), out = new LinkedHashMap<>(); int room = -2; Map<net.minecraft.world.item.Item, Integer> held = new HashMap<>(); StringBuilder bag = new StringBuilder(); // two slots stay free for swaps
 			for (var s : c.player.getInventory().getNonEquipmentItems()) { if (s.isEmpty()) room++; else { held.merge(s.getItem(), 1, Integer::sum); bag.append(s.getCount()).append(" ").append(BuiltInRegistries.ITEM.getKey(s.getItem()).getPath()).append(", "); } } System.out.println("BPBAG free=" + (room + 2) + " " + bag);
 			List<BlockPos> l = new ArrayList<>(pl.visible.keySet()); String ask = BlueprintMod.printer.status; l.sort(Comparator.comparing((BlockPos p) -> !ask.startsWith("needs more " + pl.visible.get(p).getBlock().getName().getString() + ":")).thenComparingInt(BlockPos::getY)); // what the Printer asked for first
-			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.getBlock().asItem(); int n = need.getOrDefault(i, 0); if (n % 64 == 0 && n / 64 >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
+			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.is(net.minecraft.world.level.block.Blocks.LAVA) && s.getFluidState().isSource() ? net.minecraft.world.item.Items.LAVA_BUCKET : s.getBlock().asItem(); if (i == net.minecraft.world.item.Items.AIR) continue; int n = need.getOrDefault(i, 0), most = i.getDefaultMaxStackSize(); if (n % most == 0 && n / most >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
 			need.forEach((i, n) -> { int have = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); if (n > have) out.put(i, n - have); }); return out;
 		});
 		give.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + n)); ctx.waitTicks(5); System.out.println("BPRESTOCK " + give);
+	}
+
+	<X> X player(TestSingleplayerContext w, java.util.function.Function<net.minecraft.server.level.ServerPlayer, X> f) { return w.getServer().computeOnServer(s -> f.apply(s.getPlayerList().getPlayers().get(0))); }
+	void hunger(TestSingleplayerContext w, int food, float sat) { player(w, p -> { p.getFoodData().setFoodLevel(food); p.getFoodData().setSaturation(sat); return 0; }); }
+	private static int has(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.Item i) { int n = 0; for (var s : p.getInventory().getNonEquipmentItems()) if (s.is(i)) n += s.getCount(); return n; }
+	private static net.minecraft.world.item.ItemStack on(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.entity.EquipmentSlot s) { return p.getItemBySlot(s); }
+	private boolean until(int ticks, java.util.function.BooleanSupplier ok) { for (int i = 0; i < ticks; i++) { if (ok.getAsBoolean()) return true; ctx.waitTick(); } return false; }
+
+	/** Small living-things fixtures, side by side in one world: the Printer builds each from bare ground, then commands feed it and the result is counted. From fixtures/living.json, chosen with BP_LIST. */
+	private void living() throws Exception {
+		Printer pr = BlueprintMod.printer; Set<String> only = new HashSet<>(List.of(env("BP_SKILLS", TEST.equals("living") ? env("BP_LIST", "") : "").trim().split("[ ,]+"))); only.remove(""); int n = 0; List<String> table = new ArrayList<>();
+		try (TestSingleplayerContext w = world()) {
+			var srv = w.getServer(); for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false")) srv.runCommand(c);
+			for (JsonElement line : JsonParser.parseString(Files.readString(Path.of(System.getenv("BP_FIXTURES")).resolve("living.json"))).getAsJsonArray()) {
+				JsonObject skill = line.getAsJsonObject(); String name = skill.get("name").getAsString(); if (!only.isEmpty() && !only.contains(name)) continue; n++; String row = name; int before = failed.size();
+				try {
+					srv.runCommand("gamerule random_tick_speed 3"); srv.runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); srv.runCommand("kill @e[type=!minecraft:player]"); srv.runCommand("clear @a"); srv.runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(48 * n, srv.computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender();
+					ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve("skill-" + name + ".nbt")); } catch (Exception e) { throw new IllegalStateException(e); } }); give(w, 0); profile("fast"); if (n == 1) { menu(); press("I've confirmed"); closeMenu(); }
+					Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); BlockPos o = BlueprintMod.placement.origin; menu(); press("Start Printer"); long t = Speed.now(); waitPrinter(6000); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(5); long sec = (Speed.now() - t) / 1_000_000_000L;
+					List<String> bad = new ArrayList<>(); int aged = 0; for (var e : want.entrySet()) { BlockState s = server(w, e.getKey()); boolean ok = srv.computeOnServer(x -> Placement.diff(w.getConnection().getServerLevel(), e.getKey(), e.getValue()) == Placement.Diff.CORRECT); if (!ok) bad.add(e.getKey().subtract(o).toShortString() + " want " + e.getValue() + " got " + s); else if (!s.equals(e.getValue())) aged++; }
+					check(name + "_built", bad.isEmpty() && pr.status.equals("complete"), (want.size() - bad.size()) + "/" + want.size() + " (" + aged + " right but already grown, wetter or bubbling), " + sec + " s, clicks " + pr.clicks + ", helpers " + pr.helpers + ", " + pr.status + " " + pr.problems.stream().limit(6).toList() + " " + bad.stream().limit(6).toList()); row += " | " + (want.size() - bad.size()) + "/" + want.size() + " in " + sec + " s";
+					look(); ctx.takeScreenshot("skill-" + name + "-built"); tp(w, o.offset(-14, 0, 0)); List<String> said = new ArrayList<>(); boolean all = true; int at = 0; SkillMeasure look = srv.computeOnServer(x -> new SkillMeasure(w.getConnection().getServerLevel(), o, skill)); srv.runCommand("tick rate 100");
+					for (JsonElement f : skill.getAsJsonArray("feed")) {
+						if (f.isJsonObject()) { String r = srv.computeOnServer(x -> look.test(f.getAsJsonObject())); all &= !r.startsWith("NO "); if (!r.isEmpty()) said.add(r); }
+						else if (f.getAsJsonPrimitive().isNumber()) for (int i = 0; i < f.getAsInt(); i++) { ctx.waitTick(); srv.runOnServer(x -> look.tick()); at++; }
+						else srv.runCommand(SkillMeasure.put(f.getAsString(), o));
+					}
+					srv.runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); check(name + "_ran", all, "after " + at + " ticks: " + said); ctx.takeScreenshot("skill-" + name + "-ran"); row += " | " + (all ? "ran" : "DID NOT RUN") + " " + said;
+				} catch (Throwable e) { check(name + "_error", false, e); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); row += " | " + e; }
+				table.add((failed.size() == before ? "pass " : "FAIL ") + row); System.out.println("BPSKILL " + table.getLast());
+			}
+		}
+	}
+	/** Looking after the character in the middle of a build. Hurting, hunger and the things in the bag come from commands; everything else the Printer does by itself. */
+	private void care() {
+		Printer pr = BlueprintMod.printer; Care c = BlueprintMod.care; var HEAD = net.minecraft.world.entity.EquipmentSlot.HEAD; var OFF = net.minecraft.world.entity.EquipmentSlot.OFFHAND;
+		try (TestSingleplayerContext w = world()) {
+			w.getServer().runCommand("gamerule spawn_mobs false"); importIt("house.litematic", false); Map<BlockPos, BlockState> want = Map.copyOf(BlueprintMod.placement.visible); give(w, 0);
+			for (String s : List.of("give @a minecraft:totem_of_undying 1", "give @a minecraft:totem_of_undying 1", "give @a minecraft:totem_of_undying 1", "give @a minecraft:rotten_flesh 3", "give @a minecraft:bread 10", "give @a minecraft:cooked_beef 6", "give @a minecraft:golden_apple 1", "give @a minecraft:dead_bush 3", "give @a minecraft:cobweb 2", "item replace entity @a armor.head with minecraft:iron_helmet[damage=160]", "give @a minecraft:diamond_helmet", "give @a minecraft:iron_chestplate", "item replace entity @a inventory.24 with minecraft:cobblestone 5", "item replace entity @a inventory.25 with minecraft:cobblestone 7", "item replace entity @a inventory.26 with minecraft:cobblestone 9")) w.getServer().runCommand(s);
+			ctx.waitTicks(5); c.junk(net.minecraft.world.item.Items.DEAD_BUSH, true); int cobble = player(w, p -> has(p, net.minecraft.world.item.Items.COBBLESTONE)), in = pr.inputs; ctx.waitTicks(30);
+			check("off_means_nothing", in == pr.inputs && player(w, p -> on(p, OFF).isEmpty() && on(p, HEAD).is(net.minecraft.world.item.Items.IRON_HELMET)), "Printer off: no input, no totem, old helmet");
+			profile("fast"); menu(); press("I've confirmed"); press("Start Printer"); long t0 = Speed.now(); waitPlaced(15);
+			check("totem_in_other_hand", player(w, p -> on(p, OFF).is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING) && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 2), player(w, p -> on(p, OFF).toString()));
+			check("armour_on_and_changed_before_breaking", player(w, p -> on(p, HEAD).is(net.minecraft.world.item.Items.DIAMOND_HELMET) && on(p, net.minecraft.world.entity.EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.IRON_CHESTPLATE) && has(p, net.minecraft.world.item.Items.IRON_HELMET) == 1), player(w, p -> on(p, HEAD) + ", " + on(p, net.minecraft.world.entity.EquipmentSlot.CHEST) + ", old helmet kept in the bag"));
+			check("only_marked_junk_thrown", player(w, p -> has(p, net.minecraft.world.item.Items.DEAD_BUSH) == 0 && has(p, net.minecraft.world.item.Items.COBWEB) == 2 && has(p, net.minecraft.world.item.Items.ROTTEN_FLESH) == 3), "dead bushes (marked) out, cobwebs and rotten flesh (not marked) kept");
+			long stacks = player(w, p -> p.getInventory().getNonEquipmentItems().stream().filter(s -> s.is(net.minecraft.world.item.Items.COBBLESTONE)).count()); check("half_stacks_joined", stacks <= 1 + cobble / 64, stacks + " stacks of cobblestone, " + cobble + " pieces at the start");
+			waitPlaced(40); w.getServer().runCommand("damage @p 100 minecraft:generic"); boolean back = until(100, () -> player(w, p -> on(p, OFF).is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING) && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 1 && p.isAlive()));
+			check("totem_popped_and_replaced", back && pr.on(), "health right after " + player(w, p -> p.getHealth()) + ", totems left in the bag " + player(w, p -> has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING)));
+			int at = pr.placed; boolean on = until(2400, () -> pr.placed > at + 8 || !pr.on()); check("rests_then_goes_on_after_the_totem", on && pr.on() && player(w, p -> p.getHealth()) >= c.restAt(), "health " + player(w, p -> p.getHealth()) + ", placed " + at + " -> " + pr.placed);
+			waitPlaced(90); int ate = pr.eaten, beef = player(w, p -> has(p, net.minecraft.world.item.Items.COOKED_BEEF)); hunger(w, 5, 0); boolean fed = until(400, () -> pr.eaten > ate && player(w, p -> p.getFoodData().getFoodLevel()) >= 13); check("eats_when_hungry", fed && pr.on() && player(w, p -> has(p, net.minecraft.world.item.Items.ROTTEN_FLESH) == 3 && has(p, net.minecraft.world.item.Items.GOLDEN_APPLE) == 1), "food " + player(w, p -> p.getFoodData().getFoodLevel()) + ", saturation " + player(w, p -> p.getFoodData().getSaturationLevel()) + ", eaten " + (pr.eaten - ate) + " of which beef " + (beef - player(w, p -> has(p, net.minecraft.world.item.Items.COOKED_BEEF))));
+			waitPlaced(115); player(w, p -> { p.setHealth(6); return 0; }); ctx.waitTicks(10); int b = pr.placed; ctx.waitTicks(40); boolean still = pr.placed <= b + 1; boolean again = until(2400, () -> pr.placed > b + 8 || !pr.on()); check("rests_at_low_health", still && again && pr.on() && player(w, p -> p.getHealth()) >= c.goOnAt() - 1, "nothing placed while resting: " + still + ", went on at " + player(w, p -> p.getHealth()));
+			waitPrinter(20000); check("build_finished_right", pr.status.equals("complete"), pr.status + ", placed=" + pr.placed + " eaten=" + pr.eaten + " seconds=" + (Speed.now() - t0) / 1_000_000_000L + " " + pr.problems); compare(w, "care_build"); look(); ctx.takeScreenshot("care-1");
+			// All switches off: the same needs, and nothing happens.
+			w.getServer().runCommand("item replace entity @a weapon.offhand with minecraft:air"); w.getServer().runCommand("tp @a ~60 ~ ~60"); ctx.waitTicks(20); for (int i = 0; i < 1; i++) { c.eat(false); c.rest(false); c.totem(false); c.armour(false); c.sort(false); }
+			w.getServer().runCommand("item replace entity @a armor.head with minecraft:air"); w.getServer().runCommand("give @a minecraft:iron_helmet"); importIt("staircase.schem", false); give(w, 0); hunger(w, 6, 0); player(w, p -> { p.setHealth(7); return 0; }); menu(); press("Start Printer"); waitPrinter(6000);
+			check("switches_off", pr.status.equals("complete") && pr.eaten == 0 && player(w, p -> on(p, OFF).isEmpty() && on(p, HEAD).isEmpty() && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 1), pr.status + ", eaten " + pr.eaten);
+			// No food and nothing to heal with: it says so and stops, instead of building on until the character dies.
+			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); waitPrinter(1200);
+			check("stops_when_health_does_not_come_back", pr.status.startsWith("stopped: health is") && idle(), pr.status + ", placed " + pr.placed);
+			hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); for (int i = 0; i < 12 && pr.on(); i++) { w.getServer().runCommand("damage @p 4 minecraft:generic"); ctx.waitTicks(25); }
+			check("stops_when_health_keeps_falling", pr.status.startsWith("stopped: health is down") && player(w, p -> p.isAlive()), pr.status + ", health " + player(w, p -> p.getHealth()));
+		}
 	}
 
 	private void gates() {
