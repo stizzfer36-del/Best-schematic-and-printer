@@ -1,5 +1,20 @@
 # Versions
 
+## 0.5.0 (2026-12-20) for Minecraft 26.4.1
+
+New
+- Pours loose water and lava itself, from full buckets. Lava goes in last, and only where it stays in.
+- Hoes farmland, makes paths, plants crops and saplings. Plants that grew meanwhile count as right.
+- Looks after your character while it builds: eats when hungry, waits at low health and stops if it does not come back, holds a totem, changes worn-out armour, keeps the bag in order. It also fetches food, totems and armour from marked chests.
+- It throws nothing away unless you listed it as junk. The list is empty.
+
+Good to know
+- Looking after the character is on. There are no buttons for it yet: the switches are in config/blueprint-care.json, made once a setting is changed. Servers often count automatic eating and totems as cheating.
+- Carry 40 or more dirt, 64 for machines with water.
+
+Not in this version yet
+- TNT last, the new menu, ghost and HUD.
+
 ## 0.4.0 (2026-12-20) for Minecraft 26.4.1
 
 New
