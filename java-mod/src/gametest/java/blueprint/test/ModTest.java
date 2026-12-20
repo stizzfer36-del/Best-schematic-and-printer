@@ -34,7 +34,7 @@ public class ModTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
-			if (TEST.equals("wildfarm")) {
+			if (TEST.equals("wildfarm") || TEST.equals("minewild")) {
 				try(TestSingleplayerContext w=ctx.worldBuilder().adjustSettings(s->{
 					s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL);
 					s.setWorldType(s.getNormalPresetList().stream().filter(e->e.preset()!=null&&e.preset().is(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL)).findFirst().orElseThrow());
@@ -42,7 +42,7 @@ public class ModTest implements FabricClientGameTest {
 				}).create()){
 					w.getConnection().waitForChunksRender(); if(Speed.X>1)w.getServer().runCommand("tick rate "+Float.parseFloat(RATE)*Speed.X);
 					menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
-					new blueprint.mod.WildFarm(ctx,w,this::check).run();
+					if (TEST.equals("minewild")) new blueprint.mod.WildMine(ctx, w, this::check).run(); else new blueprint.mod.WildFarm(ctx,w,this::check).run();
 				}
 			} else if (TEST.equals("forage")) {
 				try (TestSingleplayerContext w = world()) {

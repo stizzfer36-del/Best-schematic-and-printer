@@ -73,28 +73,28 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	}
 	void vein() {
 		rock("setblock 1 -55 5 deepslate_diamond_ore", "setblock 2 -55 5 diamond_ore", "setblock 2 -55 6 diamond_ore", "setblock 2 -54 6 diamond_ore", "setblock 3 -54 6 diamond_ore", "setblock 3 -54 7 diamond_ore", // round two corners
-			"setblock -3 -55 7 diamond_ore", "setblock 0 -59 5 diamond_ore", "setblock 0 -57 9 coal_ore", "setblock 0 -54 11 iron_ore", "setblock 0 -53 11 iron_ore");
+			"setblock -3 -58 7 diamond_ore", "setblock 0 -59 5 diamond_ore", "setblock 0 -57 9 coal_ore", "setblock 0 -54 11 iron_ore", "setblock 0 -53 11 iron_ore");
 		String end = mine(SMALL, 6, 4000); int n = has(net.minecraft.world.item.Items.DIAMOND); check.is("vein_whole", n == 6, n + " of 6 diamonds; " + end); check.is("vein_home", end.contains("home again"), end);
-		check.is("vein_hidden_left", server(l -> l.getBlockState(new BlockPos(-3, -55, 7)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE) && l.getBlockState(new BlockPos(0, -59, 5)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE)), "two ores behind rock were not dug up");
+		check.is("vein_hidden_left", server(l -> l.getBlockState(new BlockPos(-3, -58, 7)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE) && l.getBlockState(new BlockPos(0, -59, 5)).is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE)), "two ores behind rock were not dug up");
 	}
 	/** No fluid in any cell that can be walked to from the start. */
 	String dry() { return ctx.computeOnClient(c -> { var f = Planner.flood(c.level, new BlockPos(0, -56, 0), new BlockPos(0, -56, 0), 40, null, 1, () -> { }); int wet = 0; for (BlockPos p : f.prev.keySet()) for (var d : net.minecraft.core.Direction.values()) if (!c.level.getFluidState(p.relative(d)).isEmpty() || !c.level.getFluidState(p.above().relative(d)).isEmpty()) { wet++; break; } return wet + " of " + f.prev.size() + " cells touch a fluid"; }); }
 	private void fluid(String name, String what) {
-		rock("setblock 0 -56 5 " + what, "setblock 1 -55 9 " + what, "fill -1 -53 11 1 -53 13 " + what, "setblock 4 -56 8 " + what, "setblock 4 -55 4 diamond_ore", "setblock 5 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 2, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		rock("setblock 0 -56 5 " + what, "setblock 1 -55 9 " + what, "fill -1 -53 11 1 -53 13 " + what, "setblock -4 -56 8 " + what, "setblock -4 -55 4 diamond_ore", "setblock -5 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 2, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is(name + "_unhurt", hurt[0] >= 20, "lowest health " + hurt[0] + "; " + end); check.is(name + "_mined", has(net.minecraft.world.item.Items.DIAMOND) == 2 && end.contains("home again"), end); ctx.waitTicks(80); String d = dry(); check.is(name + "_shut", d.startsWith("0 "), d);
 	}
 	void lava() { fluid("lava", "lava"); }
 	void water() { fluid("water", "water"); }
 	void gravel() {
-		rock("fill 0 -56 5 0 -50 5 gravel", "fill -1 -54 8 1 -50 9 sand", "fill 0 -57 10 0 -57 11 gravel", "fill 0 -59 10 0 -58 11 air", "setblock 4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 5000, () -> hurt[0] = Math.min(hurt[0], health()));
+		rock("fill 0 -56 5 0 -50 5 gravel", "fill -1 -54 8 1 -50 9 sand", "fill 0 -57 10 0 -57 11 gravel", "fill 0 -59 10 0 -58 11 air", "setblock -4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 5000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is("gravel", hurt[0] >= 20 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end);
 	}
 	void cave() {
-		rock("fill -6 -59 7 6 -50 12 air", "setblock 4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		rock("fill -6 -59 7 6 -50 12 air", "setblock -4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is("cave_unhurt", hurt[0] >= 20 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end);
 	}
 	void mob() {
-		rock("fill -6 -56 7 6 -52 12 air", "setblock 0 -56 10 torch", "setblock 4 -55 4 diamond_ore", "summon zombie 0.5 -56 11.5 {PersistenceRequired:1b}", "summon skeleton 3.5 -56 9.5 {PersistenceRequired:1b}"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
+		rock("fill -6 -56 7 6 -52 12 air", "setblock 0 -56 10 torch", "setblock -4 -55 4 diamond_ore", "summon zombie 0.5 -56 11.5 {PersistenceRequired:1b}", "summon skeleton 3.5 -56 9.5 {PersistenceRequired:1b}"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is("mob", hurt[0] >= 14 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end); cmd("kill @e[type=!player]");
 	}
 	void full() {

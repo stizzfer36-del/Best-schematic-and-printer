@@ -13,7 +13,7 @@ public final class Speed {
 		// Only the disposable game-test client. Long crop waits must not enter AFK throttling.
 		mc.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
 		mc.options.framerateLimit().set(260);
-		if("wildfarm".equals(System.getenv("BP_TEST"))){mc.options.renderDistance().set(5);mc.options.simulationDistance().set(5);}
+		if("wildfarm".equals(System.getenv("BP_TEST"))||"minewild".equals(System.getenv("BP_TEST"))){mc.options.renderDistance().set(5);mc.options.simulationDistance().set(5);}
 		mc.options.enableVsync().set(false); Printer.byTick = true; Printer.clock = () -> now() / 1_000_000; // the camera turns by game time, not by the clock on the wall
 	}
 	/** Game time in nanoseconds. */

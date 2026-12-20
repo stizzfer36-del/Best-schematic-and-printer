@@ -167,6 +167,8 @@ final class Gather {
 		j.hold(j.mc.options.keyAttack);
 		try{for(int n=0;n<240&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
 		finally{if(!j.dead)j.release(j.mc.options.keyAttack);}
+		j.sight.touch(p);j.sight.into(j.mc,p); // lava that was behind it: shut at once, before it runs
+		for(Direction d:Direction.values())if(j.sight.lava(p.relative(d))){j.miner.pick.calm(p);break;}
 		j.ticks(5);
 		if(!j.level.getBlockState(p).isAir())return false;
 		if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}

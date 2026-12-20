@@ -108,6 +108,7 @@ public final class Printer {
 		};
 		boolean ok=start(plan,plan==null); if(!ok)errand=null;return ok;
 	}
+	/** The key the player has for this; replaced in checks without a client. */ static java.util.function.Function<KeyMapping, com.mojang.blaze3d.platform.InputConstants.Key> boundKey = KeyMappingHelper::getBoundKeyOf;
 	/** Goes mining with what is picked in Miner. */
 	public boolean mine() {
 		if (on()) return false; errand = j -> { j.shopping = false; j.caring = false; Planner.seen = j.sight::knows; return j.miner.run(); };
@@ -269,7 +270,7 @@ public final class Printer {
 		void release(KeyMapping k) { if (held.remove(k)) { k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
-		void press(KeyMapping k) { atStart(); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } input(); k.setDown(true); held.add(k); KeyMapping.click(KeyMappingHelper.getBoundKeyOf(k)); }
+		void press(KeyMapping k) { atStart(); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
 		void click(KeyMapping k) { press(k); tick(); release(k); }
 		void mouse(double dx, double dy) { input(); mc.player.turn(dx, dy); }
 

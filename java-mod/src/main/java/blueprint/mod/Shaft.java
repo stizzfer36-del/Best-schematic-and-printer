@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 final class Shaft {
 	static final int NO = -1, WALK = 4;
-	private final Printer.Job j; private final Sight s; private final Pick pick; /** Cells to keep away from for now: a mob behind the wall, sculk. */ Predicate<BlockPos> avoid = p -> false;
+	private final Printer.Job j; private final Sight s; private final Pick pick; /** Cells to keep away from for now: a mob behind the wall, sculk. */ Predicate<BlockPos> avoid = p -> false; /** Holes that could not be filled from the side. */ final Set<BlockPos> noFill = new HashSet<>();
 	Shaft(Printer.Job j, Pick pick) { this.j = j; s = j.sight; this.pick = pick; }
 
 	/** The cells that have to be free for a step from a to its neighbour b. */
@@ -31,7 +31,7 @@ final class Shaft {
 			for (Direction d : Direction.values()) { BlockPos n = c.relative(d); if (s.wet(n)) { if (s.lava(n)) return NO; t += 60; } if (d == Direction.UP && s.falls(n)) t += 25; }
 		}
 		BlockState f = s.get(b.below()); if (f == null) { if (!dig) return NO; } else if (!floor(b)) { // a hole: one block into it, when there is something to click on
-			if (!dig || pick.plugCount() < 4 || !f.canBeReplaced()) return NO; boolean side = false; for (Direction d : Direction.values()) if (d != Direction.UP && d != way(a, b).getOpposite()) side |= s.solid(b.below().relative(d)); if (!side) return NO; t += 30;
+			if (!dig || noFill.contains(b.below()) || pick.plugCount() < 4 || !f.canBeReplaced()) return NO; boolean side = false; for (Direction d : Direction.values()) if (d != Direction.UP && d != way(a, b).getOpposite()) side |= s.solid(b.below().relative(d)); if (!side) return NO; t += 30;
 		}
 		for (Direction d : Direction.values()) if (s.lava(b.relative(d)) || s.lava(b.above().relative(d))) return NO;
 		for (Direction d : Direction.Plane.HORIZONTAL) { BlockPos n = b.relative(d); if (s.open(n) && s.open(n.below()) && s.open(n.below(2))) t += 4; } // an edge

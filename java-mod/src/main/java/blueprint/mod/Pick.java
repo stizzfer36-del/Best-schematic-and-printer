@@ -27,7 +27,7 @@ final class Pick {
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
-	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(); int broken, plugs, torches; private long brokeAt = -99; String why = "";
+	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
 	private boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
@@ -48,6 +48,8 @@ final class Pick {
 		}
 		return best;
 	}
+	/** Blocks of rock the pickaxes in the bag are still good for. Some are kept for the way home. */
+	int left() { int n = 0; BlockState d = Blocks.DEEPSLATE.defaultBlockState(); for (ItemStack t : j.bag()) if (t.is(ItemTags.PICKAXES) && !Care.worn(t) && t.isCorrectToolForDrops(d)) n += t.isDamageableItem() ? t.getMaxDamage() - t.getDamageValue() : 9999; return n; }
 	private final Map<Block, Integer> cost = new IdentityHashMap<>(); private long costAt = -999;
 	/** Ticks for this block with the best tool in the bag; a very large number when it cannot or may not be broken. */
 	int ticks(BlockState b) {
@@ -82,15 +84,15 @@ final class Pick {
 	private boolean falling(BlockPos p) { return !j.level.getEntitiesOfClass(FallingBlockEntity.class, new AABB(p).expandTowards(0, 6, 0)).isEmpty(); }
 
 	// ---- breaking ----
-	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot, never the one overhead. */
+	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot; overhead only the one that is in the way of a step up, and no gravel. */
 	boolean cut(BlockPos p) {
-		BlockPos me = j.feet(); if (p.getX() == me.getX() && p.getZ() == me.getZ()) return no("in my own column"); var attack = j.mc.options.keyAttack;
+		BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column"); var attack = j.mc.options.keyAttack;
 		try {
 			for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
-				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
+				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
 				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { j.release(attack); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
-				j.say("dig", Printer.name(b)); int limit = ticks(b) * 2 + 60;
+				j.say("dig", Printer.name(b)); int limit = torch ? 20 : ticks(b) * 2 + 60;
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
@@ -130,16 +132,18 @@ final class Pick {
 		}
 		return no("could not place at " + c.toShortString());
 	}
+	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
+	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
 	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
 	boolean torch(Direction going) {
 		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
-			BlockPos w = head.relative(d); if (s.solid(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { torches++; return true; }
+			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); torches++; return true; }
 		}
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
-			BlockPos c = j.feet().relative(d); if (s.open(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { torches++; return true; }
+			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); torches++; return true; }
 		}
-		return false;
+		return no("no place for a torch");
 	}
 	/** Torches from the coal and sticks in the bag. */
 	boolean craftTorches() {
