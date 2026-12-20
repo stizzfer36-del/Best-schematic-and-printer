@@ -183,6 +183,16 @@ public final class Printer {
 			byHelp = false; Things.Thing was = current; if (things == null || was == null) return null; only = was;
 			try { BlockPos p = plain.get(); if (p == null) { p = help.get(); byHelp = p != null; } return p; } finally { only = null; }
 		}
+		/** A block of an earlier thing that had no place to be clicked on, and now its neighbour stands (the hopper that needs its chest): now, before the rest closes it in. */
+		BlockPos leftOver() {
+			if (things == null || current == null) return null;
+			for (var e : List.copyOf(triedAt.entrySet())) {
+				BlockPos p = e.getKey(); Things.Thing t = things.of.get(p); if (t == null || t.number >= current.number || e.getValue() < 0 || tries.getOrDefault(p, 0) >= 12 || !level.getBlockState(p).canBeReplaced()) continue;
+				boolean now = false; for (int i = e.getValue(); i < built.size() && !now; i++) now = built.get(i).distManhattan(p) == 1; if (!now) continue;
+				Things.Thing was = current; only = t; try { BlockPos q = next(false, false, false); if (p.equals(q)) return q; current = was; } finally { only = null; }
+			}
+			return null;
+		}
 		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } } return p; }
 		private void finish(String end) {
 			thing = "";
@@ -761,7 +771,7 @@ public final class Printer {
 			float face = mc.player.getYRot(); java.util.function.ToDoubleFunction<BlockPos> side = p -> Mth.wrapDegrees(yaw(p.getX() - here.getX(), p.getZ() - here.getZ()) - face); double left = more.stream().mapToDouble(side).min().orElse(0), right = more.stream().mapToDouble(side).max().orElse(0); int dir = -left < right ? 1 : -1;
 			more.sort(Comparator.<BlockPos>comparingDouble(p -> dir * Math.rint(side.applyAsDouble(p) / 20)).thenComparingDouble(p -> -p.distSqr(here))); // once round from the nearer end; in each direction the far ones first, so near ones do not hide them
 			for (int pass = 0, n = -1; pass < 4 && n != built.size(); pass++) { n = built.size(); for (BlockPos p : more) {
-				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
+				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || covers(p) || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
 				breathe(); Item item = Steps.item(w); if (count(item) == 0) continue;
 				BlockState step = Steps.next(level, p, s, w); if (Planner.aimFrom(level, mc.player, new ItemStack(item), p, step, here, mc.player.getEyePosition(), Planner.PLAN_REACH, true) == null) continue;
 				Planner.Flood out = around(home, p, p); boolean way = false; // the pillar stands on its own base, so ask for the cells beside it
@@ -838,14 +848,16 @@ public final class Printer {
 			if (standing) Planner.crouching = false; BlockState will; try { will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t); } finally { Planner.crouching = true; }
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
-			while (age < nextClick) tick(); clicks++; clicked(); if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
+			while (age < nextClick) tick(); // for what turns with the look, the server must have heard the new direction too
+			for (int i = 0; i < 5 && Steps.directional(w) && !Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, t), w); i++) tick();
+			clicks++; clicked(); if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
 			click(mc.options.keyUse);
 			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
 			if (w.is(HELPER) && !ok) { ticks(3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
 			if (ok && counts) { placed++; did(t); }
 			if (!ok) retries++;
-			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : n < 0 ? "the server did not confirm" : "became " + got);
+			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : n < 0 ? "the server did not confirm" : "became " + got + ", looking " + mc.player.getYRot() + " " + mc.player.getXRot() + ", sent " + sentYaw + " " + sentPitch);
 			return ok || fail(t, "server", n < 0 ? "the server did not confirm the click" : "the server made it " + got);
 		}
 
@@ -945,7 +957,7 @@ public final class Printer {
 		static boolean upward(BlockState w) { return w.getBlock() instanceof ObserverBlock && w.getValue(ObserverBlock.FACING) == net.minecraft.core.Direction.UP; }
 		static boolean plant(BlockState w) { return w.getBlock() instanceof SugarCaneBlock || w.getBlock() instanceof VegetationBlock; }
 		/** Blocks that care where the character looks from first, while there is room around them; plants last. */
-		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock || w.getBlock() instanceof FenceGateBlock ? 1 : 3; } // a gate that is the last gap could only be set from inside
+		long rank(BlockPos p, BlockState w) { return upward(w) ? 0 : tall(p, w) ? 2 : plant(w) ? 4 : w.getBlock() instanceof DirectionalBlock || w.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING) || w.getBlock() instanceof FenceGateBlock ? 1 : 3; } // a gate that is the last gap could only be set from inside, and a dispenser at the end of a lane only from within the lane
 		/** A plant whose foot is above the eyes: planted from a step, while the inside is still open. */
 		boolean tall(BlockPos p, BlockState w) { return inside != null && plant(w) && p.getY() >= inside.getY() + 2; }
 		/** Measured: a jump from rest keeps the eyes more than half a block higher for nine ticks. */
@@ -1012,7 +1024,7 @@ public final class Printer {
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
 			while (shortOf == null || supply.fetch()) {
-				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
+				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
 				}
@@ -1056,6 +1068,7 @@ public final class Printer {
 					boolean till = Steps.till(s, w), tune = till || Steps.same(s, w); if (tune && !till && Steps.tune(s, w) == null) continue;
 					if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 					if (tries.getOrDefault(p, 0) >= 12 || !changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue;
+					if (!tune && covers(p)) { why.put(p, "waits until the water or lava below it is poured"); continue; }
 					if (!tune && !(doors && wide) && !ready(p)) { why.put(p, "waits for the block below it"); continue; }
 					if (w.getBlock() instanceof TntBlock && !tune && lit(p) != null) { why.put(p, lit(p)); continue; }
 					if (!tune && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
@@ -1235,7 +1248,10 @@ public final class Printer {
 			}
 			if (feet == null) { problems.add("no room for stairs"); return false; }
 			int dirt = 0; for (int i = 0; i < h; i++) for (int j = 0; j <= i; j++) if (!stairs.contains(feet.get(i).above(j))) dirt++;
-			if (count(HELPER.asItem()) < dirt) gather(); if (count(HELPER.asItem()) < dirt) { problems.add("stairs need " + dirt + " more dirt"); shortOf = HELPER.asItem(); shortBy = dirt; return true; }
+			if (count(HELPER.asItem()) < dirt) gather();
+			int all = h * (h + 1) / 2; // everything temporary out again, these stairs too, and then built anew
+			if (count(HELPER.asItem()) < dirt && deck == null && !temporary.isEmpty() && count(HELPER.asItem()) + temporary.size() >= all) { say("dig", "temporary blocks are needed elsewhere"); BlueprintMod.LOG.info("takes back {} temporary blocks: {} dirt is not enough for stairs of {}", temporary.size(), count(HELPER.asItem()), all); dirt = all; stairs.clear(); cleanup(List.copyOf(temporary)); gather(); }
+			if (count(HELPER.asItem()) < dirt) { problems.add("stairs need " + dirt + " dirt, there are " + count(HELPER.asItem())); shortOf = HELPER.asItem(); shortBy = dirt; return true; }
 			note("way up", feet.get(0).above(h), had == Integer.MIN_VALUE ? "builds stairs, " + h + " high" : "the stairs grow to " + h + " high");
 			for (int j = 0; j < h; j++) for (int i = j; i < h; i++) {
 				BlockPos b = feet.get(i).above(j); if (stairs.contains(b) && ours(level.getBlockState(b))) continue; temporary.add(b); stairs.add(b); BlueprintMod.saveWork(); boolean ok = false;
@@ -1247,8 +1263,10 @@ public final class Printer {
 		}
 
 		// ---- loose water and lava ----
-		/** A source that still has to be poured is right below, or under a little air: closed in, no bucket could reach it. */
-		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return Steps.source(w) && !Steps.source(level.getBlockState(q)); } return false; }
+		/** Water or lava still has to come right below, or under a little air: the roof over a whole channel waits, not only the block over the source, or no bucket could reach it. */
+		boolean covers(BlockPos p) { if (want.get(p).getBlock() instanceof LiquidBlock) return false; for (int k = 1; k <= 4; k++) { BlockPos q = p.below(k); BlockState w = want.get(q); if (w != null) return (Steps.source(w) && !Steps.source(level.getBlockState(q)) || w.getBlock() instanceof LiquidBlock && level.getBlockState(q).getBlock() != w.getBlock()) && !gaveUp(); } return false; }
+		/** Every pouring that is left was tried after the last block was placed, and failed: then the rest is built all the same. */
+		boolean gaveUp() { if (pools == null) return false; for (BlockPos q : pools) if (!Steps.source(level.getBlockState(q)) && triedAt.getOrDefault(q, -1) < built.size() && tries.getOrDefault(q, 0) < 12) return false; return true; }
 		/** May it go in now? Only when it stays where the blueprint wants it. */
 		boolean pourable(BlockPos p, boolean wide) {
 			BlockState s = level.getBlockState(p); if (!s.isAir() && !s.canBeReplaced()) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
