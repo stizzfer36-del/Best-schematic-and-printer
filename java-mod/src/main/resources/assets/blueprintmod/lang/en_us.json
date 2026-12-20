@@ -1,4 +1,9 @@
 {
+  "blueprintmod.survive": "Survival start",
+  "blueprintmod.survive.tip": "Survival only. Without A and B the Printer may harvest exposed resources within 14 blocks of its current position, place workstations, and build the loaded plan. Use on your own land.",
+  "blueprintmod.recover": "Resume: %s",
+  "blueprintmod.recover.tip": "After you respawn in the same world, restart the survival plan. N cancels.",
+
   "blueprintmod.safeExplore": "Safety: %s",
   "blueprintmod.safeExplore.tip": "Stop before predicted lava, a dangerous fall, unloaded terrain or a nearby blast. Always active while gathering.",
   "blueprintmod.predict": "Forecast",

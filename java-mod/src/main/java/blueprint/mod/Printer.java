@@ -100,6 +100,14 @@ public final class Printer {
 	// ---- game thread ----
 	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
 	public boolean guard() { errand = null; return start(null, true); }
+	public boolean survive(Placement plan) {
+		if(on())return false;
+		errand=j->{
+			j.shopping=false; j.caring=false; j.home=j.feet(); j.survival.active=true;
+			return j.survival.run();
+		};
+		boolean ok=start(plan,plan==null); if(!ok)errand=null;return ok;
+	}
 	public boolean quarry() {
 		if (on() || !Gather.ready()) return false;
 		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return j.gather.clear(); };
@@ -141,19 +149,20 @@ public final class Printer {
 		if (!mc.isWindowActive()) return "the game lost focus";
 		if (mc.player == null || !mc.player.isAlive()) return "the character died";
 		if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen && j.signed > 0) return null; // opened by the sign it just placed, closed at once
+		if (j.survival.owns(mc.gui.screen())) return null;
 		if (j.shopping && shop.owns(mc.gui.screen())) return null;
 		return j.inventory && mc.gui.screen() instanceof InventoryScreen ? null : j.supply.check(mc.gui.screen());
 	}
 	/** A key or click of the player while a screen of the Printer is open. True: it stopped, and the key has done its work. */
 	boolean interrupt(net.minecraft.client.gui.screens.Screen s, String why) {
-		Job j = job; if (j == null) return false; boolean bag = j.inventory && s instanceof InventoryScreen; boolean store = j.shopping && shop.owns(s); if (!bag && !store && !j.supply.owns(s)) return false;
+		Job j = job; if (j == null) return false; boolean bag = j.inventory && s instanceof InventoryScreen || j.survival.owns(s); boolean store = j.shopping && shop.owns(s); if (!bag && !store && !j.supply.owns(s)) return false;
 		stop(why); if (bag) Minecraft.getInstance().player.closeContainer(); return true;
 	}
 
 	public void tick(Minecraft mc, boolean start) {
 		Job j = job; if (j == null) return;
 		String why = stopReason(mc, j);
-		if (why != null) { stop(why); return; }
+		if (why != null) { if(j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
 		if (start) { if (byTick) turn(mc, j.looked + 50_000_000); else frame(mc); if (j.signed > 0) j.signed--; } else track.after(mc); if (j.signed > 0 && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen s) { s.onClose(); for (KeyMapping k : j.held) k.setDown(true); j.signed = 0; }
 		j.turnStart = System.nanoTime(); j.start = start;
 		synchronized (lock) {
@@ -161,7 +170,7 @@ public final class Printer {
 			while (workerTurn) try { lock.wait(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
 		}
 		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
-			if (Gather.safety || j.gather.busy) {
+			if (Gather.safety || j.gather.busy || j.survival.active) {
 				String hazard=track.unsafe(mc);
 				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
 			}
@@ -171,7 +180,7 @@ public final class Printer {
 
 	// ---- worker ----
 	final class Job implements Runnable {
-		final Gather gather = new Gather(this);
+		final Gather gather = new Gather(this); final Survival survival = new Survival(this);
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
 		final Thread thread = new Thread(this, "blueprint-printer");
@@ -235,7 +244,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */

@@ -15,7 +15,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 final class Gather {
 	static BlockPos a,b;
 	static boolean auto,patch,safety=true;
-	static void reset(){a=b=null;auto=patch=false;safety=true;}
+	static void reset(){Survival.recover=false;a=b=null;auto=patch=false;safety=true;}
 	static void mark(Minecraft mc,boolean first){
 		if(mc.hitResult instanceof BlockHitResult h && h.getType()==HitResult.Type.BLOCK){
 			if(first)a=h.getBlockPos();else b=h.getBlockPos();
@@ -34,14 +34,16 @@ final class Gather {
 	boolean busy;
 	final Set<BlockPos> failed=new HashSet<>();
 	final Set<BlockPos> patched=new HashSet<>();
-	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE);
+	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE);
 	static final Set<Item> soil=Set.of(Items.DIRT,Items.GRASS_BLOCK,Items.COARSE_DIRT,Items.GRAVEL,Items.SAND,Items.RED_SAND,Items.CLAY,Items.MUD);
 	static Item drop(BlockState s){
+		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return Items.WHEAT_SEEDS;
 		if(s.is(Blocks.STONE))return Items.COBBLESTONE;
 		if(s.is(Blocks.GRASS_BLOCK))return Items.DIRT;
 		if(s.is(Blocks.DEEPSLATE))return Items.COBBLED_DEEPSLATE;
-		if(s.is(Blocks.COAL_ORE))return Items.COAL;
-		if(s.is(Blocks.IRON_ORE))return Items.RAW_IRON;
+		if(s.is(Blocks.DIAMOND_ORE)||s.is(Blocks.DEEPSLATE_DIAMOND_ORE))return Items.DIAMOND;
+		if(s.is(Blocks.COAL_ORE)||s.is(Blocks.DEEPSLATE_COAL_ORE))return Items.COAL;
+		if(s.is(Blocks.IRON_ORE)||s.is(Blocks.DEEPSLATE_IRON_ORE))return Items.RAW_IRON;
 		if(s.is(Blocks.COPPER_ORE))return Items.RAW_COPPER;
 		if(s.is(Blocks.CLAY))return Items.CLAY_BALL;
 		if(s.is(Blocks.CARROTS))return Items.CARROT;
@@ -53,6 +55,7 @@ final class Gather {
 		if(!j.level.hasChunkAt(p)||p.equals(j.feet().below())||j.want.containsKey(p)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
 		var s=j.level.getBlockState(p);
 		if(!s.getFluidState().isEmpty()||s.getDestroySpeed(j.level,p)<0)return false;
+		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return true;
 		if(s.getBlock() instanceof CropBlock crop){if(!crop.isMaxAge(s))return false;}
 		else if(!s.is(BlockTags.LOGS)&&!stone.contains(s.getBlock().asItem())&&!soil.contains(s.getBlock().asItem()))return false;
 		for(Direction d:Direction.values()){
@@ -63,7 +66,7 @@ final class Gather {
 		return !j.mc.player.getBoundingBox().move(0,-.15,0).intersects(new AABB(p));
 	}
 	boolean ground(BlockPos p){
-		if(!j.level.hasChunkAt(p)||!Planner.standable(j.level,p)||j.edge(p))return false;
+		if(!j.level.hasChunkAt(p)||!j.level.getFluidState(p).isEmpty()||!j.level.getFluidState(p.above()).isEmpty()||Planner.harms(j.level.getBlockState(p),j.level.getBlockState(p.below()))||!Planner.standable(j.level,p)||j.edge(p))return false;
 		for(Direction d:Direction.Plane.HORIZONTAL){
 			var q=p.relative(d);
 			if(!j.level.hasChunkAt(q)||j.level.getFluidState(q).is(FluidTags.LAVA)||j.level.getFluidState(q.below()).is(FluidTags.LAVA))return false;
@@ -88,6 +91,7 @@ final class Gather {
 	}
 	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
 	boolean dig(BlockPos p,boolean quarry){
+		int floor=j.feet().getY()-1;
 		if(!safe(p)||!j.bag().stream().anyMatch(ItemStack::isEmpty))return false;
 		var s=j.level.getBlockState(p);
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
@@ -104,29 +108,45 @@ final class Gather {
 		j.ticks(5);
 		if(!j.level.getBlockState(p).isAir())return false;
 		collect(p);
-		if(!quarry&&patch&&p.getY()==j.feet().getY()-1&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
-			if(j.place(p,Blocks.DIRT.defaultBlockState(),false))patched.add(p);
+		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
+			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
 		}
 		return true;
 	}
 	void collect(BlockPos p){
 		j.ticks(6);
-		for(var e:j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(p).inflate(1.6))){
+		for(var e:j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(p).expandTowards(0,-5,0).inflate(1.6))){
 			BlockPos q=e.blockPosition();
-			if(!ground(q))continue;
+			if(!ground(q)){
+				for(Direction d:Direction.Plane.HORIZONTAL)if(ground(q.relative(d))){q=q.relative(d);break;}
+				if(!ground(q))continue;
+			}
 			var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
 			if(walk(q,f)){j.ticks(5);break;}
 		}
 	}
 	List<BlockPos> candidates(Item need,boolean logs){
 		List<BlockPos> out=new ArrayList<>();
-		if(!ready())return out;
-		for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b))){
+		boolean local=j.survival.active&&!ready();
+		if(!local&&!ready())return out;
+		var center=j.feet();
+		for(var p:BlockPos.betweenClosed(local?center.offset(-14,-5,-14):BlockPos.min(a,b),local?center.offset(14,7,14):BlockPos.max(a,b))){
 			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(j.feet())>48)continue;
 			var s=j.level.getBlockState(p);
-			if((logs?s.is(BlockTags.LOGS):need==null||drop(s)==need)&&safe(p))out.add(p.immutable());
+			if(!(logs?s.is(BlockTags.LOGS):need==null||drop(s)==need)||!safe(p))continue;
+			if(local){
+				if(j.survival.stations.contains(p))continue;
+				boolean exposed=false;
+				for(Direction d:Direction.values())if(j.level.getBlockState(p.relative(d)).isAir()){exposed=true;break;}
+				if(!exposed)continue;
+				if(s.is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
+			}
+			out.add(p.immutable());
 		}
-		var at=j.feet(); out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));return out;
+		var at=j.feet();
+		if(need!=null||logs)out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
+		else out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));
+		return out;
 	}
 	String clear(){
 		busy=true;int n=0;
@@ -147,14 +167,19 @@ final class Gather {
 		}finally{busy=false;}
 	}
 	boolean food(){
-		if(!auto||busy)return false;busy=true;
+		if((!auto&&!j.survival.active)||busy)return false;busy=true;
 		try{return obtain(Items.CARROT,1,0)||obtain(Items.POTATO,1,0);}finally{busy=false;}
 	}
 	boolean fetch(){
-		if(!auto||busy||j.shortOf==null)return false;
+		if((!auto&&!j.survival.active)||busy||j.shortOf==null)return false;
 		busy=true;
 		try{
-			if(!obtain(j.shortOf,Math.max(1,j.shortBy),0))return false;
+			int minimum=Math.max(1,j.shortBy);
+			if(j.survival.active){
+				int batch=Math.max(minimum,Math.min(16,j.survival.missing(j.shortOf)));
+				j.survival.supply(j.shortOf,batch);
+			}
+			if(j.count(j.shortOf)<minimum&&!obtain(j.shortOf,minimum,0))return false;
 			j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));return true;
 		}finally{busy=false;}
 	}
