@@ -35,6 +35,8 @@ public final class Printer {
 	/** Why there are no mistakes on purpose right now, or null when they are on. Asked again before every single one: only in the player's own place. */
 	public String mistakesOff() { return feel.mistakes() ? OwnPlace.why() : "switched off"; }
 	public int mistakesMade;
+	/** What came of every fight of this run: expected and measured. */
+	public final List<JsonObject> fights = new ArrayList<>();
 	/** What it is doing and why, for the screen and the log. */
 	public volatile String doing = "";
 	/** One thing after the other (platform, wall, machine), each finished before the next. Off: the whole blueprint layer by layer. */
@@ -79,14 +81,17 @@ public final class Printer {
 	}
 
 	// ---- game thread ----
-	public boolean start(Placement pl) {
+	/** No blueprint: only look after the character and answer whoever attacks. The same tick, Stop key and stop reasons. */
+	public boolean guard() { String no = OwnPlace.why(); if (no != null && !on()) { status = "fighting works " + no; return false; } return start(null, true); }
+	public boolean start(Placement pl) { return start(pl, false); }
+	private boolean start(Placement pl, boolean guard) {
 		Minecraft mc = Minecraft.getInstance();
-		if (on() || pl == null || mc.level == null || mc.player == null) return false;
+		if (on() || pl == null && !guard || mc.level == null || mc.player == null) return false;
 		if (!permission.allowed()) { status = "not allowed here: tick the box first"; return false; }
 		if (mc.player.isSpectator() || mc.player.getAbilities().flying) { status = "stand on the ground first"; return false; }
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
-		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = eaten = 0; problems.clear(); status = "ON"; supplyTrips = chestsOpened = 0; supplyTicks = 0;
+		Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = eaten = 0; problems.clear(); fights.clear(); status = "ON"; supplyTrips = chestsOpened = 0; supplyTicks = 0;
 		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
 		return true;
 	}
@@ -135,18 +140,18 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> bad = new HashMap<>(), badHelp = new HashMap<>(), lookBad = new HashMap<>(); // spots that did not work out, per block
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
-		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Supply supply; int shortBy;
+		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong()); final Supply supply; final Fight fight; int shortBy;
 		int signed; // ticks in which the text screen of a sign it placed may still open
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
 		Job(Minecraft mc, Placement pl, String place) {
-			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; want = Map.copyOf(pl.visible); supply = new Supply(Printer.this, this); thread.setDaemon(true);
+			this.mc = mc; this.pl = pl; this.place = place; level = mc.level; want = pl == null ? Map.of() : Map.copyOf(pl.visible); supply = new Supply(Printer.this, this); fight = new Fight(Printer.this, this); if (pl == null) { x0 = x1 = mc.player.getBlockX(); z0 = z1 = mc.player.getBlockZ(); } thread.setDaemon(true);
 			for (BlockPos p : want.keySet()) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); }
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); downAgain(); if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); finish(end); }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
@@ -178,11 +183,13 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if (start) half(); if (!start) half(); if (!caring) care(); }
+		void tick() { if (start) half(); if (!start) half(); fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */
 		void later(Runnable r) { forGameThread.add(r); }
+		/** Ends this run with a reason. */
+		RuntimeException end(String why) { return new Halt(why); }
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
 		/** Long planning gives the frame back to the game. */
 		void breathe() { if (System.nanoTime() - turnStart > 11_000_000) half(); }

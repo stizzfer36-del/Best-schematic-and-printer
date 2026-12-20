@@ -53,6 +53,7 @@ public final class MenuScreen extends Screen {
 		b(x, y, 94, "start", has && permission.allowed() && !printer.on(), () -> { onClose(); begin = true; }); b(x + 96, y, 94, "stop", true, () -> printer.stop("Stop button"));
 		b(x + 194, y, 60, "speed", !printer.on(), () -> printer.pick(Feel.Profile.values()[(printer.feel.profile().ordinal() + 1) % 4]), printer.feel.profile().name().toLowerCase(Locale.ROOT)); y += r;
 		addRenderableWidget(Button.builder(BlueprintMod.t("market"), q -> minecraft.gui.setScreen(new MarketScreen())).bounds(x, y, 94, 18).build());
+		b(x, y + r, 94, "guard", permission.allowed() && !printer.on() && care.fight() && OwnPlace.yes(), () -> { onClose(); watch = true; }); b(x + 96, y + r, 94, "fight", true, () -> care.fight(!care.fight()), care.fight() ? "on" : "off");
 		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
 		b(x + 96, y, 94, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }); b(x + 194, y, 60, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size());
 	}
