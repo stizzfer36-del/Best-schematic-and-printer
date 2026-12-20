@@ -12,7 +12,7 @@ final class Open {
 	/** Auction house in plain English: newest first, search by command, yes and no in green and red, balance beside the screen, an order book under another command, where one can also place an order. */
 	static final class Ah extends Practice {
 		final List<Lot> lots = goods(1, 150); int page; String query = ""; final Lot own = new Lot("minecraft:diamond", 5, 900, "you", plain("minecraft:diamond", 5));
-		Ah() { super(12_500); lots.add(2, new Lot("minecraft:iron_ingot", 64, 60, "Sly", odd("minecraft:iron_ingot", 64, "Steel of Kings", "enchanted"))); lots.add(7, new Lot("minecraft:glass", 64, 5, "Sly", odd("minecraft:glass", 64, "Totally Glass", "renamed"))); }
+		Ah() { super(12_500); lots.add(2, new Lot("minecraft:iron_ingot", 64, 60, "Sly", odd("minecraft:iron_ingot", 64, "Steel of Kings", "enchanted"))); lots.add(7, new Lot("minecraft:glass", 64, 5, "Sly", odd("minecraft:glass", 64, "Totally Glass", "renamed"))); lots.add(11, new Lot("minecraft:glass", 64, 6, "Pim", odd("minecraft:glass", 64, "Glass"))); lots.add(13, new Lot("minecraft:oak_log", 64, 7, "Pim", new View.Stack("minecraft:oak_log", 64, 64, label("minecraft:oak_log"), label("minecraft:oak_log"), List.of("Soulbound relic"), List.of()))); }
 		@Override public String name() { return "1 English auction house"; }
 		@Override public Map<String, List<String>> offered() { return Map.of("ah", List.of("search", "sell", "listings"), "orders", List.of(), "balance", List.of(), "kill", List.of(), "home", List.of(), "shop", List.of()); }
 		@Override public List<String> board() { return List.of("MY SMP", "Balance: $" + com(money), "Kills: 3"); }

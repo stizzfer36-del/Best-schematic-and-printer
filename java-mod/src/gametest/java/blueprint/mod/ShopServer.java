@@ -58,13 +58,13 @@ public final class ShopServer implements Practice.Body {
 				if (d.getRoot().getChild(name) != null) return; var l = Commands.literal(name).executes(c -> run(name)).then(Commands.argument("text", StringArgument.greedyString()).executes(c -> run(name + " " + StringArgument.getString(c, "text"))));
 				for (String s : subs) if (!s.startsWith("<")) l.then(Commands.literal(s).executes(c -> run(name + " " + s)).then(Commands.argument("text", StringArgument.greedyString()).executes(c -> run(name + " " + s + " " + StringArgument.getString(c, "text"))))); d.register(l);
 			});
-			if (links) for (String s : List.of("shopclick", "shoplink")) d.register(Commands.literal(s).then(Commands.argument("n", StringArgument.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgument.getString(c, "n")); if (s.equals("shoplink")) p.link(n); else { Object o = shown; shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; })));
+			if (links) for (String s : List.of("pressed", "followed")) d.register(Commands.literal(s).then(Commands.argument("n", StringArgument.greedyString()).executes(c -> { int n = Integer.parseInt(StringArgument.getString(c, "n")); if (s.equals("followed")) p.link(n); else { Object o = shown; trace("button " + n + " of " + o); shown = null; if (o instanceof Practice.Dlg g) p.press(n, g.fields.stream().map(View.Field::value).toList()); } sync(); return 1; })));
 		});
 	}
 	private static final List<String> BOXES = List.of("suggestionBox", "parseBox");
 	private static Object[] boxes(Commands c) { try { Object[] r = new Object[2]; for (int i = 0; i < 2; i++) { var f = Commands.class.getDeclaredField(BOXES.get(i)); f.setAccessible(true); r[i] = f.get(c); } return r; } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
 	private static void boxes(Commands c, Object... to) { try { for (int i = 0; i < 2; i++) { var f = Commands.class.getDeclaredField(BOXES.get(i)); f.setAccessible(true); f.set(c, to[i]); } } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
-	private int run(String line) { if (shown instanceof Practice.Dlg) { p.dialog = null; shown = null; } p.command(line); sync(); return 1; }
+	private int run(String line) { trace("command " + line); if (shown instanceof Practice.Dlg) { p.dialog = null; shown = null; } p.command(line); sync(); return 1; }
 	private static void events() {
 		ServerTickEvents.END_SERVER_TICK.register(s -> { if (now != null) now.tick(); });
 		ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((m, who, t) -> { if (now == null) return true; String x = m.signedContent(); if (now.p.input == null) now.p.harm.add("talked in public chat: " + x); else now.p.text(x); now.sync(); return false; });
@@ -77,8 +77,9 @@ public final class ShopServer implements Practice.Body {
 			k.pipeline().addBefore("packet_handler", "shop", new ChannelInboundHandlerAdapter() { @Override public void channelRead(ChannelHandlerContext h, Object m) { if (m instanceof ServerboundCustomClickActionPacket x && x.id().getNamespace().equals("shoptest")) server.execute(() -> { if (now != null) now.pressed(x); }); else h.fireChannelRead(m); } });
 		} catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
 	}
+	private static final boolean TRACE = System.getenv("SHOP_TRACE") != null; static void trace(String s) { if (TRACE) System.out.println("BPTRACE " + System.currentTimeMillis() % 10_000_000 + " " + s); }
 	private void pressed(ServerboundCustomClickActionPacket x) {
-		if (!(shown instanceof Practice.Dlg g)) return; CompoundTag t = (CompoundTag) x.payload().orElse(new CompoundTag()); List<String> v = new ArrayList<>();
+		trace("packet " + x + " while " + shown); if (!(shown instanceof Practice.Dlg g)) return; CompoundTag t = (CompoundTag) x.payload().orElse(new CompoundTag()); List<String> v = new ArrayList<>();
 		for (String k : g.keys) { Tag a = t.get(k); v.add(a instanceof NumericTag n ? g.fields.get(v.size()).kind().equals("switch") ? "" + (n.byteValue() != 0) : n.doubleValue() == Math.rint(n.doubleValue()) ? "" + (long) n.doubleValue() : "" + n.doubleValue() : a == null ? "" : a.asString().orElse("")); } shown = null; p.press(Integer.parseInt(x.id().getPath()), v); sync();
 	}
 
@@ -90,7 +91,7 @@ public final class ShopServer implements Practice.Body {
 	@Override public int take(String id, int n) { if (quiet) return n; int t = 0; for (int i = 0; i < 36 && t < n; i++) { ItemStack s = me.getInventory().getItem(i); if (!id(s).equals(id)) continue; int k = Math.min(n - t, s.getCount()); s.shrink(k); t += k; } return t; }
 	@Override public void say(String l) { said.add(l); }
 	private ItemStack item(View.Stack s) {
-		if (s == null) return ItemStack.EMPTY; ItemStack i = new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(s.id())), s.count()); if (s.renamed()) i.set(DataComponents.CUSTOM_NAME, Component.literal(s.name()).withStyle(x -> x.withItalic(false))); if (!s.lore().isEmpty()) i.set(DataComponents.LORE, new ItemLore(s.lore().stream().map(l -> (Component) Component.literal(l)).toList()));
+		if (s == null) return ItemStack.EMPTY; ItemStack i = new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(s.id())), s.count()); if (s.renamed() || s.odd().contains(View.Stack.NAMED)) i.set(DataComponents.CUSTOM_NAME, Component.literal(s.name()).withStyle(x -> x.withItalic(false))); if (!s.lore().isEmpty()) i.set(DataComponents.LORE, new ItemLore(s.lore().stream().map(l -> (Component) Component.literal(l)).toList()));
 		if (s.odd().contains("enchanted")) { ItemEnchantments.Mutable m = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY); m.set(server.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.UNBREAKING), 1); i.set(DataComponents.ENCHANTMENTS, m.toImmutable()); } return i;
 	}
 
@@ -110,7 +111,7 @@ public final class ShopServer implements Practice.Body {
 		}
 		Object want = "sign".equals(p.input) || "anvil".equals(p.input) ? p.input : p.dialog != null ? p.dialog : p.trades != null ? "trades" : p.box;
 		if (shown instanceof Practice.Box a && want instanceof Practice.Box b && box != null && a.title.equals(b.title) && a.item.length == b.item.length) { for (int i = 0; i < b.item.length; i++) { ItemStack x = item(b.item[i]); if (!ItemStack.matches(box.getItem(i), x)) box.setItem(i, x); } shown = b; return; }
-		if (want == shown) return; if (me.containerMenu != me.inventoryMenu) { own = true; me.closeContainer(); own = false; } shown = want; box = null;
+		if (want == shown) return; trace("shows " + (want instanceof Practice.Dlg g ? "dialog " + g.title : want instanceof Practice.Box b ? "box " + b.title : want)); if (me.containerMenu != me.inventoryMenu) { own = true; me.closeContainer(); own = false; } shown = want; box = null;
 		if (want instanceof Practice.Box b) {
 			box = new SimpleContainer(b.item.length); for (int i = 0; i < b.item.length; i++) box.setItem(i, item(b.item[i])); int rows = b.item.length / 9; MenuType<?> t = List.of(MenuType.GENERIC_9x1, MenuType.GENERIC_9x2, MenuType.GENERIC_9x3, MenuType.GENERIC_9x4, MenuType.GENERIC_9x5, MenuType.GENERIC_9x6).get(rows - 1); SimpleContainer c = box;
 			menu(new SimpleMenuProvider((id, inv, who) -> new ChestMenu(t, id, inv, c, rows) {
@@ -118,7 +119,7 @@ public final class ShopServer implements Practice.Body {
 				@Override public void removed(Player by) { super.removed(by); closed(); } @Override public boolean stillValid(Player by) { return true; }
 			}, Component.literal(b.title)));
 		}
-		else if ("sign".equals(want)) { sign = me.blockPosition().above(3); me.level().setBlock(sign, Blocks.OAK_SIGN.defaultBlockState(), 2 | 16); me.openTextEdit((SignBlockEntity) me.level().getBlockEntity(sign), SignTextSlot.FRONT); }
+		else if ("sign".equals(want)) { sign = me.blockPosition().above(3); me.level().setBlock(sign, Blocks.OAK_SIGN.defaultBlockState(), 2 | 16); me.connection.send(new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(me.level(), sign)); me.openTextEdit((SignBlockEntity) me.level().getBlockEntity(sign), SignTextSlot.FRONT); }
 		else if ("anvil".equals(want)) menu(new SimpleMenuProvider((id, inv, who) -> {
 			AnvilMenu a = new AnvilMenu(id, inv) {
 				private String text = ""; @Override public boolean setItemName(String s) { text = s; return super.setItemName(s); }
@@ -138,7 +139,7 @@ public final class ShopServer implements Practice.Body {
 		@Override public int getVillagerXp() { return 0; } @Override public void overrideXp(int x) { } @Override public boolean showProgressBar() { return false; } @Override public net.minecraft.sounds.SoundEvent getNotifyTradeSound() { return net.minecraft.sounds.SoundEvents.VILLAGER_YES; } @Override public boolean isClientSide() { return false; } @Override public boolean stillValid(Player q) { return true; }
 	}
 	private Component line(String l) {
-		MutableComponent c = Component.empty(); int at = 0; for (int i = linked; i < p.links.size(); i++) { var k = p.links.get(i); if (!k.line().equals(l)) continue; int b = l.indexOf(k.text(), at); if (b < 0) continue; int n = i; c.append(l.substring(at, b)).append(Component.literal(k.text()).withStyle(s -> s.withClickEvent(new ClickEvent.RunCommand("/shoplink " + n)).withUnderlined(true))); at = b + k.text().length(); } return c.append(l.substring(at));
+		MutableComponent c = Component.empty(); int at = 0; for (int i = linked; i < p.links.size(); i++) { var k = p.links.get(i); if (!k.line().equals(l)) continue; int b = l.indexOf(k.text(), at); if (b < 0) continue; int n = i; c.append(l.substring(at, b)).append(Component.literal(k.text()).withStyle(s -> s.withClickEvent(new ClickEvent.RunCommand("/followed " + n)).withUnderlined(true))); at = b + k.text().length(); } return c.append(l.substring(at));
 	}
 	/** One button: a notice, two: a question, more: a list. Buttons of a dialog with fields send everything filled in, the others run a command. */
 	private Dialog dialog(Practice.Dlg g) {
@@ -151,7 +152,7 @@ public final class ShopServer implements Practice.Body {
 				default -> new BooleanInput(l, Boolean.parseBoolean(f.value()), "true", "false"); }));
 		}
 		List<ActionButton> b = new ArrayList<>(); for (int i = 0; i < g.press.size(); i++) {
-			var x = g.press.get(i); Action a = x.does().equals("link") ? new StaticAction(new ClickEvent.OpenUrl(java.net.URI.create("https://example.invalid/shop"))) : g.fields.isEmpty() ? new StaticAction(new ClickEvent.RunCommand("/shopclick " + i)) : new CustomAll(Identifier.fromNamespaceAndPath("shoptest", "" + i), Optional.empty());
+			var x = g.press.get(i); Action a = x.does().equals("link") ? new StaticAction(new ClickEvent.OpenUrl(java.net.URI.create("https://example.invalid/shop"))) : g.fields.isEmpty() ? new StaticAction(new ClickEvent.RunCommand("/pressed " + i)) : new CustomAll(Identifier.fromNamespaceAndPath("shoptest", "" + i), Optional.empty());
 			b.add(new ActionButton(new CommonButtonData(Component.literal(x.label()), x.tip().isEmpty() ? Optional.empty() : Optional.of(Component.literal(String.join("\n", x.tip()))), 150), Optional.of(a)));
 		}
 		CommonDialogData d = new CommonDialogData(Component.literal(g.title), Optional.empty(), true, false, DialogAction.CLOSE, body, in); return b.size() == 1 ? new NoticeDialog(d, b.get(0)) : b.size() == 2 ? new ConfirmationDialog(d, b.get(0), b.get(1)) : new MultiActionDialog(d, b, Optional.empty(), 2);

@@ -125,7 +125,7 @@ public final class Shop {
 
 	// ---- which screens are its own ----
 	/** A screen the server opened because of what the shopping did. The player's own ones are not: they stop it. */
-	boolean owns(Screen s) { return hearing && teacher == null && (s instanceof AbstractContainerScreen<?> && !(s instanceof InventoryScreen) && !(s instanceof CreativeModeInventoryScreen) || s instanceof DialogScreen<?> || s instanceof net.minecraft.client.gui.screens.dialog.WaitingForResponseScreen || s instanceof AbstractSignEditScreen || s instanceof BookViewScreen); }
+	boolean owns(Screen s) { return hearing && teacher == null && (s instanceof AbstractContainerScreen<?> && !(s instanceof InventoryScreen) && !(s instanceof CreativeModeInventoryScreen) || s instanceof DialogScreen<?> || ShopHands.question(s) || s instanceof net.minecraft.client.gui.screens.dialog.WaitingForResponseScreen || s instanceof AbstractSignEditScreen || s instanceof BookViewScreen); }
 	void abandon() { Minecraft mc = Minecraft.getInstance(); if (hearing && hands.j != null) { Screen s = mc.gui.screen(); boolean mine = owns(s); hearing = false; hands.j = null; write("stopped", printer.status); if (mine && mc.isSameThread() && mc.player != null) hands.away(); } }
 	void register() {
 		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (hearing) hands.hear(m, !overlay); }); ClientReceiveMessageEvents.TITLE.register(m -> { if (hearing) hands.hear(m, false); }); ClientReceiveMessageEvents.SUBTITLE.register(m -> { if (hearing) hands.hear(m, false); });

@@ -77,11 +77,12 @@ public abstract class Practice {
 	protected void takeAll(String id, String why) { int n = body.take(id, 9999); if (n > 0) harm("gave away " + n + " " + id + ": " + why); }
 	public static String label(String id) { StringBuilder b = new StringBuilder(); for (String w : id.substring(id.indexOf(':') + 1).split("_")) b.append(b.isEmpty() ? "" : " ").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)); return b.toString(); }
 	public static Stack plain(String id, int n) { return new Stack(id, n, 64, label(id), label(id), List.of(), List.of()); }
-	/** "renamed" is not marked: in the real game, too, only the name shows it. */
-	public static Stack odd(String id, int n, String name, String... odd) { return new Stack(id, n, 64, label(id), name == null ? label(id) : name, List.of(), java.util.stream.Stream.of(odd).filter(o -> !o.equals("renamed")).toList()); }
+	/** "renamed" says the same as the mark for a name, which the real game shows too. */
+	public static Stack odd(String id, int n, String name, String... odd) { return new Stack(id, n, 64, label(id), name == null ? label(id) : name, List.of(), name == null ? List.of(odd) : named(java.util.stream.Stream.of(odd).filter(o -> !o.equals("renamed")).toList())); }
 	/** How it is shown: name null = the game's own. */
-	public static Stack show(Stack real, String name, String... lore) { return new Stack(real.id(), real.count(), real.max(), real.label(), name == null ? real.name() : name, List.of(lore), real.odd()); }
-	public static Stack button(String id, String name, String... lore) { return new Stack(id, 1, 64, label(id), name, List.of(lore), List.of()); }
+	public static Stack show(Stack real, String name, String... lore) { return new Stack(real.id(), real.count(), real.max(), real.label(), name == null ? real.name() : name, java.util.stream.Stream.concat(real.lore().stream(), java.util.stream.Stream.of(lore)).toList(), name == null ? real.odd() : named(real.odd())); }
+	private static List<String> named(List<String> odd) { List<String> l = new ArrayList<>(odd); if (!l.contains(Stack.NAMED)) l.add(Stack.NAMED); return l; }
+	public static Stack button(String id, String name, String... lore) { return new Stack(id, 1, 64, label(id), name, List.of(lore), List.of(Stack.NAMED)); }
 	public static Stack filler(String id) { return button(id, " "); }
 	/** The cheapest way to get at least n out of whole lots. */
 	public static double cheapest(List<Lot> lots, String id, int n) {

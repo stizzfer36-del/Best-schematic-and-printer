@@ -54,7 +54,8 @@ public final class Bench {
 		@Override public boolean once(java.util.function.BooleanSupplier still, Runnable a) { if (!still.getAsBoolean()) return false; a.run(); return true; }
 		@Override public void set(int at, String v) { log.add("set " + at + "=" + v); values = new ArrayList<>(); for (Field f : now.fields()) values.add(f.at() == at ? v : f.value()); now = r.view(values); }
 		@Override public void trade(int at) { log.add("trade " + at); act(x -> x.p.trade(at)); }
-		@Override public void type(String t) { log.add("type " + t); if (now.kind().equals(View.SIGN) || now.kind().equals(View.ANVIL)) now = blank(); act(x -> x.type(t)); }
+		@Override public void type(String t) { log.add("type " + t); if (!now.kind().equals(View.SIGN) && !now.kind().equals(View.ANVIL)) return; now = blank(); act(x -> { if (!"chat".equals(x.p.input)) x.type(t); }); }
+		@Override public void say(String t) { log.add("say " + t); act(x -> x.type(t)); }
 		@Override public void close() { log.add("close"); values = null; now = blank(); done.add(x -> x.p.closed()); r.p.closed(); due = -1; }
 		@Override public boolean use() { boolean[] ok = {false}; act(x -> ok[0] = x.p.used()); return ok[0]; }
 		@Override public void rest(int n) { for (int i = 0; i < n; i++) { ticks++; int was = r.said.size(), c = r.free(); int things = r.p.soon.size(); if (things > 0) { done.add(x -> x.p.tick()); r.p.tick(); if (r.p.soon.size() != things) due = Math.max(due, 1); } if (due >= 0 && --due <= 0) { View v = r.view(values); if (due == 0 && v.shown().size() > 10 && !v.same(now)) { now = new View(v.kind(), v.title(), v.slots().stream().map(s -> s.at() > 8 && !s.own() ? new Slot(s.at(), false, null) : s).toList(), null, v.trades(), v.board(), v.text(), v.fields()); } else { now = v; due = -1; } bag = copy(); heard = r.said.size(); } } }

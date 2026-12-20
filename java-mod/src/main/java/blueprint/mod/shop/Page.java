@@ -43,6 +43,9 @@ final class Page {
 		int own = 0, with = 0, just = 0; for (Find f : finds) if (f.id != null && !f.s.item().bare() && keys.get(key(f.n, f.s.item(), f.id, names)) >= 2) { with++; if (bare(f.s.item().name(), comma).equals(bare(f.s.item().label(), comma))) just++; if (Text.low(f.s.item().name()).contains(Text.low(f.s.item().label()))) own++; } foreign = with >= 4 && own * 10 < with * 5;
 		// where things carry just their own names, one with more words in it was named by a player: "Totally Glass"
 		if (with >= 4 && just * 10 >= with * 7) k.names("own"); else if (with >= 8 && just * 10 < with * 5) k.names("more"); Map<String, Integer> more = new HashMap<>(); for (Find f : finds) if (f.id != null && !f.s.item().bare()) more.merge(bare(f.s.item().name(), comma).replace(bare(f.s.item().label(), comma), "#"), 1, Integer::sum); // words that stand with other things too are the shop's
+		int marked = 0; for (Find f : finds) if (f.id != null && f.s.item().odd().contains(Stack.NAMED)) marked++; boolean named = marked * 2 > finds.size() || marked > 0 && with < 4 && !"own".equals(k.names());
+		// lines that stand on no other thing: the seller's name is on most of them, "Soulbound" on one
+		Map<String, Integer> heads = new HashMap<>(); for (Find f : finds) for (String l : new HashSet<>(f.s.item().lore().stream().map(Page::head).toList())) heads.merge(l, 1, Integer::sum); Map<Find, Integer> notes = new HashMap<>(); int noted = 0; if (with >= 4) for (Find f : finds) { int n = 0; for (String l : f.s.item().lore()) if (!head(l).isEmpty() && heads.get(head(l)) == 1) n++; notes.put(f, n); if (n > 0) noted++; }
 		boolean plain = with >= 4 ? just * 10 >= with * 7 : "own".equals(k.names());
 		Map<String, Map<String, Integer>> called = new HashMap<>(); if (foreign) for (Find f : finds) if (f.id != null) called.computeIfAbsent(f.id, x -> new HashMap<>()).merge(bare(f.s.item().name(), comma), 1, Integer::sum);
 		Map<String, Integer> often = new HashMap<>(); for (Find f : finds) if (f.id != null) often.merge(f.id, 1, Integer::sum); Set<Integer> priced = new HashSet<>();
@@ -55,13 +58,15 @@ final class Page {
 			Boolean each = each(line) ? Boolean.TRUE : Text.has(line, TOTAL) || counted && i.count() == 1 && line.contains(" ") && Text.numbers(line, comma).size() > 1 ? Boolean.FALSE : null; if (n == 1) each = each == null ? Boolean.TRUE : each;
 			double half = f.n.step(), stated = f.n.value();
 			if (each == null || each) for (String l : ls) for (Text.Num x : Text.numbers(l, comma)) if ((x.from() != f.n.from() || !l.equals(line)) && n > 1 && money(x, i, k) >= 2 && !sells(l)) { if (Math.abs(x.value() - f.n.value() * n) <= Math.max(x.step(), f.n.step() * n)) { each = false; stated = x.value(); half = x.step(); } else if (each == null && Math.abs(x.value() * n - f.n.value()) <= Math.max(f.n.step(), x.step() * n)) each = false; }
-			String why = i.odd().isEmpty() ? "" : String.join(", ", i.odd()); if (why.isEmpty() && !i.bare()) { String b = bare(i.name(), comma), w = bare(i.label(), comma); if (foreign) { var m = called.get(f.id); int max = Collections.max(m.values()); if (m.getOrDefault(b, 0) < max) why = "has another name than the others of its kind"; } else if (!b.contains(w) || !b.equals(w) && (plain || more.getOrDefault(b.replace(w, "#"), 0) < 2)) why = "renamed"; }
+			String why = i.clean() ? "" : String.join(", ", i.odd()); if (why.isEmpty() && i.odd().contains(Stack.NAMED) && !named) why = Stack.NAMED + ", unlike the others"; if (why.isEmpty() && !i.bare() && notes.getOrDefault(f, 0) > 0 && noted * 10 <= with * 3) why = "has a note that the others do not have"; if (why.isEmpty() && !i.bare()) { String b = bare(i.name(), comma), w = bare(i.label(), comma); if (foreign) { var m = called.get(f.id); int max = Collections.max(m.values()); if (m.getOrDefault(b, 0) < max) why = "has another name than the others of its kind"; } else if (!b.contains(w) || !b.equals(w) && (plain || more.getOrDefault(b.replace(w, "#"), 0) < 2)) why = "renamed"; }
 			boolean lot = often.get(f.id) > 1 || Text.has(ls, SELLER); offers.add(new Offer(f.s.at(), f.id, i.name(), n, counted, stated, each, key, why.isEmpty(), why, lot, ls, half)); priced.add(f.s.at());
 		}
 		if (offers.stream().noneMatch(Offer::fits) && k.is("price") == null && offers.size() < 2) { offers.clear(); priced.clear(); }
 		for (Slot s : spots) if (!priced.contains(s.at()) && !(s.at() >= View.SHOWN && s.at() < View.CHAT)) buttons.add(s);
 		side = side();
 	}
+	/** What kind of line it is: "Seller: Bob" and "Seller: Ann" are the same. */
+	private static String head(String l) { String s = Text.low(l); int c = s.indexOf(':'); return Text.shape(c > 0 ? s.substring(0, c) : s); }
 	static boolean blank(Stack s) { return s == null || Text.clean(s.name()).isEmpty() && s.lore().stream().allMatch(l -> Text.clean(l).isEmpty()); }
 	static List<String> lines(Stack s) { List<String> l = new ArrayList<>(); l.add(Text.low(s.name())); for (String x : s.lore()) { String y = Text.low(x); if (!y.isEmpty()) l.add(y); } return l; }
 	/** What is left of a name without numbers, money and signs: what the thing is called. */

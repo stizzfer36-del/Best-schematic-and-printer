@@ -18,6 +18,9 @@ public record View(String kind, String title, List<Slot> slots, Stack cursor, Li
 	public record Stack(String id, int count, int max, String label, String name, List<String> lore, List<String> odd) {
 		public Stack { lore = List.copyOf(lore); odd = List.copyOf(odd); }
 		public boolean renamed() { return !name.equals(label); }
+		/** Somebody gave it a name of its own, whatever that name is. A shop may do that with all it shows. */ public static final String NAMED = "has a name of its own";
+		/** Nothing done to the thing itself. The name on it may still be the shop's or a player's. */
+		public boolean clean() { return odd.isEmpty() || odd.equals(List.of(NAMED)); }
 		/** Straight from the mine: nothing written on it, nothing done to it. */
 		public boolean plain() { return odd.isEmpty() && !renamed() && lore.isEmpty(); }
 		/** A button or link without an item. */

@@ -49,6 +49,7 @@ final class ShopHands implements Hands {
 	static View.Stack stack(ItemStack s) {
 		if (s.isEmpty()) return null; List<String> odd = new ArrayList<>(), lore = new ArrayList<>(); ItemStack plain = new ItemStack(s.getItem());
 		if (s.isEnchanted() || !s.getOrDefault(DataComponents.STORED_ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).isEmpty()) odd.add("enchanted"); if (s.isDamaged()) odd.add("damaged");
+		if (s.has(DataComponents.CUSTOM_NAME)) odd.add(View.Stack.NAMED);
 		// whatever else differs from a new one: filled boxes, potions, another model, written books
 		for (TypedDataComponent<?> c : s.getComponents()) if (!LOOKS.contains(c.type()) && !c.type().equals(DataComponents.ENCHANTMENTS) && !c.type().equals(DataComponents.STORED_ENCHANTMENTS) && !c.type().equals(DataComponents.DAMAGE) && !Objects.equals(c.value(), plain.get(c.type()))) odd.add("other " + BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(c.type()).getPath().replace('_', ' '));
 		lore(s, lore); return new View.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), s.getMaxStackSize(), plain.getHoverName().getString(), s.getHoverName().getString(), lore, odd);
@@ -118,6 +119,9 @@ final class ShopHands implements Hands {
 
 	// ---- doing: each on the game thread in this very tick ----
 	/** A link or button with a command that the server did not announce: the game asks once more whether to run it. That belongs to the same click. Commands that need an operator are never confirmed. */
+	private void confirm(Screen from) { for (int i = 0; i < 3 && question(mc.gui.screen()); i++) { run(() -> asked(from)); j.ticks(1); } }
+	/** The window in which the game asks whether a command may be run that is not known here. */
+	static boolean question(Screen s) { return s instanceof ConfirmScreen c && ((Component) field(c, ConfirmScreen.class, "message")).getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().startsWith("multiplayer.confirm_command."); }
 	private static void asked(Screen from) {
 		Minecraft mc = Minecraft.getInstance(); if (!(mc.gui.screen() instanceof ConfirmScreen c) || c == from) return; Component m = (Component) field(c, ConfirmScreen.class, "message"); AbstractWidget yes = (AbstractWidget) field(c, ConfirmScreen.class, "yesButton");
 		if (m.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().equals("multiplayer.confirm_command.parse_errors") && yes != null && yes.active) mouse(yes, yes.getWidth() / 2.0); else mc.gui.setScreen(from);
@@ -131,12 +135,12 @@ final class ShopHands implements Hands {
 	}
 	@Override public void command(String l) { run(() -> mc.getConnection().sendCommand(l)); }
 	@Override public void click(int at, int button) {
-		run(() -> {
+		Screen from = mc.gui.screen(); run(() -> {
 			Screen s = mc.gui.screen(); if (at >= View.CHAT) { if (at - View.CHAT < links.size()) Game.click(links.get(at - View.CHAT).does, s); }
 			else if (s instanceof BookViewScreen b) { if (at == 900) mouse((AbstractWidget) field(b, BookViewScreen.class, "forwardButton"), 3); else { var a = (BookViewScreen.BookAccess) field(b, BookViewScreen.class, "bookAccess"); var l = spans(a.getPage((int) field(b, BookViewScreen.class, "currentPage"))); if (at < l.size()) Game.click(l.get(at).does, s); } }
 			else if (s instanceof DialogScreen<?> d) { var l = buttons(d); if (at < l.size()) { mouse(l.get(at), l.get(at).getWidth() / 2.0); asked(s); } }
 			else if (s instanceof AbstractContainerScreen<?> c && mc.player.containerMenu == c.getMenu() && at < c.getMenu().slots.size()) { View was = now(); bagBefore = carried(); mc.gameMode.handleContainerInput(c.getMenu().containerId, at, button, ContainerInput.PICKUP, mc.player); View is = now(); if (!is.same(was) || !is.slots().equals(was.slots())) { before = was; guess = is; var me = mc.getConnection().getPlayerInfo(mc.player.getUUID()); until = j.age + 20 + (me == null ? 0 : Math.clamp(me.getLatency() / 25, 0, 40)); } }
-		});
+		}); confirm(from);
 	}
 	/** Reaches the protected way in which every screen of the game handles a link. */
 	private static final class Game extends Screen { private Game() { super(Component.empty()); } static void click(ClickEvent e, Screen from) {
@@ -155,11 +159,13 @@ final class ShopHands implements Hands {
 		run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); j.ticks(3); int free = -1; for (Slot s : m.getMenu().slots) if (s.container instanceof Inventory && (s.getItem().isEmpty() && free < 0 || ItemStack.isSameItemSameComponents(s.getItem(), m.getMenu().getCarried()) && s.getItem().getCount() + m.getMenu().getCarried().getCount() <= s.getItem().getMaxStackSize())) free = s.index; int to = free; if (to >= 0) run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, to, 0, ContainerInput.PICKUP, mc.player)); j.ticks(3);
 		for (int k = 0; k < 2; k++) if (m.getMenu().getSlot(k).hasItem()) { int from = k; run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, from, 0, ContainerInput.QUICK_MOVE, mc.player)); j.ticks(2); } // what was too much goes back
 	}
+	/** An answer in chat, where others could read it: only when the server asked for one and nothing is open. Who calls it has checked that. */
+	@Override public void say(String t) { if (mc.gui.screen() != null) return; j.ticks(2 + t.length()); run(() -> mc.getConnection().sendChat(t)); }
+	/** Into what is open now: a sign or an anvil. When that shuts in the meantime nothing is written anywhere. */
 	@Override public void type(String t) {
-		j.ticks(2 + t.length()); Screen s = mc.gui.screen();
+		Screen s = mc.gui.screen(); j.ticks(2 + t.length()); if (mc.gui.screen() != s) return;
 		if (s instanceof AbstractSignEditScreen g) { run(() -> { try { var m = AbstractSignEditScreen.class.getDeclaredMethod("setMessage", int.class, String.class); m.setAccessible(true); m.invoke(g, 0, t); String[] l = (String[]) field(g, AbstractSignEditScreen.class, "messages"); l[0] = t; } catch (ReflectiveOperationException e) { throw new IllegalStateException("the game changed", e); } }); j.ticks(2); run(g::onClose); }
 		else if (s instanceof AnvilScreen a) { run(() -> ((EditBox) field(a, AnvilScreen.class, "name")).setValue(t)); j.ticks(6); if (a.getMenu().getSlot(2).hasItem()) run(() -> mc.gameMode.handleContainerInput(a.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); }
-		else if (s == null) run(() -> mc.getConnection().sendChat(t));
 	}
 	@Override public void close() { run(this::shut); }
 	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.ticks(3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }

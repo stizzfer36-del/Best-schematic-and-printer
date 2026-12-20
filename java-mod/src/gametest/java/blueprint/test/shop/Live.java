@@ -36,7 +36,7 @@ final class Live extends Practice {
 		@Override public void command(String l) { send(() -> p.command(l)); } @Override public void aim() { rest(3 + rnd.nextInt(6)); }
 		@Override public void click(int s, int b) { send(() -> p.click(s, b)); }
 		@Override public boolean once(java.util.function.BooleanSupplier still, Runnable a) { if (recheck && !still.getAsBoolean()) return false; a.run(); return true; }
-		@Override public void set(int f, String v) {} @Override public void trade(int at) {} @Override public void type(String t) {} @Override public boolean use() { return false; }
+		@Override public void set(int f, String v) {} @Override public void trade(int at) {} @Override public void type(String t) {} @Override public void say(String t) {} @Override public boolean use() { return false; }
 		@Override public void close() { now = new View(View.NONE, "", List.of(), null, List.of(), p.board(), List.of(), List.of()); send(p::closed); } @Override public void note(String a, String b) {}
 	}
 	/** Paid something else than planned, and how often the last look kept it from clicking. */

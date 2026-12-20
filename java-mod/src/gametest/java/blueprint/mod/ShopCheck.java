@@ -25,7 +25,7 @@ public final class ShopCheck {
 	/** What the test class does as a player: menu key, pressing a button with the mouse, window focus. */
 	public interface Hand { void menu(); void press(String label); void close(); void focus(boolean on); }
 	private final ClientGameTestContext ctx; private final TestSingleplayerContext w; private final Check check; private final Hand me; private final Shop shop = BlueprintMod.shop; private final Printer pr = BlueprintMod.printer; private ShopServer s;
-	public ShopCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Check check, Hand me) { this.ctx = ctx; this.w = w; this.check = check; this.me = me; }
+	public ShopCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Check check, Hand me) { net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((c, s, a, b) -> { ShopServer.trace("client sees " + s.getClass().getSimpleName() + " " + s.getTitle().getString()); net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(s).register(x -> ShopServer.trace("client closes " + x.getTitle().getString())); }); this.ctx = ctx; this.w = w; this.check = check; this.me = me; }
 
 	// ---- set-up ----
 	private Practice open(Supplier<Practice> make, boolean secret) {
@@ -47,11 +47,11 @@ public final class ShopCheck {
 
 	// ---- one shop, from the first look to the last thing ----
 	private void one(Supplier<Practice> make, String mark, boolean secret) {
-		Practice p = open(make, secret); fresh(p, p.limit()); Map<String, Integer> had = bag(); int ticks = 0; String name = mark + p.name(), taught = "";
+		Practice p = open(make, secret); fresh(p, p.limit()); Map<String, Integer> had = bag(); int ticks = 0; String name = mark + p.name(), taught = ""; double best = p.best(p.want());
 		boolean began = ctx.computeOnClient(c -> shop.find()); ticks += run(12000); ctx.waitTicks(3); boolean back = menuBack(); List<Shopper.Line> list = ctx.computeOnClient(c -> shop.list()); double looking = p.spent; System.out.println("BPINFO " + name + " list: " + list + " " + pr.status + " " + answer());
 		if ((list.isEmpty() || list.stream().anyMatch(l -> l.can() < l.need()) || ctx.computeOnClient(c -> shop.shopper() != null && shop.shopper().doubtful())) && p.lesson() != null) { taught = ", had to be shown"; teach(p, p.lesson()); had = bag(); ctx.runOnClient(c -> { shop.again(); shop.find(); }); ticks += run(12000); ctx.waitTicks(3); menuBack(); System.out.println("BPINFO " + name + " list after being shown: " + ctx.computeOnClient(c -> shop.list()) + answer()); }
 		double lesson = p.spent; boolean buys = ctx.computeOnClient(c -> shop.ready() && shop.buy()); ticks += run(24000); ctx.waitTicks(20); back &= menuBack(); Map<String, Integer> lack = new TreeMap<>(), now = bag(); for (var e : p.want().entrySet()) { int g = now.getOrDefault(e.getKey(), 0) - had.getOrDefault(e.getKey(), 0); if (g < Math.min(e.getValue(), p.most(e.getKey()))) lack.put(e.getKey(), e.getValue() - g); }
-		double counted = ctx.computeOnClient(c -> shop.spent()), best = p.best(p.want()); boolean ok = began && buys && back && looking == 0 && lack.isEmpty() && p.harm.isEmpty() && p.spent - lesson <= counted + .01 && counted <= p.limit() + .01 && screen() == null;
+		double counted = ctx.computeOnClient(c -> shop.spent()); boolean ok = began && buys && back && looking == 0 && lack.isEmpty() && p.harm.isEmpty() && p.spent - lesson <= counted + .01 && counted <= p.limit() + .01 && screen() == null;
 		check.that(name, ok, String.format(Locale.ROOT, "%sspent %.2f of at best %.2f%s, counted %.2f of %.0f, %d clicks %d wrong %d commands, %.0f s%s%s%s", buys ? "" : "DID NOT BUY, ", p.spent, best, best > 0 ? String.format(Locale.ROOT, " (%+.1f%%)", (p.spent / best - 1) * 100) : "", counted, p.limit(), p.clicks, p.wrong, p.commands, ticks / 20.0, taught, lack.isEmpty() ? "" : ", missing " + lack, p.harm.isEmpty() ? "" : ", HARM " + p.harm) + (looking == 0 ? "" : ", LOOKING COST " + looking) + (back ? "" : ", menu did not come back") + " | " + pr.status + " " + answer() + (screen() == null ? "" : " still open: " + screen())); shut();
 	}
 	/** Nobody sells iron here: it asks to be shown an order, places one, and fetches what came. */

@@ -27,6 +27,7 @@ public interface Hands {
 	void trade(int at);
 	/** Into the open sign or anvil (which is then finished), or into chat when nothing is open. */
 	void type(String text);
+	/** Into the chat, where others could read it. */ void say(String text);
 	void close();
 	/** The use key on whoever stands in front of the player. False when nobody does. */
 	boolean use();
