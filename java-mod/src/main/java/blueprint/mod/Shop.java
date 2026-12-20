@@ -23,7 +23,7 @@ public final class Shop {
 	private final Path dir, log; private final Printer printer; private String server = ""; private JsonObject file = new JsonObject(); private Known known = new Known();
 	private final ShopHands hands = new ShopHands(this::write); private Shopper shopper; private String shopperFor = ""; private long listed; private List<Shopper.Line> list = List.of(); private Teacher teacher; private boolean hearing;
 	/** What the last run has to say, for the menu. */
-	public List<String> answer = List.of(); /** Opens the menu again when a run that was started there is over. */ private boolean back;
+	public List<String> answer = List.of(); /** Opens the menu again when a run that was started there is over. */ private boolean back; /** Starts after the menu is really gone. */ private Runnable next;
 
 	Shop(Path dir, Path log, Printer printer) { this.dir = dir; this.log = log; this.printer = printer; }
 
@@ -57,7 +57,7 @@ public final class Shop {
 	}
 	/** Null when it may buy here, otherwise why not. */
 	public String why() { if (!on()) return "the shop is switched off"; if (!BlueprintMod.permission.allowed()) return "the Printer is not allowed here"; return OwnPlace.why(); }
-	public List<String> learned() { open(); return known.told(); }
+	public List<String> learned() { open(); return known.told(); } Known known() { open(); return known; } Shopper shopper() { return shopper; }
 	public void forget() { open(); known = new Known(); shopper = null; list = List.of(); save(); }
 
 	// ---- the two buttons ----
@@ -76,7 +76,7 @@ public final class Shop {
 
 	private boolean errand(boolean buy) {
 		String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; } if (BlueprintMod.placement == null) { answer = List.of("Load a blueprint first"); return false; } if (buy && limit() <= spent()) { answer = List.of("The limit for this build is used up"); return false; } showing(false); List<Shopper.Wish> w = missing(); if (w.isEmpty()) { answer = List.of("Nothing is missing"); return false; }
-		answer = List.of(); boolean ok = printer.errand(j -> buy ? buying(j, w) : looking(j, w)); if (!ok) answer = List.of(printer.status); back = ok; return ok;
+		answer = List.of(); boolean ok = printer.errand(BlueprintMod.placement, j -> buy ? buying(j, w) : looking(j, w)); if (!ok) answer = List.of(printer.status); back = ok; return ok;
 	}
 	private Purse purse() { return new Purse(limit(), spent()) { @Override protected void save() { JsonObject b = build(true); b.addProperty("spent", spent()); Shop.this.save(); } }; }
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
@@ -89,9 +89,9 @@ public final class Shop {
 		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
 	}
 	/** While building: something ran out. Only inside the same limit. True when some came. */
-	boolean fetch(Printer.Job j, Item i, List<Item> all) {
-		if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; List<Shopper.Wish> w = missing(); String id = BuiltInRegistries.ITEM.getKey(i).toString(); w.removeIf(x -> !x.id().equals(id)); if (w.isEmpty()) return false; int had = j.count(i); begin(j); j.caring = true;
-		try { Shopper s = new Shopper(hands, known, purse()); s.gate = this::why; s.list(w); s.buy(w); s.problems.forEach(p -> printer.problems.add("shop: " + p)); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = false; end(); } return j.count(i) > had;
+	boolean fetch(Printer.Job j) {
+		Item i = j.shortOf; if (i == null) return false; if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; List<Shopper.Wish> w = missing(); String id = BuiltInRegistries.ITEM.getKey(i).toString(); w.removeIf(x -> !x.id().equals(id)); if (w.isEmpty()) return false; int had = j.count(i); j.settleSent(); j.releaseAll(); boolean cared = j.caring; begin(j); j.caring = j.shopping = true;
+		try { Shopper s = new Shopper(hands, known, purse()); s.gate = this::why; s.list(w); s.buy(w); s.problems.forEach(p -> printer.problems.add("shop: " + p)); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = cared; j.shopping = false; end(); } if (j.count(i) <= had) return false; j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
 	}
 	private static String name(String id) { return new ItemStack(BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(id))).getHoverName().getString(); }
 	private List<String> text(List<Shopper.Wish> w) {
@@ -127,6 +127,7 @@ public final class Shop {
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			if (mc.player == null || mc.level == null) { showing(false); return; }
 			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
+			if (next != null && mc.gui.screen() == null) { Runnable r = next; next = null; r.run(); if (!printer.on() && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 			if (back && !printer.on()) { back = false; if (mc.gui.screen() == null && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 		});
 		MenuScreen.more.add(this::menu);
@@ -136,9 +137,9 @@ public final class Shop {
 	static double parse(String s) { try { String t = s.trim().toLowerCase(Locale.ROOT).replace(",", "").replace(" ", ""); double f = t.endsWith("k") ? 1e3 : t.endsWith("m") ? 1e6 : t.endsWith("b") ? 1e9 : 1; double v = Double.parseDouble(f > 1 ? t.substring(0, t.length() - 1) : t) * f; return v >= 0 && v < 1e15 ? v : 0; } catch (NumberFormatException e) { return 0; } }
 	private void menu(MenuScreen m) {
 		boolean has = BlueprintMod.placement != null, may = why() == null; EditBox box = new EditBox(Minecraft.getInstance().font, 10, 18, BlueprintMod.t("shop.limit")); box.setValue(limit() == 0 ? "" : plain(limit())); box.setHint(BlueprintMod.t("shop.limit")); box.setTooltip(Tooltip.create(BlueprintMod.t("shop.limit.tip"))); box.active = has && may; box.setEditable(has && may);
-		MenuScreen.Cell buy = m.b(1, "shop.buy", ready() && !printer.on(), () -> { Minecraft.getInstance().gui.setScreen(null); buy(); }, Shopper.money(Math.max(0, limit() - spent()))); box.setResponder(s -> { limit(parse(s)); buy.w().setMessage(BlueprintMod.t("shop.buy", Shopper.money(Math.max(0, limit() - spent())))); buy.w().active = ready() && !printer.on(); });
+		MenuScreen.Cell buy = m.b(1, "shop.buy", ready() && !printer.on(), () -> { next = this::buy; Minecraft.getInstance().gui.setScreen(null); }, Shopper.money(Math.max(0, limit() - spent()))); box.setResponder(s -> { limit(parse(s)); buy.w().setMessage(BlueprintMod.t("shop.buy", Shopper.money(Math.max(0, limit() - spent())))); buy.w().active = ready() && !printer.on(); });
 		m.group("g.shop").row(m.toggle(1, "shop.on", this::on, this::on), m.toggle(1, "shop.restock", this::restock, this::restock)).row(new MenuScreen.Cell(1, box), m.b(1, "shop.again", has && spent() > 0 && !printer.on(), this::again, Shopper.money(spent())))
-			.row(m.b(1, "shop.find", has && may && !printer.on(), () -> { Minecraft.getInstance().gui.setScreen(null); if (!find()) MenuScreen.say(answer); }), buy).row(m.toggle(1, "shop.show", this::showing, this::showing), m.b(1, "shop.known", !server.isEmpty(), () -> MenuScreen.say(learned().isEmpty() ? List.of("Nothing learned here yet") : learned())), m.b(1, "shop.forget", !learned().isEmpty() && !printer.on(), this::forget));
+			.row(m.b(1, "shop.find", has && may && !printer.on(), () -> { next = this::find; Minecraft.getInstance().gui.setScreen(null); }), buy).row(m.toggle(1, "shop.show", this::showing, this::showing), m.b(1, "shop.known", !server.isEmpty(), () -> MenuScreen.say(learned().isEmpty() ? List.of("Nothing learned here yet") : learned())), m.b(1, "shop.forget", !learned().isEmpty() && !printer.on(), this::forget));
 	}
 	private static String plain(double v) { return v == Math.rint(v) ? "" + (long) v : "" + v; }
 }

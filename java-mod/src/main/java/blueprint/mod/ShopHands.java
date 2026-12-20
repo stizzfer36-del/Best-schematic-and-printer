@@ -30,7 +30,7 @@ import net.minecraft.world.scores.*;
  */
 final class ShopHands implements Hands {
 	private final Minecraft mc = Minecraft.getInstance(); /** Null while it only watches the player. */ Printer.Job j; private final BiConsumer<String, String> log;
-	private final List<String> lines = new ArrayList<>(); private record Link(int line, Component text, String say, ClickEvent does) {} private final List<Link> links = new ArrayList<>(); private Map<String, String> names; private final Map<ItemStack, View.Stack> read = new IdentityHashMap<>();
+	private final List<String> lines = new ArrayList<>(); private record Link(int line, Component text, String say, ClickEvent does) {} private final List<Link> links = new ArrayList<>(); private Map<String, String> names;
 	ShopHands(BiConsumer<String, String> log) { this.log = log; }
 
 	// ---- what the server says ----
@@ -38,9 +38,9 @@ final class ShopHands implements Hands {
 	void hear(Component c, boolean chat) {
 		String s = c.getString(); if (s.isBlank()) return; if (lines.size() > 5000) return; for (String l : s.split("\n")) if (!l.isBlank()) lines.add(l); if (!chat) return;
 		StringBuilder before = new StringBuilder(); ClickEvent[] now = {null}; StringBuilder text = new StringBuilder(); Runnable end = () -> { if (now[0] != null && !text.toString().isBlank()) links.add(new Link(lines.size() - 1, Component.literal(text.toString()), before.toString().trim() + " " + text, now[0])); before.setLength(now[0] != null ? 0 : before.length()); text.setLength(0); now[0] = null; };
-		c.visit((style, t) -> { ClickEvent e = style.getClickEvent(); if (!Objects.equals(e, now[0])) { end.run(); now[0] = e; } if (e != null) text.append(t); else for (String p : t.split("(?<=\n)")) { before.append(p.replace("\n", " ")); if (p.endsWith("\n")) before.setLength(0); } return Optional.empty(); }, Style.EMPTY); end.run();
+		c.visitWithoutResult((style, t) -> { ClickEvent e = style.getClickEvent(); if (!Objects.equals(e, now[0])) { end.run(); now[0] = e; } if (e != null) text.append(t); else for (String p : t.split("(?<=\n)")) { before.append(p.replace("\n", " ")); if (p.endsWith("\n")) before.setLength(0); } return Optional.empty(); }, Style.EMPTY); end.run();
 	}
-	void fresh() { lines.clear(); links.clear(); read.clear(); }
+	void fresh() { lines.clear(); links.clear(); }
 	@Override public int heard() { return lines.size(); }
 	@Override public List<String> heard(int from) { return List.copyOf(lines.subList(Math.clamp(from, 0, lines.size()), lines.size())); }
 
@@ -51,12 +51,12 @@ final class ShopHands implements Hands {
 		if (s.isEnchanted() || !s.getOrDefault(DataComponents.STORED_ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).isEmpty()) odd.add("enchanted"); if (s.isDamaged()) odd.add("damaged");
 		// whatever else differs from a new one: filled boxes, potions, another model, written books
 		for (TypedDataComponent<?> c : s.getComponents()) if (!LOOKS.contains(c.type()) && !c.type().equals(DataComponents.ENCHANTMENTS) && !c.type().equals(DataComponents.STORED_ENCHANTMENTS) && !c.type().equals(DataComponents.DAMAGE) && !Objects.equals(c.value(), plain.get(c.type()))) odd.add("other " + BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(c.type()).getPath().replace('_', ' '));
-		ItemLoreLines(s, lore); return new View.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), s.getMaxStackSize(), plain.getHoverName().getString(), s.getHoverName().getString(), lore, odd);
+		lore(s, lore); return new View.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), s.getMaxStackSize(), plain.getHoverName().getString(), s.getHoverName().getString(), lore, odd);
 	}
-	private static void ItemLoreLines(ItemStack s, List<String> to) { var l = s.get(DataComponents.LORE); if (l != null) for (Component c : l.lines()) to.add(c.getString()); }
+	private static void lore(ItemStack s, List<String> to) { var l = s.get(DataComponents.LORE); if (l != null) for (Component c : l.lines()) to.add(c.getString()); }
 	@Override public List<View.Stack> bag() { List<View.Stack> l = new ArrayList<>(); Inventory i = mc.player.getInventory(); for (int k = 0; k < 36; k++) l.add(stack(i.getItem(k))); return l; }
 	@Override public Map<String, String> names() {
-		if (names == null) { names = new HashMap<>(); for (Item i : BuiltInRegistries.ITEM) if (i != Items.AIR) names.putIfAbsent(Shopper.plain(new ItemStack(i).getHoverName().getString()), BuiltInRegistries.ITEM.getKey(i).toString()); names.remove(""); } return names;
+		if (names == null) { names = new HashMap<>(); for (Item i : BuiltInRegistries.ITEM) if (i != Items.AIR) names.putIfAbsent(Shopper.key(new ItemStack(i).getHoverName().getString()), BuiltInRegistries.ITEM.getKey(i).toString()); names.remove(""); } return names;
 	}
 
 	// ---- the screen ----
@@ -70,7 +70,7 @@ final class ShopHands implements Hands {
 		else if (s instanceof AnvilScreen) { kind = View.ANVIL; title = s.getTitle().getString(); }
 		else if (s instanceof AbstractSignEditScreen) kind = View.SIGN;
 		else if (s instanceof BookViewScreen b) {
-			kind = View.BOOK; var a = (BookViewScreen.BookAccess) field(b, BookViewScreen.class, "bookAccess"); int at = (int) field(b, BookViewScreen.class, "currentPage"); title = "Page " + (at + 1) + "/" + a.getPageCount(); if (at < a.getPageCount()) { for (String l : a.getPage(at).getString().split("\n")) text.add(l); int k = 0; for (Link l : spans(a.getPage(at))) slots.add(new View.Slot(k++, false, bare(View.LINK, l.text, List.of(l.say), leaves(l.does)))); } if (((AbstractWidget) field(b, BookViewScreen.class, "forwardButton")).visible) slots.add(new View.Slot(900, false, bare(View.BUTTON, Component.literal(">"), List.of(), false)));
+			kind = View.BOOK; var a = (BookViewScreen.BookAccess) field(b, BookViewScreen.class, "bookAccess"); int at = (int) field(b, BookViewScreen.class, "currentPage"); title = "Page " + (at + 1) + "/" + a.getPageCount(); if (at < a.getPageCount()) { for (String l : a.getPage(at).getString().split("\n")) text.add(l); int k = 0; for (Link l : spans(a.getPage(at))) slots.add(new View.Slot(k++, false, bare(View.LINK, l.text, List.of(l.say), leaves(l.does)))); } if (((AbstractWidget) field(b, BookViewScreen.class, "forwardButton")).isVisible()) slots.add(new View.Slot(900, false, bare(View.BUTTON, Component.literal(">"), List.of(), false)));
 		}
 		else if (s instanceof AbstractContainerScreen<?> c && !(s instanceof InventoryScreen)) { kind = View.BOX; title = s.getTitle().getString(); for (Slot x : c.getMenu().slots) { boolean own = x.container instanceof Inventory; slots.add(new View.Slot(x.index, own, stack(x.getItem()))); } cursor = stack(c.getMenu().getCarried()); }
 		else if (s instanceof DialogScreen<?> d) { kind = View.DIALOG; Dialog g = (Dialog) field(d, DialogScreen.class, "dialog"); title = g.common().title().getString(); dialog(d, g, slots, text, fields); }
@@ -78,7 +78,7 @@ final class ShopHands implements Hands {
 		for (int i = Math.max(0, links.size() - 60); i < links.size(); i++) { Link l = links.get(i); if (l.line >= lines.size() - 12) slots.add(new View.Slot(View.CHAT + i, false, bare(View.LINK, l.text, List.of(l.say), leaves(l.does)))); }
 		return new View(kind, title, slots, cursor, trades, board(), text, fields);
 	}
-	private static List<Link> spans(Component page) { List<Link> r = new ArrayList<>(); StringBuilder line = new StringBuilder(); page.visit((st, t) -> { if (st.getClickEvent() == null) { int n = t.lastIndexOf('\n'); if (n >= 0) { line.setLength(0); line.append(t.substring(n + 1)); } else line.append(t); } else { Link was = r.isEmpty() ? null : r.getLast(); if (was != null && was.does.equals(st.getClickEvent())) r.set(r.size() - 1, new Link(0, Component.literal(was.text.getString() + t), was.say + t, was.does)); else r.add(new Link(0, Component.literal(t), line + t, st.getClickEvent())); line.setLength(0); } return Optional.empty(); }, Style.EMPTY); return r; }
+	private static List<Link> spans(Component page) { List<Link> r = new ArrayList<>(); StringBuilder line = new StringBuilder(); page.visitWithoutResult((st, t) -> { if (st.getClickEvent() == null) { int n = t.lastIndexOf('\n'); if (n >= 0) { line.setLength(0); line.append(t.substring(n + 1)); } else line.append(t); } else { Link was = r.isEmpty() ? null : r.getLast(); if (was != null && was.does.equals(st.getClickEvent())) r.set(r.size() - 1, new Link(0, Component.literal(was.text.getString() + t), was.say + t, was.does)); else r.add(new Link(0, Component.literal(t), line + t, st.getClickEvent())); line.setLength(0); } return Optional.empty(); }, Style.EMPTY); return r; }
 
 	/** The numbers beside the screen: scoreboard, head and foot of the player list. */
 	private List<String> board() {
@@ -92,7 +92,7 @@ final class ShopHands implements Hands {
 	private static boolean input(AbstractWidget w) { return w instanceof EditBox || w instanceof MultiLineEditBox || w instanceof AbstractCycleButton || w instanceof Checkbox || w instanceof AbstractSliderButton; }
 	private static List<AbstractWidget> inputs(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> !input(w)); return l; }
 	/** The buttons with words on them, in their order. The sign with the exclamation mark is the game's own. */
-	private static List<AbstractWidget> buttons(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> input(w) || !(w instanceof AbstractButton) || !w.visible || w instanceof ImageButton || w.getMessage().getString().isBlank()); return l; }
+	private static List<AbstractWidget> buttons(Screen s) { List<AbstractWidget> l = new ArrayList<>(); all(s.children(), l); l.removeIf(w -> input(w) || !(w instanceof AbstractButton) || !w.isVisible() || w instanceof ImageButton || w.getMessage().getString().isBlank()); return l; }
 	private static List<ActionButton> actions(Dialog g) { List<ActionButton> l = new ArrayList<>(); switch (g) { case SimpleDialog d -> l.addAll(d.mainActions()); case MultiActionDialog d -> l.addAll(d.actions()); default -> { } } if (g instanceof ButtonListDialog b) b.exitAction().ifPresent(l::add); return l; }
 	private void dialog(DialogScreen<?> d, Dialog g, List<View.Slot> slots, List<String> text, List<Field> fields) {
 		List<ActionButton> acts = actions(g); int at = 0; for (AbstractWidget w : buttons(d)) {
@@ -117,7 +117,7 @@ final class ShopHands implements Hands {
 	@Override public void aim() { j.ticks(j.rhythm.ticks(Math.max(3, j.pr().feel.bag()), 3, j.age)); }
 	@Override public boolean once(BooleanSupplier still, Runnable act) { j.input(); if (!still.getAsBoolean()) return false; act.run(); return true; }
 	@Override public Map<String, List<String>> commands() {
-		Map<String, List<String>> m = new TreeMap<>(); for (var n : mc.getConnection().getCommands().getRoot().getChildren()) { if (!(n instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>)) continue; var t = n.getRedirect() != null ? n.getRedirect() : n; m.put(n.getName(), t.getChildren().stream().map(c -> c instanceof com.mojang.brigadier.tree.LiteralCommandNode<?> ? c.getName() : "<" + c.getName() + ">").toList()); } return m;
+		Map<String, List<String>> m = new TreeMap<>(); for (var n : ((com.mojang.brigadier.CommandDispatcher<?>) field(mc.getConnection().commandSuggestions(), net.minecraft.commands.CommandBox.class, "dispatcher")).getRoot().getChildren()) { if (!(n instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>)) continue; var t = n.getRedirect() != null ? n.getRedirect() : n; m.put(n.getName(), t.getChildren().stream().map(c -> c instanceof com.mojang.brigadier.tree.LiteralCommandNode<?> ? c.getName() : "<" + c.getName() + ">").toList()); } return m;
 	}
 	@Override public void command(String l) { run(() -> mc.getConnection().sendCommand(l)); }
 	@Override public void click(int at, int button) {
@@ -150,11 +150,14 @@ final class ShopHands implements Hands {
 		else if (s == null) run(() -> mc.getConnection().sendChat(t));
 	}
 	@Override public void close() { run(this::shut); }
+	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.ticks(3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }
 	void shut() { Screen s = mc.gui.screen(); if (s == null) return; if (s instanceof AbstractContainerScreen<?>) mc.player.closeContainer(); else s.onClose(); }
 	@Override public boolean use() { if (!(mc.hitResult instanceof EntityHitResult)) return false; j.click(mc.options.keyUse); return true; }
 	@Override public void note(String what, String why) { log.accept(what, why); if (j != null) j.say("shop " + what, why); }
 
 	// ---- while the player shows it ----
+	/** What was written on it. */
+	String sign(AbstractSignEditScreen g) { for (String l : (String[]) field(g, AbstractSignEditScreen.class, "messages")) if (!l.isBlank()) return l.trim(); return ""; }
 	/** The place under his mouse. -1: none. */
 	int under(Screen s, double x, double y) {
 		if (s instanceof AbstractContainerScreen<?> c) { try { var m = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot"); m.setAccessible(true); Object w = m.invoke(c); if (w == null) return -1; for (var f : w.getClass().getDeclaredFields()) if (Slot.class.isAssignableFrom(f.getType())) { f.setAccessible(true); return ((Slot) f.get(w)).index; } for (var q : w.getClass().getMethods()) if (q.getParameterCount() == 0 && Slot.class.isAssignableFrom(q.getReturnType())) return ((Slot) q.invoke(w)).index; } catch (ReflectiveOperationException e) { BlueprintMod.LOG.warn("shop: cannot see the slot under the mouse", e); } return -1; }

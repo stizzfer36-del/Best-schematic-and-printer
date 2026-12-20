@@ -41,7 +41,9 @@ public final class Shopper {
 		View last = h.look(); boolean any = false; int quiet = 0, lines = heard; Map<String, Integer> bag = bag();
 		for (int t = 0; t < most; t++) { h.rest(1); View now = h.look(); quiet = now.same(last) && h.heard() == lines ? quiet + 1 : 0; lines = h.heard(); last = now; boolean news = h.heard() > heard || !bag().equals(bag); any |= !now.same(before) || news; if (any && quiet >= (!now.open() && before.open() && !news ? 30 : 6)) break; /* the game closes some screens by itself, before the server said anything */ } return last;
 	}
-	private View act(Runnable r) { h.aim(); View v = h.look(); int n = h.heard(); steps++; r.run(); return settle(v, n, 60); }
+	/** Asked again before every action: null, or the reason why nothing more may be done. */ public java.util.function.Supplier<String> gate = () -> null; private void gate() { String w = gate.get(); if (w != null) throw new Halt(w); }
+	/** A name as it is looked up in Hands.names(). */ public static String key(String name) { return String.join(" ", Text.words(name)); }
+	private View act(Runnable r) { gate(); h.aim(); gate(); View v = h.look(); int n = h.heard(); steps++; r.run(); return settle(v, n, 60); }
 	/** A click that does not pay: only when there is still the same thing on that place. */
 	private View press(int at, int button) { Slot o = h.look().slot(at); Stack was = o == null ? null : o.item(); return act(() -> { if (!h.once(() -> { Slot x = h.look().slot(at); Stack now = x == null ? null : x.item(); return was == null ? now == null : now != null && Page.sign(now).equals(Page.sign(was)); }, () -> h.click(at, button))) changed++; }); }
 

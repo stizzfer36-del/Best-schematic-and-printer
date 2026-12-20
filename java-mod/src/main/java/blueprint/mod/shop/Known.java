@@ -15,6 +15,7 @@ public final class Known {
 	/** Set when something changed, so that it gets saved. */
 	boolean dirty; /** The way that was gone to what is open now. */ String here = ""; private Boolean comma; java.util.function.LongSupplier clock = System::currentTimeMillis;
 
+	public boolean dirty() { return dirty; } public void saved() { dirty = false; }
 	public String is(String part) { Part p = parts.get(part); return p != null && p.sure >= ENOUGH ? p.is : null; }
 	double sure(String part) { Part p = parts.get(part); return p == null ? 0 : p.sure; }
 	/** Something was seen that says so. Seen again it gets surer; the opposite replaces it when the old one is not surer. */
