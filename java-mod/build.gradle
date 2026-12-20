@@ -1,5 +1,5 @@
 plugins { id 'net.fabricmc.fabric-loom' version "${loom_version}" }
-// One source for all game versions. versions/<mc>.properties names the Fabric API and the folder with what differs (src/mc-*: Mc and McScreen).
+// One source for all game versions. versions/<mc>.properties names the Fabric API and the folder with what differs (src/mc-*: Mc and McScreen; src/gametest-*: tests only).
 def mcFile = file("versions/${mc}.properties")
 if (!mcFile.exists()) throw new GradleException("no versions/${mc}.properties: known are " + file('versions').list().collect { it - '.properties' }.sort())
 def known = new Properties(); mcFile.withInputStream { known.load(it) }
@@ -12,6 +12,7 @@ dependencies {
 }
 // eula is deliberately false: accepting it is the owner's step.
 fabricApi { configureTests { createSourceSet = true; modId = 'blueprintmod-test'; enableGameTests = false; enableClientGameTests = true; eula = false } }
+sourceSets.gametest.java.srcDir "src/${known.test_source}/java" // how the test game keeps its window hidden
 tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
 // Each jar accepts exactly the game version it was built for.
 def about = [version: "${mod_version}".toString(), minecraft: "${mc}".toString()]
