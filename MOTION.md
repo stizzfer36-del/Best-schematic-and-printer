@@ -94,5 +94,5 @@ expected against walked. Every choice is in `decisions.jsonl` ("choice"). 0 = al
 ## Mistakes on purpose (off unless switched on)
 Three kinds: looks a little past the block and comes back; holds a key a moment too long at a stop and steps back; clicks into
 the air a moment early. 12 to 24 s apart, never the same kind twice running, never on a platform, a pillar or at an edge. Only
-in a single-player world that is not open to others; everywhere else the switch does nothing and the menu says why.
+in a single-player world that is not open to others; everywhere else the switch does nothing; `printer.mistakesOff()` gives the reason for the menu (not shown there yet).
 Logged in `decisions.jsonl` as "mistake on purpose".
