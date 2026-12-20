@@ -26,7 +26,7 @@ final class Parts {
 	static final class Title extends Plain {
 		final Font font; int deep;
 		Title(Font f, Component c, int w) { super(w, 11, c); font = f; active = false; }
-		@Override protected void extractWidgetRenderState(GuiGraphicsExtractor g) { g.fill(getX() - 3, getY() - 2, getRight() + 3, getY() + deep + 2, 0x70000000); g.fill(getX() - 3, getY() - 2, getX() - 2, getY() + deep + 2, 0xFF2C7FB8); g.text(font, HudPanel.cut(font, getMessage().getString(), getWidth()), getX(), getY(), 0xFF8FDCFF); }
+		@Override protected void extractWidgetRenderState(GuiGraphicsExtractor g) { g.fill(getX() - 3, getY() - 2, getRight() + 3, getY() + deep + 2, 0xA0101418); g.fill(getX() - 3, getY() - 2, getX() - 2, getY() + deep + 2, 0xFF2C7FB8); g.text(font, HudPanel.cut(font, getMessage().getString(), getWidth()), getX(), getY(), 0xFF8FDCFF); }
 	}
 	/** What the colours of the ghost mean, with the same patterns. */
 	static final class Legend extends Plain {
@@ -48,7 +48,7 @@ final class Parts {
 		ListArea(int w, int h, int rows, int high, Component name, Draw draw) { super(0, 0, w, h, name, defaultSettings(high)); this.rows = rows; this.high = high; this.draw = draw; }
 		@Override protected int contentHeight() { return rows * high + 6; }
 		@Override protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
-			g.fill(getX(), getY(), getRight(), getBottom(), 0x70000000); g.enableScissor(getX(), getY() + 1, getRight(), getBottom() - 1);
+			g.fill(getX(), getY(), getRight(), getBottom(), 0xC0101418); g.enableScissor(getX(), getY() + 1, getRight(), getBottom() - 1);
 			int in = getWidth() - 8 - (scrollable() ? scrollbarWidth() + 2 : 0); for (int i = 0; i < rows; i++) { int y = getY() + 3 + i * high - (int) scrollAmount(); if (y + high > getY() && y < getBottom()) draw.row(g, i, getX() + 4, y, in, isMouseOver(g.mouseX(), g.mouseY()) && g.mouseY() >= y && g.mouseY() < y + high); }
 			g.disableScissor(); extractScrollbar(g);
 		}

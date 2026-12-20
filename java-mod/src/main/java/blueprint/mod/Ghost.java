@@ -47,7 +47,7 @@ public final class Ghost {
 	/** One mesh on the graphics card. */
 	private record Mesh(GpuBuffer buffer, PrimitiveTopology topology, int indices) implements AutoCloseable { @Override public void close() { buffer.close(); } }
 	private static final class Part {
-		final BlockPos base; final BlockState[] want = new BlockState[4096]; int[] cells = new int[256]; int n; volatile byte[] diff = new byte[4096]; boolean checked, dirty, building; Mesh blocks, marks, lines; GpuBufferSlice still, moved;
+		final BlockPos base; final BlockState[] want = new BlockState[4096]; int[] cells = new int[256]; int n; volatile byte[] diff = new byte[4096]; boolean checked, dirty, building; Mesh blocks, marks, lines; GpuBufferSlice still, moved, faint;
 		final int[] count = new int[DIFFS.length]; final int[] missing = new int[16], wanted = new int[16]; final Map<Item, int[]> need = new HashMap<>();
 		Part(BlockPos base) { this.base = base; Arrays.fill(diff, (byte) Placement.Diff.UNVERIFIED.ordinal()); }
 		void add(BlockPos p, BlockState s) { int i = (p.getY() & 15) << 8 | (p.getZ() & 15) << 4 | p.getX() & 15; if (want[i] == null) { if (n == cells.length) cells = Arrays.copyOf(cells, n * 2); cells[n++] = i; } want[i] = s; if (!s.isAir()) wanted[i >> 8]++; }
@@ -72,8 +72,8 @@ public final class Ghost {
 	private static RenderPipeline block(String name, boolean blend) { return with(name, "core/block", DefaultVertexFormat.BLOCK, PrimitiveTopology.QUADS, blend, CompareOp.GREATER_THAN_OR_EQUAL, !blend).withBindGroupLayout(BindGroupLayouts.FOG).withBindGroupLayout(BindGroupLayouts.SAMPLER0).withBindGroupLayout(BindGroupLayouts.SAMPLER2).withShaderDefine("ALPHA_CUTOUT", .1f).build(); }
 	/** First only the depth, then the colour of what is in front: a ghost never shows its own inside, and nothing needs sorting. */
 	private static final RenderPipeline DEPTH = block("ghost_depth", false), COLOR = block("ghost_color", true),
-		MARK = with("ghost_mark", "core/position_color", DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS, true, CompareOp.GREATER_THAN_OR_EQUAL, false).withCull(false).build(),
-		BEHIND = with("ghost_mark_behind", "core/position_color", DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS, true, CompareOp.ALWAYS_PASS, false).withCull(false).build(),
+		MARK = with("ghost_mark", "core/position_color", DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS, true, CompareOp.GREATER_THAN_OR_EQUAL, false).build(),
+		BEHIND = with("ghost_mark_behind", "core/position_color", DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS, true, CompareOp.ALWAYS_PASS, false).build(),
 		LINE = with("ghost_line", "core/rendertype_lines", DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH, PrimitiveTopology.LINES, true, CompareOp.GREATER_THAN_OR_EQUAL, false).withBindGroupLayout(BindGroupLayouts.FOG).withCull(false).build();
 
 	public void register() {
@@ -94,7 +94,7 @@ public final class Ghost {
 		int lines = 0; Matrix4f view = RenderSystem.getModelViewMatrixCopy(); var data = RenderSystem.getDynamicUniforms();
 		for (Part p : l) {
 			float x = (float) (p.base.getX() - cam.pos.x), y = (float) (p.base.getY() - cam.pos.y), z = (float) (p.base.getZ() - cam.pos.z);
-			p.still = data.writeTransform(new Matrix4f(view), new Vector4f(1, 1, 1, 1), new Vector3f(x, y, z), new Matrix4f()); p.moved = p.marks == null && p.lines == null ? null : data.writeTransform(new Matrix4f(view).translate(x, y, z));
+			p.still = data.writeTransform(new Matrix4f(view), new Vector4f(1, 1, 1, 1), new Vector3f(x, y, z), new Matrix4f()); p.moved = p.marks == null && p.lines == null ? null : data.writeTransform(new Matrix4f(view).translate(x, y, z)); p.faint = p.marks == null ? null : data.writeTransform(new Matrix4f(view).translate(x, y, z), new Vector4f(1, 1, 1, .3f), new Vector3f(), new Matrix4f()); // weaker where something stands in front
 			if (p.lines != null) lines = java.lang.Math.max(lines, p.lines.indices);
 		}
 		if (lines > 0) RenderSystem.getSequentialBuffer(PrimitiveTopology.LINES).getBuffer(lines); seen = l;
@@ -105,7 +105,7 @@ public final class Ghost {
 		var textures = RenderTypes.translucentMovingBlock().prepare().textures();
 		for (RenderPipeline r : List.of(DEPTH, COLOR)) { use(pass, r, PrimitiveTopology.QUADS); for (var t : textures) pass.setUniform(t.name(), t.textureView(), t.sampler()); for (Part p : seen) mesh(pass, p.blocks, p.still); }
 		if (seen.stream().anyMatch(p -> p.lines != null)) { use(pass, LINE, PrimitiveTopology.LINES); int n = 0; for (Part p : seen) if (n++ < 200 && p.lines != null) mesh(pass, p.lines, p.moved); }
-		if (seen.stream().anyMatch(p -> p.marks != null)) for (RenderPipeline r : List.of(BEHIND, MARK)) { use(pass, r, PrimitiveTopology.QUADS); for (Part p : seen) if (p.marks != null) mesh(pass, p.marks, p.moved); }
+		if (seen.stream().anyMatch(p -> p.marks != null)) for (RenderPipeline r : List.of(BEHIND, MARK)) { use(pass, r, PrimitiveTopology.QUADS); for (Part p : seen) if (p.marks != null) mesh(pass, p.marks, r == BEHIND ? p.faint : p.moved); }
 		pass.popDebugGroup();
 	}
 	private static void use(RenderPass pass, RenderPipeline r, PrimitiveTopology t) { pass.setPipeline(RenderSystem.getCompiledPipeline(r, pass.activeSubpass())); RenderSystem.bindDefaultUniforms(pass); var i = RenderSystem.getSequentialBuffer(t); pass.setIndexBuffer(i.getBuffer(), i.type()); }
@@ -208,7 +208,7 @@ public final class Ghost {
 		for (Direction d : Direction.values()) { float[][] c = side(a, d); int color = 0xB0000000 | tint(0xFFFFFF, shade(d)); for (float[] v : c) { float u = d.getAxis() == Direction.Axis.X ? v[2] : v[0], w = d.getAxis() == Direction.Axis.Y ? v[2] : 1 - v[1]; b.addVertex(x + v[0], y + v[1], z + v[2]).setColor(color).setUv(t.getU(u), t.getV(w)).setLight(FULL_LIGHT); } }
 	}
 	/** The pattern of one kind of mistake on a side that is 1 by 1: strips given by their corners. The menu's legend draws the same strips. */
-	static final float[][] CROSS = {{0, .13f, .13f, 0, 1, .87f, .87f, 1}, {.87f, 0, 1, .13f, .13f, 1, 0, .87f}}, STRIPES = {{0, .28f, 0, .52f, .48f, 1, .72f, 1}, {.28f, 0, .52f, 0, 1, .48f, 1, .72f}}, BAR = {{.18f, .38f, .82f, .38f, .82f, .62f, .18f, .62f}};
+	static final float[][] CROSS = {{0, .13f, .13f, 0, 1, .87f, .87f, 1}, {.87f, 0, 1, .13f, .13f, 1, 0, .87f}}, STRIPES = {{.72f, 1, .48f, 1, 0, .52f, 0, .28f}, {.28f, 0, .52f, 0, 1, .48f, 1, .72f}}, BAR = {{.18f, .38f, .82f, .38f, .82f, .62f, .18f, .62f}};
 	static float[][] pattern(Placement.Diff d) { return d == Placement.Diff.WRONG ? CROSS : d == Placement.Diff.STATE ? STRIPES : BAR; }
 	static int color(Placement.Diff d) { return d == Placement.Diff.WRONG ? WRONG : d == Placement.Diff.STATE ? TURNED : EXTRA; }
 	private static void mark(BufferBuilder b, BufferBuilder lines, AABB a, float x, float y, float z, Placement.Diff d) {
