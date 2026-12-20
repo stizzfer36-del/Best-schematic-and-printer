@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, statfsSync, readdirSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { freemem, totalmem } from 'node:os';
+import { freemem, totalmem, setPriority, constants } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -45,6 +45,7 @@ function doctor() {
   return Object.values(hashes).every(v => v === 'ok') ? 0 : 1;
 }
 function run(a) {
+  try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch {} // the test game takes this over: the owner comes first
   const free = slot(); process.on('exit', free); const key = `${a.edition}/${a.backend}`, st = status()[key];
   if (!st) { console.error(`unknown target ${key}`); return 2; }
   if (!st.ready) { console.error(`BLOCKED ${key}: ${st.why}`); return 3; }
