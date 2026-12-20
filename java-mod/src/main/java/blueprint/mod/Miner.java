@@ -44,6 +44,7 @@ final class Miner {
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		BlockState ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
+		if (j.count(Items.TORCH) < 16) pick.craftTorches(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
 		if (pick.tool(ore) < 0) throw new Home("needs a pickaxe that can mine " + target.key() + " and is not worn out"); if (j.count(Items.TORCH) < 8) pick.craftTorches(); if (j.count(Items.TORCH) == 0) throw new Home("needs torches, or coal and sticks: without light nothing can be seen down there");
 	}
 
@@ -103,17 +104,19 @@ final class Miner {
 	boolean follow(List<BlockPos> path) {
 		int i = 0;
 		for (int guard = 0; i < path.size() - 1 && guard < path.size() * 3; guard++) {
-			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) { pick.why = "off the way at " + me.toShortString(); return false; } i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
+			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) return off("off the way at " + me.toShortString()); i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
 			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); if (!walk(path.get(k))) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
 			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 2; light();
 			while (far < most && i + far + 1 < path.size() && Shaft.way(path.get(i + far), path.get(i + far + 1)) == d && path.get(i + far + 1).getY() - path.get(i + far).getY() == dy) far++;
 			LinkedHashSet<BlockPos> need = new LinkedHashSet<>(); for (int m = i; m < i + far; m++) { need.addAll(Shaft.cells(path.get(m), path.get(m + 1))); if (m + 2 < path.size() && path.get(m + 2).getY() > path.get(m + 1).getY()) need.add(path.get(m + 1).above(2)); }
 			if (!clear(need, Shaft.cells(path.get(i), path.get(i + 1)))) return false; BlockPos b = path.get(i + 1);
-			if (!shaft.floor(b)) { if (s.get(b.below()) == null) glance(b.below()); if (!shaft.floor(b) && s.get(b.below()) != null && (!pick.put(b.below()) || !shaft.floor(b))) { shaft.noFill.add(b.below()); pick.why = "no floor at " + b.toShortString(); return false; } }
-			if (!shaft.walks(path.get(i), b)) { if (s.get(b.below()) == null && guard > 3) { light(); if (s.get(b.below()) == null) { pick.why = "too dark to see the floor"; return false; } } for (BlockPos c : Shaft.cells(path.get(i), b)) if (!s.knows(c)) glance(c); if (!shaft.walks(path.get(i), b)) { pick.why = "cannot step to " + b.toShortString(); if (guard > 6) return false; } }
+			if (!shaft.floor(b)) { if (s.get(b.below()) == null) glance(b.below()); if (!shaft.floor(b) && s.get(b.below()) != null && (!pick.put(b.below()) || !shaft.floor(b))) { shaft.noFill.add(b.below()); return off("no floor at " + b.toShortString()); } }
+			if (!shaft.walks(path.get(i), b)) { if (s.get(b.below()) == null) { glance(b.below()); if (s.get(b.below()) == null && light(b.below()) < 2 && j.count(Items.TORCH) > 0) { pick.torch(heading); j.ticks(2); glance(b.below()); } if (s.get(b.below()) == null) return off("too dark to see the floor at " + b.below().toShortString() + ", light " + light(b.below()) + " " + light(b)); } for (BlockPos c : Shaft.cells(path.get(i), b)) if (!s.knows(c)) glance(c); if (!shaft.walks(path.get(i), b)) return off("cannot step to " + b.toShortString()); }
 		}
 		return j.feet().equals(path.getLast());
 	}
+	/** Notes why a way was given up. */
+	private boolean off(String why) { pick.no(why); return false; }
 	private void glance(BlockPos c) { Vec3 d = Vec3.atCenterOf(c).subtract(j.mc.player.getEyePosition()); j.turn((float) Printer.Job.yaw(d.x, d.z), (float) Printer.Job.pitch(d), 30, 3); j.tick(); s.into(j.mc, c); }
 	/** Opens these cells as far as they can be reached from here, the next one always the one that needs the least turning. True when those that matter now are open and dry. */
 	boolean clear(Collection<BlockPos> cells, Collection<BlockPos> must) {
@@ -121,7 +124,7 @@ final class Miner {
 		while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) log.add("shut " + best.toShortString() + ": " + pick.why); } }
 		for (BlockPos c : must) if (!shaft.open(c)) { if (pick.why.isEmpty()) pick.why = "could not open " + c.toShortString(); return false; } return dry;
 	}
-	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) { pick.why = "no way to walk to " + to.toShortString(); return false; } boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
+	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
 	/** To this cell, on known ways when there are any, through the rock when that is shorter. */
 	boolean go(BlockPos to) { return go(to::equals, Shaft.to(to), 1 << 20); }
 	boolean go(Predicate<BlockPos> goal, ToIntFunction<BlockPos> far, int limit) {
@@ -167,10 +170,10 @@ final class Miner {
 
 	// ---- down, and the tunnels ----
 	void down() {
-		int y = plan.level(); j.say("go down", "to level " + y); ToIntFunction<BlockPos> far = shaft.toLevel(y); int tries = 0;
+		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0;
 		while (j.feet().getY() != y) {
-			chores(); BlockPos me = j.feet(); List<BlockPos> path = shaft.find(me, c -> c.getY() == y, far, true, 12000, 1 << 20);
-			if (path == null || !calmly(() -> follow(path))) { if (++tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
+			chores(); BlockPos me = j.feet(); List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; } // in pieces: further down nothing is known yet
+			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (++tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
 			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
 		}
 	}

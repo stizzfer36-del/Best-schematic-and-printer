@@ -83,6 +83,8 @@ public final class Printer {
 
 	Printer(Permission permission, Path log) { this.permission = permission; this.log = log; }
 	public boolean on() { return job != null; }
+	/** A build from a blueprint is under way: what it lacks may be got by itself. */
+	boolean gathers() { Job j = job; return j != null && (j.pl != null || j.survival.active); }
 
 	/** Every drawn frame, and at least once per tick when the display is hidden. Only while a job runs; the worker is parked then. */
 	public void frame(Minecraft mc) {

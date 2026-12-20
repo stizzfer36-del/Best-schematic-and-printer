@@ -29,7 +29,7 @@ final class Pick {
 
 	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
-	private boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
+	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
 	// ---- tools ----
 	static int level(ItemStack t, ResourceKey<Enchantment> of) { for (var e : t.getEnchantments().entrySet()) if (e.getKey().is(of)) return e.getIntValue(); return 0; }

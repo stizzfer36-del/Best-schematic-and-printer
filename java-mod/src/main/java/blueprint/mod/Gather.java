@@ -210,7 +210,7 @@ final class Gather {
 	/** Blocks with this drop (or logs) that the character has seen. Only the quarry the owner marked is gone through cell by cell: there everything goes. */
 	List<BlockPos> candidates(Item need,boolean logs){
 		List<BlockPos> out=new ArrayList<>();
-		boolean local=j.survival.active&&!ready();
+		boolean local=(j.survival.active||roam)&&!ready();
 		if(!local&&!ready())return out;
 		var at=j.feet();
 		if(need==null&&!logs){
@@ -221,12 +221,25 @@ final class Gather {
 		}
 		for(var p:j.sight.all(s->logs?s.is(BlockTags.LOGS):drop(s)==need)){
 			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(at)>(local?64:48)||!safe(p))continue;
-			if(local?j.survival.stations.contains(p):!insideMarked(p))continue;
+			if(local?j.survival.stations.contains(p)||made(p):!insideMarked(p))continue;
 			if(local&&j.sight.get(p).is(BlockTags.LOGS)&&!j.survival.tree(p))continue;
 			out.add(p);
 		}
 		out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
 		return out;
+	}
+	/** Gathering for a build without a marked area: only what is wild. */
+	boolean roam;
+	/** Blocks that people make or put down. */
+	static boolean madeBlock(net.minecraft.world.level.block.state.BlockState b){
+		return b.is(BlockTags.PLANKS)||b.is(BlockTags.WOOL)||b.is(BlockTags.BEDS)||b.is(BlockTags.DOORS)||b.is(BlockTags.FENCES)||b.is(BlockTags.WALLS)||b.is(BlockTags.STAIRS)||b.is(BlockTags.SLABS)||b.is(BlockTags.SIGNS)||b.is(BlockTags.TRAPDOORS)
+			||b.is(Blocks.CHEST)||b.is(Blocks.BARREL)||b.is(Blocks.FURNACE)||b.is(Blocks.CRAFTING_TABLE)||b.is(Blocks.TORCH)||b.is(Blocks.WALL_TORCH)||b.is(Blocks.FARMLAND)||b.is(Blocks.BRICKS)||b.is(Blocks.STONE_BRICKS)||b.is(Blocks.GLASS)||b.is(Blocks.GLASS_PANE)||b.is(Blocks.LANTERN)||b.is(Blocks.LADDER)||b.is(Blocks.SMOOTH_STONE)||b.is(Blocks.DIRT_PATH)||b.is(Blocks.HAY_BLOCK);
+	}
+	/** Looks like somebody's work: a made block close by, or part of the owner's build. Left alone. */
+	boolean made(BlockPos p){
+		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
+		for(var q:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,3,3))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q))return true;}
+		return false;
 	}
 	private BlockPos looked;private long lookedAt=-9999;
 	/** Turns once round on the spot, as anybody does who looks for something. False: did that here already. */
@@ -261,9 +274,13 @@ final class Gather {
 		if((!auto&&!j.survival.active)||busy)return false;busy=true;
 		try{return j.survival.huntFood()||obtain(Items.CARROT,1,0)||obtain(Items.POTATO,1,0);}finally{busy=false;}
 	}
+	/** Something the build needs is in no chest and not in the bag. In survival it is got by itself, when the character is ready for the trip; otherwise it says what is missing and stops. */
 	boolean fetch(){
-		if((!auto&&!j.survival.active)||busy||j.shortOf==null)return false;
-		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;
+		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers())return false;
+		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf);
+		if(!miss.isEmpty()){Ready.tell(j,"Needs "+Math.max(1,j.shortBy)+" more "+new ItemStack(j.shortOf).getHoverName().getString()+". To get it "+(trip==Ready.Trip.SURFACE?"near home":"under ground")+" it is missing: "+String.join(", ",miss));return false;}
+		if(ore!=null)return mine(ore);
+		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;roam=true;
 		try{
 			int minimum=Math.max(1,j.shortBy);
 			if(j.survival.active){
@@ -272,7 +289,14 @@ final class Gather {
 			}
 			if(j.count(j.shortOf)<minimum&&!obtain(j.shortOf,minimum,0))return false;
 			j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));return true;
-		}finally{busy=false;Planner.seen=seen;}
+		}finally{busy=false;Planner.seen=seen;roam=false;}
+	}
+	/** Ore for the build: the miner goes for it from here and comes back to this spot. */
+	private boolean mine(Ore ore){
+		busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
+		try{int need=Math.max(1,j.shortBy)-j.count(j.shortOf);Miner.target=ore;Miner.amount=Math.max(need,1);Miner.back=true;j.say("go mining",ore.key()+" for the build");String end=j.miner.run();j.say("back from mining",end);
+			if(j.count(j.shortOf)<Math.max(1,j.shortBy))return false;j.shortOf=null;j.shortBy=0;return true;}
+		finally{busy=false;j.home=home;Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
 	}
 	private static Item item(String name){
 		for(Item i:BuiltInRegistries.ITEM)if(BuiltInRegistries.ITEM.getKey(i).toString().equals("minecraft:"+name))return i;

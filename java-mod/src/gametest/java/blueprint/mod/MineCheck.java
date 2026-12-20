@@ -52,7 +52,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	String stats() { return ctx.computeOnClient(c -> { Sight s = Sight.of(c); return s.cells.size() + " cells known, sees " + (int) Sight.far(c) + " blocks, " + (s.rays == 0 ? 0 : s.cost / s.rays) + " ns per ray"; }); }
 
 	/** A small start chamber in the rock at the level of the tunnels, the character looking south, with what a miner carries. */
-	void rock(String... more) { stone(); cmd("fill 0 -56 0 0 -55 0 air", "setblock 0 -55 0 air"); cmd(more); cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16"); go(); tp(.5, -56, .5, 0, 20); }
+	void rock(String... more) { stone(); cmd("fill 0 -56 0 0 -55 0 air", "setblock 0 -55 0 air"); cmd(more); cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16", "item replace entity @a armor.head with iron_helmet", "item replace entity @a armor.chest with iron_chestplate", "item replace entity @a armor.legs with iron_leggings", "item replace entity @a armor.feet with iron_boots", "item replace entity @a weapon.offhand with totem_of_undying"); go(); tp(.5, -56, .5, 0, 20); }
 	/** Mines with this plan until it ends by itself. */
 	String mine(MinePlan plan, int amount, int ticks) { return mine(plan, amount, ticks, () -> { }); }
 	String mine(MinePlan plan, int amount, int ticks, Runnable each) {
@@ -67,7 +67,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 
 	void down() {
 		stone(); for (int x = -14; x <= 14; x += 5) for (int z = -14; z <= 38; z += 5) cmd("setblock " + x + " -40 " + z + " lava", "setblock " + (x + 2) + " -46 " + (z + 2) + " water", "setblock " + (x + 1) + " -36 " + (z + 3) + " gravel");
-		cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16", "setblock 4 -53 16 diamond_ore"); go(); tp(.5, -29, .5, 0, 20); int[] low = {0}; float[] hurt = {20};
+		cmd("give @a iron_pickaxe", "give @a torch 64", "give @a cobblestone 32", "give @a bread 16", "item replace entity @a armor.head with iron_helmet", "item replace entity @a armor.chest with iron_chestplate", "item replace entity @a armor.legs with iron_leggings", "item replace entity @a armor.feet with iron_boots", "item replace entity @a weapon.offhand with totem_of_undying", "setblock 4 -53 16 diamond_ore"); go(); tp(.5, -29, .5, 0, 20); int[] low = {0}; float[] hurt = {20};
 		String end = mine(new MinePlan(-56, 3, 12, true, 0, "test"), 64, 2400, () -> { low[0] = Math.min(low[0], ctx.computeOnClient(c -> c.player.getBlockY())); hurt[0] = Math.min(hurt[0], health()); if (low[0] <= -56) ctx.runOnClient(c -> Miner.amount = 0); });
 		check.is("down_level", low[0] == -56, "lowest " + low[0] + "; " + end); check.is("down_unhurt", hurt[0] >= 20, "lowest health " + hurt[0]); check.is("down_back", end.contains("home again"), end);
 	}
