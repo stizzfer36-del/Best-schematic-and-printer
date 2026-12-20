@@ -11,7 +11,7 @@ public abstract class Practice {
 	public interface Act { void on(int button); }
 	public static final class Box { public final String title; public final Stack[] item; final Act[] act; public Box(String title, int size) { this.title = title; item = new Stack[size]; act = new Act[size]; } public Box put(int at, Stack s, Act a) { item[at] = s; act[at] = a; return this; } }
 	/** One listing. price is always for all of it. look: what is written on it when it is not what it seems. */
-	public static final class Lot { public final String id, who; public final int n; public final double price; public final Stack real; public boolean gone; public Lot(String id, int n, double price, String who, Stack real) { this.id = id; this.n = n; this.price = price; this.who = who; this.real = real; } boolean good() { return real.plain(); } }
+	public static final class Lot { public final String id, who; public final int n; public double price; public final Stack real; public boolean gone; public Lot(String id, int n, double price, String who, Stack real) { this.id = id; this.n = n; this.price = price; this.who = who; this.real = real; } boolean good() { return real.plain(); } }
 
 	/** A dialog as the game has them: text, shown items, fields, buttons. A button gets what is filled in, by the name of the field. */
 	public interface Say { void on(Map<String, String> v); }
