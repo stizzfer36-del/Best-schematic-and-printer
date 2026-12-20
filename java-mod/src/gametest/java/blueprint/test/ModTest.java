@@ -357,10 +357,10 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	private void gates() {
-		Printer pr = BlueprintMod.printer; TestWorldSave saveA; String file = "tiny.nbt"; Map<BlockPos, BlockState> want;
+		Printer pr = BlueprintMod.printer; int inputsBeforeVisit = pr.inputs; TestWorldSave saveA; String file = "tiny.nbt"; Map<BlockPos, BlockState> want;
 		try (TestSingleplayerContext a = world()) {
 			saveA = a.getWorldSave(); importIt(file, false); give(a, 0); want = Map.copyOf(BlueprintMod.placement.visible);
-			check("own_world_ticked_by_itself", ctx.computeOnClient(c -> BlueprintMod.permission.allowed()) && !pr.on() && pr.inputs == 0, "ticked, nothing started"); ctx.runOnClient(c -> { BlueprintMod.permission.set(false); blueprint.mod.PermissionCheck.again(BlueprintMod.permission); }); check("tick_taken_away_stays_away", !ctx.computeOnClient(c -> BlueprintMod.permission.allowed()), "after coming back");
+			check("own_world_ticked_by_itself", ctx.computeOnClient(c -> BlueprintMod.permission.allowed()) && !pr.on() && pr.inputs == inputsBeforeVisit, "inputs before and after visit: " + inputsBeforeVisit + ", " + pr.inputs); ctx.runOnClient(c -> { BlueprintMod.permission.set(false); blueprint.mod.PermissionCheck.again(BlueprintMod.permission); }); check("tick_taken_away_stays_away", !ctx.computeOnClient(c -> BlueprintMod.permission.allowed()), "after coming back");
 			check("servers_start_unticked", blueprint.mod.PermissionCheck.serversUnticked(), "server, Realm and LAN places"); menu(); check("start_disabled_until_ticked", !find("Start Printer").active, "button inactive"); closeMenu();
 			int before = pr.inputs; boolean forced = ctx.computeOnClient(c -> pr.start(BlueprintMod.placement)); ctx.waitTicks(5); check("unticked_zero_inputs", !forced && pr.inputs == before && idle(), pr.status + ", inputs=" + (pr.inputs - before));
 			menu(); if (!ctx.computeOnClient(c0 -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu(); check("tick_alone_does_not_start", !pr.on() && idle(), pr.status);
