@@ -45,7 +45,7 @@ public final class Placement {
 		return partA == null || partB == null || p.getX() >= Math.min(partA.getX(), partB.getX()) && p.getX() <= Math.max(partA.getX(), partB.getX()) && p.getZ() >= Math.min(partA.getZ(), partB.getZ()) && p.getZ() <= Math.max(partA.getZ(), partB.getZ());
 	}
 	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
-	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock); }
+	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock) || Steps.grown(now, want); }
 
 	/** Unloaded is its own answer, never air. */
 	public static Diff diff(Level l, BlockPos p, BlockState want) {
@@ -72,9 +72,10 @@ public final class Placement {
 	}
 	public Map<Item, Integer> materials(Level l) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
-		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = s.getBlock().asItem(); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
+		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
 		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(l.getBlockState(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
+		if (visible.values().stream().anyMatch(s -> s.is(Blocks.FARMLAND))) m.merge(Items.IRON_HOE, 1, Integer::sum); if (visible.values().stream().anyMatch(s -> s.is(Blocks.DIRT_PATH))) m.merge(Items.IRON_SHOVEL, 1, Integer::sum); // any hoe or shovel will do
 		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
 		return m;
 	}
