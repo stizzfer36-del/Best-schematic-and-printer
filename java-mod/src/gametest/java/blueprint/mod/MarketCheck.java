@@ -34,7 +34,8 @@ public final class MarketCheck {
 		page("AUCTION HOUSE (Page 2/2)", 2, b); check.that("half_loaded_page_waits", Market.pages == 1, Market.pages); ctx.waitTicks(10); check.that("second_page_saved", Market.pages == 2, Market.pages);
 		page("Chest", 12, a); check.that("ordinary_chest_ignored", Market.pages == 2, Market.pages);
 		page("ORDERS (Page 1)", 12, item(Items.GUNPOWDER, 1, "$150 each", "Buyer: Max", "10/500 Delivered"), item(Items.GUNPOWDER, 1, "$900 each", "Buyer: Bo", "500/500 Delivered")); check.that("orders_saved", Market.pages == 3, Market.pages);
-		ctx.waitTicks(60);
+		// the bone says "Time left: 2s" and the recorder reads the clock of the PC, not game ticks: wait real time, also at ten times speed
+		long goneAt = System.currentTimeMillis() + 2600; while (System.currentTimeMillis() < goneAt) ctx.waitTick();
 		page("AUCTION HOUSE (Page 1/2)", 12, sword, d); page("AUCTION HOUSE (Page 2/2)", 12, b);
 		List<String> wire = List.copyOf(sent); List<String> bad = wire.stream().filter(n -> n.matches(".*(Click|Command|Chat|UseItem|PlayerAction|Interact|Swing|SetCarried|ContainerButton|PlaceRecipe).*")).toList();
 		check.that("nothing_sent", bad.isEmpty(), bad + " of " + new TreeSet<>(wire)); check.that("printer_untouched", BlueprintMod.printer.inputs == inputs && !BlueprintMod.printer.on(), BlueprintMod.printer.inputs - inputs);
