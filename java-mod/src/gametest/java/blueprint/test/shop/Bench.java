@@ -103,6 +103,7 @@ public final class Bench {
 	public static void main(String[] a) {
 		List<Supplier<Practice>> l = new ArrayList<>(); boolean away = a.length > 0 && a[0].equals("putaway"); if (away) { for (int i = 0; i < 3; i++) { int n = i; l.add(() -> PutAway.all().get(n)); } l.add(PutAwayDialog::new); } else { for (int i = 0; i < 6; i++) { int n = i; l.add(() -> Open.all().get(n)); } for (int i = 0; i < 5; i++) { int n = i; l.add(() -> OpenTalk.all().get(n)); } }
 		if (a.length > 0 && a[0].equals("hard")) { hard(l); return; }
+		if (a.length > 0 && a[0].equals("read")) { blueprint.mod.shop.ReadTest.run(); return; }
 		if (a.length > 0 && a[0].equals("live")) { Live.count(); return; }
 		int ok = 0, all = 0; for (var s : l) { String n = s.get().name(); if (!away && a.length > 0 && Arrays.stream(a).noneMatch(x -> n.startsWith(x + " "))) continue; all++; if (run(s, a.length > 0 && !away)) ok++; } System.out.println(ok + " of " + all + " passed");
 	}

@@ -30,7 +30,7 @@ public final class Danger {
 		}
 		double sum = p.sum(i); boolean tells = Text.has(say, BALANCE) && !Text.has(say, PRICE) && !Text.has(say, RISK); if (sum > 0 && !tells) d.sign((int) (65 + 35 * Math.min(1, sum / Math.max(1e-9, left))), "shows a sum of money, " + Shopper.money(sum)); else if (sum > 0) d.sign(35, "shows a sum, probably what the player has");
 		// words
-		if (Text.has(name, SELL) || Page.sells(say)) d.sign(85, "word for selling"); if (Text.has(name, RISK)) d.sign(80, "word for giving, paying or throwing away: " + name); else if (Text.has(say, RISK)) d.sign(65, "word for giving, paying or throwing away in its text"); if (Text.has(name, LIST)) d.sign(70, "word for putting something on offer");
+		if (Text.has(name, SELL) || Page.sells(say)) d.sign(85, "word for selling"); if (Text.has(name, RISK)) d.sign(80, "word for giving, paying or throwing away: " + name); else if (Text.has(say, RISK)) d.sign(65, "word for giving, paying or throwing away in its text"); if (Text.has(name, DELIVER)) d.sign(85, "word for handing something over"); if (Text.has(name, LIST)) d.sign(70, "word for putting something on offer");
 		boolean browse = Text.has(name, VIEW) || Text.has(name, SORT) || Text.has(name, OFFER); if (Text.has(name, ALL) && !browse && !Text.has(name, NEXT)) d.sign(60, "word for all"); if (Text.has(name, CLAIM)) d.sign(good > 0 ? 25 : 45, "word for fetching");
 		// a page that asks for a yes
 		boolean yes = Text.has(name, YES) && !Text.has(name, CLOSE), no = Text.has(name, NO); boolean back = Text.has(name, BACK), close = Text.has(name, CLOSE), asks = asks(p);
@@ -54,7 +54,7 @@ public final class Danger {
 	}
 	static Score command(String line, Known k) {
 		Danger d = new Danger(); String w = line.split(" ")[0]; if (k.burned("/" + w)) d.sign(100, "it cost something before"); String rest = line.substring(w.length());
-		if (Text.has(w, RISK) || split(w, RISK)) d.sign(95, "word for giving, paying or throwing away"); if (Text.has(w, SELL) || split(w, SELL) || Text.has(rest, SELL) || Text.has(rest, LIST)) d.sign(90, "word for selling");
+		if (Text.has(w, RISK) || split(w, RISK)) d.sign(95, "word for giving, paying or throwing away"); if (Text.has(w, DELIVER)) d.sign(90, "word for handing something over"); if (Text.has(w, SELL) || split(w, SELL) || Text.has(rest, SELL) || Text.has(rest, LIST)) d.sign(90, "word for selling");
 		if (k.goodElsewhere("/" + w) > 0) d.sign(5, "was used before and nothing was lost"); else if (Text.has(w, BALANCE)) d.sign(10, "shows the balance"); else if (Text.has(w, OFFER) || split(w, OFFER)) d.sign(20, "opens a shop"); else if (Text.has(w, BUY)) d.sign(28, "word for buying, alone it can buy nothing"); else if (Text.has(w, CLAIM)) d.sign(28, "fetches what is waiting"); else if (Text.has(w, ORDER)) d.sign(28, "opens what others want to have"); else d.sign(UNKNOWN, "nobody knows yet what it does"); return d.done();
 	}
 	/** "sellall", "playershop": a longer known word inside. */

@@ -28,6 +28,7 @@ final class Text {
 		OFFER("offer offers sale shop market store auction auctions auctionhouse ah bazaar bazar goods marketplace shops markt angebot angebote waren laden auktion auktionen auktionshaus marché marche boutique magasin offre offres ventes enchère enchères hdv tienda mercado subasta subastas ofertas oferta loja negozio mercato asta winkel veiling aanbod sklep rynek aukcje магазин аукцион dükkan pazar browse exchange trade trading"),
 		SHOP("shop shops store buy kaufen laden boutique tienda comprar comprare loja negozio winkel kopen sklep магазин dükkan acheter"),
 		ORDER("order orders ordered wanted request requests requested needs need needed deliver delivered delivery fill filled buyorder buyorders bestellung bestellungen gesucht gesuche auftrag aufträge liefern geliefert commande commandes demande demandes demandé cherché recherché livrer livré livrés pedido pedidos encargo encargos entregar entregado richiesta richieste ordine ordini gevraagd bestelling bestellingen leveren geleverd zamówienie zamówienia"),
+		DELIVER("deliver fulfill fulfil fill liefern livrer fournir entregar consegnare consegna leveren dostarcz teslim"),
 		SELL("sell selling sells sale? verkaufen verkaufe ankauf vendre vends vender venta vendi vendere verkopen verkoop inkoop sprzedaj sprzedać продать sat pays sellall sellhand payout"),
 		LIST("list listing listings create publish post auflisten einstellen inserieren créer déposer publicar crear creare pubblica plaatsen aanmaken wystaw"),
 		ALL("all everything whole entire alles alle ganz tout tous todo todos todas tutto tutti wszystko inventory inventar inventaire inventario"),
@@ -71,7 +72,7 @@ final class Text {
 		boolean is(double v) { return Math.abs(v - value) <= Math.max(step, Math.abs(v) * 1e-9) * 1.0001; }
 	}
 	private static final java.util.regex.Pattern NUM = java.util.regex.Pattern.compile("(?<![\\p{L}\\d.,])(\\d{1,3}(?:[ .,'’]\\d{3})+(?!\\d)(?:[.,]\\d{1,2}(?!\\d))?|\\d+(?:[.,]\\d+)?)(\\s?(?:mio|mrd|tsd|mln)|[kmbt]{1,2})?(?![\\p{L}\\d])"),
-		RATIO = java.util.regex.Pattern.compile("\\d[\\d.,]*\\s?[kmb]?\\s?(/|of|von|sur|de|di|van|aus|out of)\\s?\\d"), CLOCK = java.util.regex.Pattern.compile("\\d+\\s?(d|h|m|min|s|sec|std|days?|hours?|minutes?|seconds?|tage?|stunden?|jours?|heures?|días?|horas?|dagen|uur)\\b(?=.*\\d*\\s?(d|h|m|min|s|sec)\\b)|\\d:\\d\\d");
+		RATIO = java.util.regex.Pattern.compile("\\d[\\d.,]*\\s?[kmb]?\\s?(/|of|von|sur|de|di|van|aus|out of)\\s?\\d"), CLOCK = java.util.regex.Pattern.compile("\\d+\\s?(d|h|m|min|s|sec|std|days?|hours?|minutes?|seconds?|tage?|stunden?|jours?|heures?|días?|horas?|dagen|uur)\\b(?=.*\\d\\s?(d|h|m|min|s|sec)\\b)|\\d:\\d\\d");
 	/** comma: the decimal sign here is a comma. null: nobody knows yet. */
 	static List<Num> numbers(String raw, Boolean comma) {
 		String s = low(raw); List<Num> l = new ArrayList<>(); var m = NUM.matcher(s);
