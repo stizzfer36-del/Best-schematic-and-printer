@@ -827,29 +827,6 @@ public final class Printer {
 				if (use(p, step, here, true)) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 			} }
 		}
-		/** One pillar, all it is good for: first what can be clicked from this height, then one or more blocks higher for what is above, and only then down again. */
-		void fromUpHere(BlockPos t, BlockPos base, int up) {
-			Things.Thing g = things == null ? null : things.of.get(t); Set<BlockPos> no = new HashSet<>(); double yaw0 = mc.player.getYRot();
-			for (int n = 0; n < 60; n++) {
-				record Next(BlockPos p, BlockState step, int more, double key) {} Next best = null; BlockPos here = feet(); int max = Math.min(8 - up, count(HELPER.asItem()));
-				for (BlockPos p : g == null ? want.keySet() : g.cells) {
-					BlockState w = want.get(p), s = level.getBlockState(p); if (no.contains(p) || !s.isAir() || p.getY() - home.getY() < 2 || p.distSqr(here) > 60 || p.getX() == base.getX() && p.getZ() == base.getZ()) continue;
-					if (Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || w.getBlock() instanceof LiquidBlock || w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock || plant(w) || tries.getOrDefault(p, 0) >= 12 || count(w) == 0 || !w.canSurvive(level, p) || !ready(p) || Steps.falls(level, p, w) || !Steps.railSafe(level, p, w, want)) continue;
-					BlockState step = Steps.next(level, p, s, w); ItemStack stack = new ItemStack(Steps.item(w)); breathe();
-					for (int more = 0; more <= max && (best == null || more <= best.more); more++) {
-						if (more > 0 && (!level.getBlockState(here.above(more + 1)).isAir() || want.containsKey(here.above(more - 1)) || here.getY() + more > p.getY() + 3)) break;
-						if (Planner.aimFrom(level, mc.player, stack, p, step, here.above(more), mc.player.getEyePosition().add(0, more, 0), Planner.PLAN_REACH, true) == null) continue;
-						double key = (rank(p, w) << 8) + 16 * (p.getY() - home.getY()) + Math.abs(Mth.wrapDegrees(yaw(p.getX() - here.getX(), p.getZ() - here.getZ()) - yaw0)) / 30;
-						if (best == null || more < best.more || key < best.key) best = new Next(p, step, more, key); break;
-					}
-				}
-				if (best == null) return; BlockPos p = best.p; BlockState w = want.get(p); no.add(p);
-				if (closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w)) continue; Planner.Flood out = around(home, p, p); boolean way = false; // the pillar stands on its own base, so ask for the cells beside it
-				for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) for (int y = -1; y <= 1; y++) way |= out.contains(base.relative(d).above(y)); if (!way) continue;
-				if (best.more > 0) { note("scaffold grows", p, "stays up: " + name(w) + " needs " + best.more + " more"); if (!raise(best.more)) return; up += best.more; }
-				if (use(p, best.step, feet(), true)) { no.clear(); yaw0 = mc.player.getYRot(); why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
-			}
-		}
 		int count(Item it) { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(it)) n += s.getCount(); return n; }
 		boolean select(Item it) { int slot = hotbar(it); if (slot < 0) return false; if (mc.player.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]); return true; }
 
