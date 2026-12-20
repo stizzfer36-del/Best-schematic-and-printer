@@ -22,7 +22,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 
 	public void run() {
 		List<String> parts = List.of((System.getenv().getOrDefault("BP_PART", "").isBlank() ? "sight" : System.getenv("BP_PART")).split(","));
-		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); case "down" -> down(); case "vein" -> vein(); case "lava" -> lava(); case "gravel" -> gravel(); case "water" -> water(); case "cave" -> cave(); case "mob" -> mob(); case "full" -> full(); default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
+		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); case "down" -> down(); case "vein" -> vein(); case "lava" -> lava(); case "gravel" -> gravel(); case "water" -> water(); case "cave" -> cave(); case "mob" -> mob(); case "full" -> full(); case "iron" -> iron(); default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
 	}
 
 	void sight() {
@@ -92,6 +92,12 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	void cave() {
 		rock("fill -6 -59 7 6 -50 12 air", "setblock -4 -55 4 diamond_ore"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
 		check.is("cave_unhurt", hurt[0] >= 20 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end);
+	}
+	/** Iron in a cave: the miner for iron looks through caves it breaks into, and comes back. */
+	void iron() {
+		rock("fill -6 -59 7 6 -50 12 air", "fill 4 -59 12 4 -57 30 air", "setblock 5 -57 28 iron_ore", "setblock -6 -55 9 iron_ore"); float[] hurt = {20}; ctx.runOnClient(c -> Miner.method = Miner.Way.BEST);
+		long from = Speed.now(); ctx.runOnClient(c -> { Miner.plan0 = SMALL; Miner.target = Ore.IRON; Miner.amount = 2; Miner.back = true; Miner.others = true; printer.mine(); }); for (int i = 0; i < 6000 && printer.on(); i += 5) { ctx.waitTicks(5); hurt[0] = Math.min(hurt[0], health()); } if (printer.on()) ctx.runOnClient(c -> printer.stop("timeout"));
+		String end = printer.status; check.is("iron_cave", hurt[0] >= 20 && has(net.minecraft.world.item.Items.RAW_IRON) == 2 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end + " after " + (Speed.now() - from) / 1_000_000_000 + " game s");
 	}
 	void mob() {
 		rock("fill -6 -56 7 6 -52 12 air", "setblock 0 -56 10 torch", "setblock -4 -55 4 diamond_ore", "summon zombie 0.5 -56 11.5 {PersistenceRequired:1b}", "summon skeleton 3.5 -56 9.5 {PersistenceRequired:1b}"); float[] hurt = {20}; String end = mine(SMALL, 1, 6000, () -> hurt[0] = Math.min(hurt[0], health()));
