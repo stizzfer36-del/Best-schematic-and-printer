@@ -25,6 +25,10 @@ public final class Printer {
 	public static final Block HELPER = Blocks.DIRT;
 	/** Walking, turning, delays: what the player picked. */
 	public final Feel feel = new Feel();
+	/** For choosing among good ways and spots: the same number gives the same choices. 0 = a new one at each Start; it is in the log. */
+	public long seed;
+	/** For tests: walk from one of these to the next, under the same Start, Stop and permission rules, and build nothing. */
+	public List<BlockPos> trips;
 	/** Chooses a profile and the way of working that belongs to it. */
 	public void pick(Feel.Profile p) { feel.profile(p); fast = feel.flows(); }
 	/** What it is doing and why, for the screen and the log. */
@@ -110,7 +114,7 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> bad = new HashMap<>(), badHelp = new HashMap<>(), lookBad = new HashMap<>(); // spots that did not work out, per block
 		final Map<BlockPos, String> why = new LinkedHashMap<>();
 		volatile boolean dead;
-		final List<BlockPos> built = new ArrayList<>();
+		final List<BlockPos> built = new ArrayList<>(); final Routes routes = new Routes(seed != 0 ? seed : new Random().nextLong());
 		boolean inventory, climb; int raised; long turnStart; BlockPos home; int retries; String last = "", lookWhy = "";
 		int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
 
@@ -120,7 +124,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; String end = fast ? buildFast() : build(); releaseAll(); finish(end); }
+			try { waitTurn(); if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; lower(); if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); String end = trips != null ? travel() : fast ? buildFast() : build(); releaseAll(); finish(end); }
 			catch (Stopped e) { /* keys were already released by stop() */ }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
 		}
@@ -196,6 +200,11 @@ public final class Printer {
 			JsonObject o = new JsonObject(); var p = mc.player; o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("do", what); o.addProperty("why", reason); o.addProperty("at", String.format(Locale.ROOT, "%.2f %.2f %.2f", p.getX(), p.getY(), p.getZ())); notes.append(o).append('\n');
 			if (notes.length() > 60000) writeNotes();
 		}
+		void chose(JsonObject o) { o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); notes.append(o).append('\n'); }
+		private void chose(JsonObject o, String name, long n) { o.addProperty(name, n); chose(o); }
+		/** One of the spots found, each within the bound: by chance, the less used ones more likely. */
+		Planner.Click spot(List<Planner.Click> l, java.util.function.ToDoubleFunction<BlockPos> cost) { return routes.spot(l, Planner.Click::stance, l.stream().map(k -> cost.applyAsDouble(k.stance())).toList(), feel().vary(), this::chose); }
+		String travel() { int n = 0; for (BlockPos p : List.copyOf(trips)) { long from = age; boolean ok = walk(p, around(feet(), null, p)); JsonObject o = new JsonObject(); o.addProperty("trip", ++n); o.addProperty("ok", ok); o.addProperty("ticks", age - from); chose(o); if (!ok) return "incomplete: trip " + n + " did not arrive"; } return "complete"; }
 		/** A check that held something back or chose a spot, once per block and kind. "doing" stays as it is. */
 		void note(String check, BlockPos p, String what) {
 			if (!noted.add(check + p.asLong())) return; JsonObject o = new JsonObject(); o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("check", check); o.addProperty("block", p.toShortString()); o.addProperty("what", what); notes.append(o).append('\n');
@@ -219,11 +228,12 @@ public final class Printer {
 		boolean walk(BlockPos stance, Planner.Flood now) { return walk(stance, now, null); }
 		/** Follows the way with the camera free: it looks along the way, then at the work, and with work to do it already clicks while arriving. */
 		boolean walk(BlockPos stance, Planner.Flood now, Work work) {
-			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null;
-			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else release(mc.options.keyShift);
+			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
+			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
+			long set = age;
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(); boolean hop = false, ok = false; double whole = -1;
 			for (;;) {
-				while (at + 1 < path.size() && straight(path.get(at + 1), now)) { at++; spent = 0; }
+				while (at + 1 < path.size() && !(route != null && route.keep().contains(at) && flat(path.get(at)) > 1.2) && straight(path.get(at + 1), now)) { at++; spent = 0; }
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
 				double floor = Planner.floorY(level, cell), dx = cell.getX() + .5 - p.getX(), dz = cell.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz), dy = floor - p.getY(), slide = p.onGround() ? SLIDE : 3;
 				double ex = dx - v.x * slide, ez = dz - v.z * slide; boolean ground = p.onGround() && Math.abs(dy) < .6;
@@ -249,7 +259,11 @@ public final class Printer {
 				if (work != null && fast && ahead > 0 && shot == null && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
 				tick();
 			}
-			halt(); if (!ok) { ease(); shot = null; return false; }
+			halt(); if (!ok) { // this step, and the one it was really at, are not taken the same way again
+				BlockPos b = path.get(at), a = at == 0 ? now.from : path.get(at - 1), me = feet(); routes.failed(a, b, built.size()); int i = path.indexOf(me); if (i >= 0 && i + 1 < path.size()) routes.failed(me, path.get(i + 1), built.size()); else if (me.equals(now.from)) routes.failed(me, path.getFirst(), built.size());
+				JsonObject o = new JsonObject(); o.addProperty("failed", a.toShortString() + " -> " + b.toShortString()); o.addProperty("stuck", me.toShortString()); chose(o); ease(); shot = null; return false;
+			}
+			if (route != null && path.size() >= Routes.SHORT) { JsonObject o = new JsonObject(); o.addProperty("walked", (age - set) / 20.0); o.addProperty("expected", Math.round(route.time() * 100) / 100.0); chose(o); }
 			if (work == null || edge(stance)) { if (work != null) say("crouch", "open edge beside this spot"); hold(mc.options.keyShift); }
 			if (work == null) { ease(); ticks(fast ? 2 : 4); }
 			mark(stance); return true;
@@ -375,6 +389,7 @@ public final class Printer {
 			}
 		}
 
+		private double flat(BlockPos c) { return Math.hypot(c.getX() + .5 - mc.player.getX(), c.getZ() + .5 - mc.player.getZ()); }
 		/** Every cell the body would touch on a straight line is floor at the same height. */
 		boolean straight(BlockPos to, Planner.Flood now) {
 			double x = mc.player.getX(), z = mc.player.getZ(), dx = to.getX() + .5 - x, dz = to.getZ() + .5 - z, d = Math.hypot(dx, dz); int y = feet().getY(); if (to.getY() != y || d > 40) return false;
@@ -523,8 +538,8 @@ public final class Printer {
 				BlockPos off = null; for (BlockPos c : now.prev.keySet()) if (now.cost.get(c) > 1 && safe.contains(c) && !c.equals(t) && Planner.standable(level, c) && (off == null || now.cost.get(c) < now.cost.get(off))) off = c;
 				if (off != null && walk(off, now)) now = around(feet(), null, t);
 			}
-			Planner.Click plan = fast && counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
-			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe);
+			Planner.Flood now2 = now; Planner.Click plan = fast && counts ? busiest(stack, t, w, now, safe, tried) : null; int up = 0; if (plan != null) note("looked ahead", t, inReach);
+			if (plan == null) plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe, feel().vary(), l -> spot(l, c -> now2.cost.get(c)));
 			if (plan == null && Planner.scaffold(stack)) { Planner.crouching = false; try { plan = Planner.plan(level, mc.player, stack, t, w, now, safe, want.keySet(), tried, this::breathe); } finally { Planner.crouching = true; } } // standing, a click anywhere on the side of a column goes on top of it
 			if (plan == null && fast && counts && bridges && bridge(t, w, stack, now, safe)) return true;
 			if (plan == null && fast && counts && !freed.contains(t) && t.getY() - home.getY() > 2 && steps(t.getY(), t.getY() - 2, safe)) return fail(t, "aim", "stairs were needed first");
@@ -536,7 +551,7 @@ public final class Printer {
 			if (plan == null) bad.remove(t); else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance());
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
 			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = fast && counts && up == 0 ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
-			if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
+			if (there) routes.stood(plan.stance()); if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
 			if (up > 0 && !raise(up)) { lower(); return fail(t, "walk", "could not climb"); }
 			if (work != null) { // the first block of a group is checked together with the rest
 				long b = System.nanoTime(); stand(work); inSweep += System.nanoTime() - b;
@@ -800,8 +815,9 @@ public final class Printer {
 			Map<BlockPos, Double> value = new HashMap<>(); Map<BlockPos, Integer> seen = new HashMap<>();
 			for (BlockPos c : cells) { Vec3 e = Planner.eye(level, c, 0); int n = 0; for (BlockPos p : todo) { double d = Math.hypot(p.getX() + .5 - e.x, p.getZ() + .5 - e.z), h = e.y - p.getY(); if (d * d + h * h < 16 && (h > .4 && h < 1 ? d < 3 : h > 0 || d < 2)) n++; } value.put(c, (n + 1) / (now.cost.get(c) * 4.0 + 40 + 2.5 * n)); seen.put(c, n); }
 			cells.sort(Comparator.comparingDouble(c -> -value.get(c)));
-			for (int i = 0; i < cells.size() && i < 60; i++) { breathe(); BlockPos c = cells.get(i); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH, true); if (k != null) { inReach = seen.get(c) + " missing blocks of this layer near " + c.toShortString() + ", " + now.cost.get(c) + " steps away, out of " + cells.size() + " spots"; return k; } }
-			return null;
+			List<Planner.Click> good = new ArrayList<>(); double least = 0; int vary = feel().vary();
+			for (int i = 0; i < cells.size() && i < 60; i++) { BlockPos c = cells.get(i); if (!good.isEmpty() && (vary == 0 || good.size() >= 4 || value.get(c) < least)) break; breathe(); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH, true); if (k != null) { if (good.isEmpty()) least = value.get(c) / (1 + vary / 100.0); good.add(k); } }
+			if (good.isEmpty()) return null; Planner.Click k = spot(good, c -> 1 / value.get(c)); BlockPos c = k.stance(); inReach = seen.get(c) + " missing blocks of this layer near " + c.toShortString() + ", " + now.cost.get(c) + " steps away, out of " + cells.size() + " spots"; return k;
 		}
 		String inReach = "";
 		/** With p there, nobody could get away again from the spot where a missing piston next to it is placed from. */
