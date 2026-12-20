@@ -129,11 +129,11 @@ public final class ShopCheck {
 
 	/** list: numbers of shops, "gates", "slow", "away". */
 	public void run(String list) throws Exception {
-		for (String x : list.split("[ ,]+")) {
-			if (x.equals("gates")) gates(); else if (x.equals("build")) build(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) one(m, "put away ", false);
+		for (String x : list.split("[ ,]+")) try {
+			if (x.equals("gates")) gates(); else if (x.equals("build")) build(); else if (x.equals("orders")) { for (var m : Bench.orders()) order(m); } else if (x.equals("away")) for (var m : Bench.all(true)) try { one(m, "put away ", false); } catch (Throwable e) { check.that("exception in " + m.get().name(), false, e); e.printStackTrace(); shut(); }
 			else if (x.equals("slow")) { lag(8); for (int i : new int[]{1, 7, 11}) one(Bench.all(false).get(i - 1), "slow ", false); lag(0); }
 			else { int i = Integer.parseInt(x); one(Bench.all(false).get(i - 1), "", i == 10); }
-		}
+		} catch (Throwable e) { check.that("exception in " + x, false, e); e.printStackTrace(); try { shut(); } catch (Throwable more) { System.out.println("BPINFO " + more); } }
 		ctx.runOnClient(c -> { shop.pretend = null; shop.on(false); });
 	}
 }
