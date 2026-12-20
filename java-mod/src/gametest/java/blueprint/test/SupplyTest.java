@@ -104,6 +104,11 @@ final class SupplyTest {
 			BlockPos a = o.offset(-7, 0, 0); Map<Item, Integer> all = needed(); put(w, a, "chest"); fill(w, a, "chest", all); int before = held(w, a); mark(w, a); for (int s = 0; s < 36; s++) cmd(w, "item replace entity @a " + (s < 9 ? "hotbar." + s : "inventory." + (s - 9)) + " with minecraft:diamond 64");
 			tp(w, o.offset(-4, 0, 0)); start(); t.waitPrinter(4000); t.check("full_backpack_says_so", pr.status.startsWith("needs more ") && pr.status.contains("backpack is full"), told()); t.check("full_backpack_nothing_moved", count(Items.DIAMOND) == 36 * 64 && held(w, a) == before, count(Items.DIAMOND) + ", chest " + held(w, a));
 		});
+		scene("hungry", "tiny.nbt", true, (w, o) -> { // has all blocks, lacks only food; the chest has bread
+			BlockPos a = o.offset(-7, 0, 0); put(w, a, "chest"); fill(w, a, "chest", Map.of(Items.BREAD, 16)); mark(w, a); tp(w, o.offset(-4, 0, 0)); needed().forEach((i, n) -> cmd(w, "give @a " + id(i) + " " + n)); cmd(w, "give @a minecraft:dirt 16");
+			cmd(w, "effect give @a minecraft:hunger 60 250"); wait(1200, () -> ctx.computeOnClient(c -> c.player.getFoodData().getFoodLevel()) <= 8); cmd(w, "effect clear @a"); int before = ctx.computeOnClient(c -> c.player.getFoodData().getFoodLevel()); start(); t.waitPrinter(8000); int after = ctx.computeOnClient(c -> c.player.getFoodData().getFoodLevel());
+			t.check("hungry_fetches_food", pr.status.equals("complete") && before <= 8 && after > before && pr.chestsOpened == 1, "food " + before + " to " + after + ", " + told()); t.compare(w, "hungry");
+		});
 		scene("noway", "tiny.nbt", true, (w, o) -> {
 			BlockPos c = o.offset(-30, 0, 0); cmd(w, "fill " + xyz(c.offset(-2, 0, -2)) + " " + xyz(c.offset(2, 0, 2)) + " minecraft:oak_fence outline"); tp(w, c); start(); t.waitPrinter(1000); t.check("no_way_says_so", pr.status.startsWith("no way to walk to the build"), told());
 		});
@@ -122,7 +127,7 @@ final class SupplyTest {
 				t.check("chest_open_" + name + "_stops", was && !pr.on() && shut && still && cursorEmpty(w), pr.status + ", screen " + s + ", chest held " + had); int later = held(w, a); ctx.waitTicks(20); t.check("chest_open_" + name + "_nothing_moves_after", held(w, a) == later && !pr.on(), later);
 				t.focus(true); ctx.waitTicks(3); ctx.runOnClient(c -> { if (c.gui.screen() instanceof ContainerScreen) c.player.closeContainer(); }); ctx.setScreen(() -> null); ctx.waitTicks(3); if (name.equals("permission_removed")) allow(false);
 			});
-			cmd(w, "clear @a"); start(); wait(600, () -> pr.supplyTrips > 0); ctx.waitTicks(4); boolean was = pr.on() && pr.chestsOpened == 0 && screen() == null; openFor(w, other); ctx.waitTicks(3); t.check("other_chest_on_the_way_stops", was && !pr.on(), pr.status); ctx.runOnClient(c -> { if (c.gui.screen() instanceof ContainerScreen) c.player.closeContainer(); }); ctx.waitTicks(3);
+			cmd(w, "clear @a"); tp(w, o.offset(5, 0, 6)); start(); wait(600, () -> pr.supplyTrips > 0); ctx.waitTicks(4); boolean was = pr.on() && pr.chestsOpened == 0 && screen() == null; openFor(w, other); ctx.waitTicks(3); t.check("other_chest_on_the_way_stops", was && !pr.on(), pr.status); ctx.runOnClient(c -> { if (c.gui.screen() instanceof ContainerScreen) c.player.closeContainer(); }); ctx.waitTicks(3);
 			cmd(w, "data modify block " + xyz(a) + " Items set value []"); fill(w, a, "chest", all); start(); t.waitPrinter(8000); t.check("after_all_that_it_still_builds", pr.status.equals("complete") && pr.chestsOpened > 0, told()); t.check("gates_unmarked_chest_untouched", held(w, other) == before, before);
 		}
 	}
@@ -133,6 +138,6 @@ final class SupplyTest {
 	void part(TestSingleplayerContext w, BlockPos west, int z) {
 		int x = west.getX(), y = west.getY(); BlockPos far = ground(w, x, y, z), a = new BlockPos(x - 13, y, z - 4), b = new BlockPos(x - 13, y, z), c = new BlockPos(x - 13, y, z + 4);
 		put(w, a, "double"); put(w, b, "double"); put(w, c, "barrel"); Map<Item, Integer> rest = fill(w, b, "double", fill(w, a, "double", needed())); rest.put(Items.DIRT, 64); rest.put(Items.BUCKET, 20); rest.put(Items.BREAD, 32); rest = fill(w, c, "barrel", rest); t.check("all_material_in_chests", rest.isEmpty(), rest);
-		mark(w, a); mark(w, b); mark(w, c); cmd(w, "clear @a"); tp(w, far); System.out.println("BPSUPPLY start " + far.toShortString() + ", build from x " + x + ", commands so far " + commands);
+		mark(w, a); mark(w, b); mark(w, c); cmd(w, "clear @a"); String own = System.getenv("BP_OWN"); for (int s = 0; s < (own == null ? 0 : Integer.parseInt(own)); s++) cmd(w, "item replace entity @a inventory." + s + " with minecraft:diamond 64"); tp(w, far); // BP_OWN slots hold the player's own things System.out.println("BPSUPPLY start " + far.toShortString() + ", build from x " + x + ", commands so far " + commands);
 	}
 }

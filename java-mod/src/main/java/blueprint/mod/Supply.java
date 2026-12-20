@@ -132,6 +132,10 @@ final class Supply {
 	void topUp() { Set<Item> d = Set.of(Printer.HELPER.asItem()); if (any() && !noDirt && sum(d) < 8 && printer.temporary.isEmpty() && mayHave(d)) noDirt = !trip(d, 24, false); }
 	boolean food() { if (!any() || noFood || !mayHave(Printer.Job.FOOD)) return false; boolean ok = trip(Printer.Job.FOOD, 1, false); noFood = !ok; return ok; }
 
+	/** For other parts of the Printer (a totem, armour, better food): walk to a marked chest and come back with at least "amount" of it in the backpack. Worker thread, between two blocks, not on a pillar. False at once when no marked chest can have it. It is never put back as surplus. */
+	boolean bring(Item i, int amount) { if (j.count(i) >= amount) return true; Set<Item> one = Set.of(i); if (!any() || !mayHave(one)) return false; keep.add(i); trip(one, amount, false); return j.count(i) >= amount; }
+	private final Set<Item> keep = new HashSet<>();
+
 	private boolean trip(Set<Item> ask, int least, boolean must) {
 		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
 		for (int n = 0; n < 4 && !j.around(j.feet(), null, j.feet()).contains(j.home) && !j.escape(); n++) j.ticks(5);
@@ -184,7 +188,7 @@ final class Supply {
 		for (boolean spare : new boolean[]{true, false}) for (int n = 0; n < 36 && open != null && free() < (spare ? 4 : 1); n++) {
 			int slot = -1, late = -1;
 			for (int q = size; q < size + 36; q++) {
-				ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || ask.contains(i) || taken.getOrDefault(i, 0) < s.getCount() || j.count(i) - s.getCount() < own.getOrDefault(i, 0)) continue;
+				ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || ask.contains(i) || keep.contains(i) || taken.getOrDefault(i, 0) < s.getCount() || j.count(i) - s.getCount() < own.getOrDefault(i, 0)) continue;
 				if (spare ? j.count(i) - s.getCount() < need.getOrDefault(i, 0) : !first.containsKey(i)) continue; int v = spare ? 0 : first.get(i); if (v > late) { late = v; slot = q; }
 			}
 			if (slot < 0) break; Item i = m.getSlot(slot).getItem().getItem(); int had = j.count(i); j.say("put back", name(i) + (spare ? ": not needed any more" : ": needed last")); shift(m, slot); j.ticks(pace); if (j.count(i) >= had) return; taken.merge(i, j.count(i) - had, Integer::sum);
