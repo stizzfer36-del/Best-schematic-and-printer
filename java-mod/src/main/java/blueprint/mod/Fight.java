@@ -33,9 +33,10 @@ final class Fight {
 	private void watch() {
 		var p = mc.player; DamageSource d = p.getLastDamageSource();
 		if (d != null && d != lastBlow && d.getEntity() instanceof LivingEntity a && a != p) { hitBy.put(a.getId(), j.age); leave.remove(a.getId()); if (Combat.side(p, a, true) == Side.LEAVE && a.isAlive()) { untouchable = a; untouchableAt = j.age; } } lastBlow = d;
-		float now = p.getHealth() + p.getAbsorptionAmount(); if (health >= 0 && now < health) lost += health - now; health = now;
+		float now = p.getHealth() + p.getAbsorptionAmount(); if (health >= 0 && now < health) { lost += health - now; if (busy) { JsonObject o = new JsonObject(); o.addProperty("hurt", Math.round((health - now) * 10) / 10.0); if (d != null && d.getEntity() != null) { o.addProperty("by", d.getEntity().getType().toShortString()); o.addProperty("away", Math.round(flat(p, d.getEntity()) * 100) / 100.0); } o.addProperty("ready", Math.round(p.getAttackStrengthScale(.5F) * 100) / 100.0); o.addProperty("ground", p.onGround()); j.chose(o); } } health = now;
+		for (Player q : j.level.players()) if (q != p && q.isSwinging() && provoked(q) && q.distanceTo(p) < 5) hitBy.put(q.getId(), j.age); // he goes on trying
 	}
-	private boolean provoked(LivingEntity e) { return j.age - hitBy.getOrDefault(e.getId(), -999L) < (e instanceof Player ? 100 : 300); }
+	private boolean provoked(LivingEntity e) { return j.age - hitBy.getOrDefault(e.getId(), -999L) < (e instanceof Player ? 40 : 300); }
 	private static double flat(Entity a, Entity b) { return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ()); }
 	/** Everybody who is after the character now, nearest first. Those far off, behind walls, out of reach or not interested are left alone. */
 	List<Foe> foes() {

@@ -138,7 +138,7 @@ final class Combat {
 	/** Blocks per tick on flat ground. Walking adds its speed value s times the input, which for a mob is s as well and for a player .98; the ground (.6 * .91) takes 45.4 % of it every tick. */
 	static double pace(LivingEntity e) { double s = e.getAttributeValue(Attributes.MOVEMENT_SPEED); return e instanceof Player ? s * .98 / .454 : s * s * .98 / .454; }
 	/** Centre to centre, sideways, from where it can hit the character. */
-	static double reach(LocalPlayer me, LivingEntity e) { return (e instanceof Player p ? p.entityInteractionRange() : (double) get(REACH, null) + e.getBbWidth() / 2) + me.getBbWidth() / 2; }
+	static double reach(LocalPlayer me, LivingEntity e) { double r = (e instanceof Player p ? p.entityInteractionRange() : (double) get(REACH, null) + e.getBbWidth() / 2) + me.getBbWidth() / 2, x = Math.abs(e.getX() - me.getX()), z = Math.abs(e.getZ() - me.getZ()), d = Math.hypot(x, z); return e instanceof Player || d < .5 ? r : r * d / Math.max(x, z); } // a mob reaches with a square box, so further at an angle
 	static double blast(LocalPlayer me, Creeper c, double away) {
 		float r = ((Integer) get(RADIUS, c)) * (c.isPowered() ? 2F : 1F), d = r * 2; double x = away / d; if (x >= 1) return 0; return arrives(me, (float) ((1 - x) * (1 - x) + (1 - x)) / 2 * 7 * d + 1, me.damageSources().explosion(c, c)); // ExplosionDamageCalculator.getEntityDamageAmount with nothing in between
 	}
@@ -182,15 +182,16 @@ final class Combat {
 			int near = -1; for (int i = 0; i < n; i++) if (hp[i] > 0 && (near < 0 || at[i] < at[near])) near = i; if (near < 0) return new Outcome(t, taken, first, true); Foe k = foes.get(near); ready--; double step = 0;
 			double keep = k.creeper ? 3.05 : Math.min(2.6, k.reach + .9);
 			if (plan.bow != null && at[near] > 4.5) { if (++draw >= plan.bow.delay + 3) { draw = 0; hp[near] -= bow[near] * .85; back[near] = 4; } } // not every arrow hits
-			else if (at[near] <= 3.1 && ready <= 0) { hp[near] -= hit[near]; ready = full; back[near] = 4; if (plan.way == Way.SPRINT) back[near] = 8; if (side[near] > 0) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.3) { hp[i] -= side[i]; back[i] = 4; } }
-			else if (!still && at[near] < keep && ready > 2 && room > 0) { step = walk * .9; room -= step; }
-			else if (!still && at[near] > 3.1 && (k.shots != null || k.pace < .02)) { step = -walk * .85; room += walk * .4; }
+			else if (at[near] <= 3.1 && ready <= 0 && !(k.e instanceof Phantom && t % 120 > 8)) { hp[near] -= hit[near]; ready = full; back[near] = 4; if (plan.way == Way.SPRINT) back[near] = 8; if (side[near] > 0) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.3) { hp[i] -= side[i]; back[i] = 4; } }
+			else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.6) { step = -walk * .6; room += walk * .3; } } // towards him for the blow, and no way back in a jump
+			else if (!still && at[near] < keep && room > 0) { step = walk * .55; room -= step; }
 			int front = 0;
 			for (int i = 0; i < n; i++) {
 				if (hp[i] <= 0) continue; Foe f = foes.get(i); at[i] += step; if (back[i] > 0) { back[i]--; at[i] += .22; } else if (at[i] > .9 && !(f.shots != null && at[i] < f.shots.range) && fuse[i] == 0) at[i] -= f.pace;
 				if (plan.way == Way.NARROW && at[i] < 1.5 && front++ > 0) at[i] = 2.1; double dmg = 0;
 				if (f.creeper) { if (at[i] < 3 || fuse[i] > 0) fuse[i] += at[i] > 7 ? -1 : 1; if (fuse[i] >= 30) { dmg = shield && plan.way == Way.SHIELD ? 0 : blast(me, (Creeper) f.e, at[i]); hp[i] = 0; } }
 				else if (at[i] <= f.reach && --next[i] <= 0 && !(plan.way == Way.TOWER && !f.tall && t > 45)) { next[i] = f.every; dmg = f.damage * (plan.way == Way.SHIELD && shield ? .35 : 1); }
+				if (f.e instanceof Phantom && t % 120 > 8) dmg = 0; // it circles high up and comes down about every six seconds: measured
 				if (f.shots != null && at[i] <= f.shots.range && --shot[i] <= 0) { shot[i] = f.shots.every; boolean dodge = !still && at[i] * walk / f.shots.speed > .6; dmg = Math.max(dmg, f.shots.damage * (shield && !dodge ? .3 : dodge ? .2 : .9)); }
 				if (dmg > 0) { if (t - safe < 10) { double more = Math.max(0, dmg - last); taken += more; last = Math.max(last, dmg); } else { taken += dmg; last = dmg; safe = t; } if (first < 0 && taken >= health) first = t; }
 			}
