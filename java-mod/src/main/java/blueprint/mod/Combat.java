@@ -43,8 +43,7 @@ final class Combat {
 	/** FOE: may be fought now. CALM: only once it has started it. LEAVE: never, whatever happens. "provoked": it hit the character a short while ago. */
 	static Side side(LocalPlayer me, LivingEntity e, boolean provoked) {
 		if (e == me || e.isDeadOrDying() || e.isRemoved() || !e.isAttackable() || e.isInvulnerable()) return Side.LEAVE;
-		if (e instanceof Player p) return p.isSpectator() || p.getAbilities().invulnerable || !provoked ? Side.CALM : Side.FOE; // not a mob: only as an answer
-		if (!(e instanceof Mob m) || m.hasCustomName() || m instanceof AbstractVillager || m instanceof AbstractGolem && !(m instanceof Enemy) || me.isAlliedTo(m) || m instanceof Creaking) return Side.LEAVE; // a creaking cannot be hurt at all
+		if (!(e instanceof Mob m) || /* a player is never a target, whatever he does */ m.hasCustomName() || m instanceof AbstractVillager || m instanceof AbstractGolem && !(m instanceof Enemy) || me.isAlliedTo(m) || m instanceof Creaking) return Side.LEAVE; // a creaking cannot be hurt at all
 		if (m instanceof OwnableEntity o && o.getOwnerReference() != null || m.isLeashed() || m.getControllingPassenger() instanceof Player) return Side.LEAVE;
 		boolean angry = provoked || m.isAggressive() && e.distanceTo(me) < 12 && facing(m, me);
 		if (m instanceof NeutralMob) return angry ? Side.FOE : Side.CALM;
@@ -93,7 +92,6 @@ final class Combat {
 	/** One thing in the bag to hit or shoot with. "delay": ticks for a full blow. */
 	record Weapon(int slot, ItemStack stack, double damage, double delay, boolean sweeps, boolean shoots) {
 		String name() { return stack.isEmpty() ? "bare hand" : stack.getHoverName().getString(); }
-		double breaksShield() { var w = stack.get(DataComponents.WEAPON); return w == null ? 0 : w.disableBlockingForSeconds(); }
 	}
 	static List<Weapon> weapons(LocalPlayer me) {
 		List<Weapon> l = new ArrayList<>(); var bag = me.getInventory().getNonEquipmentItems(); double hand = me.getAttributeBaseValue(Attributes.ATTACK_DAMAGE), speed = me.getAttributeBaseValue(Attributes.ATTACK_SPEED); double[] dmg = {0, 0, 1}, fast = {0, 0, 1};
@@ -136,22 +134,21 @@ final class Combat {
 	}
 	static boolean shoots(LocalPlayer me, LivingEntity e) { return e instanceof Mob m && shots(me, m) != null; }
 	/** Blocks per tick on flat ground. Walking adds its speed value s times the input, which for a mob is s as well and for a player .98; the ground (.6 * .91) takes 45.4 % of it every tick. */
-	static double pace(LivingEntity e) { double s = e.getAttributeValue(Attributes.MOVEMENT_SPEED); return e instanceof Player ? s * .98 / .454 : s * s * .98 / .454; }
+	static double pace(LivingEntity e) { double s = e.getAttributeValue(Attributes.MOVEMENT_SPEED); return e instanceof LocalPlayer ? s * .98 / .454 : s * s * .98 / .454; }
 	/** Centre to centre, sideways, from where it can hit the character. */
-	static double reach(LocalPlayer me, LivingEntity e) { double r = (e instanceof Player p ? p.entityInteractionRange() : (double) get(REACH, null) + e.getBbWidth() / 2) + me.getBbWidth() / 2, x = Math.abs(e.getX() - me.getX()), z = Math.abs(e.getZ() - me.getZ()), d = Math.hypot(x, z); return e instanceof Player || d < .5 ? r : r * d / Math.max(x, z); } // a mob reaches with a square box, so further at an angle
+	static double reach(LocalPlayer me, LivingEntity e) { double r = (double) get(REACH, null) + e.getBbWidth() / 2 + me.getBbWidth() / 2, x = Math.abs(e.getX() - me.getX()), z = Math.abs(e.getZ() - me.getZ()), d = Math.hypot(x, z); return d < .5 ? r : r * d / Math.max(x, z); } // a mob reaches with a square box, so further at an angle
 	static double blast(LocalPlayer me, Creeper c, double away) {
 		float r = ((Integer) get(RADIUS, c)) * (c.isPowered() ? 2F : 1F), d = r * 2; double x = away / d; if (x >= 1) return 0; return arrives(me, (float) ((1 - x) * (1 - x) + (1 - x)) / 2 * 7 * d + 1, me.damageSources().explosion(c, c)); // ExplosionDamageCalculator.getEntityDamageAmount with nothing in between
 	}
 	/** Everything about one opponent that the calculation needs, at this moment. */
 	record Foe(LivingEntity e, double away, double health, double damage, int every, double pace, double reach, Shots shots, boolean creeper, boolean tall) {
-		String name() { return e instanceof Player ? "player" : BuiltIn.name(e); }
+		String name() { return BuiltIn.name(e); }
 		double worst() { return Math.max(damage, shots == null ? 0 : shots.damage); }
 	}
 	private static final class BuiltIn { static String name(Entity e) { return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath(); } }
 	static Foe foe(LocalPlayer me, LivingEntity e) {
-		double dmg; int every = 20; ItemStack held = e.getMainHandItem(); DamageSource src = e instanceof Player p ? me.damageSources().playerAttack(p) : me.damageSources().mobAttack(e); boolean creeper = e instanceof Creeper;
-		if (e instanceof Player p) { dmg = withItem(p.getAttributeBaseValue(Attributes.ATTACK_DAMAGE), held, Attributes.ATTACK_DAMAGE); every = (int) Math.max(10, Math.ceil(20 / withItem(p.getAttributeBaseValue(Attributes.ATTACK_SPEED), held, Attributes.ATTACK_SPEED))); }
-		else if (e instanceof MagmaCube s) dmg = s.getSize() + 2; else if (e instanceof Slime s) dmg = s.getSize() > 1 ? s.getSize() : 0; // the server does not tell their strength, but it is their size; the smallest slime does nothing
+		double dmg; int every = 20; ItemStack held = e.getMainHandItem(); DamageSource src = me.damageSources().mobAttack(e); boolean creeper = e instanceof Creeper;
+		if (e instanceof MagmaCube s) dmg = s.getSize() + 2; else if (e instanceof Slime s) dmg = s.getSize() > 1 ? s.getSize() : 0; // the server does not tell their strength, but it is their size; the smallest slime does nothing
 		else dmg = e.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE) ? withItem(e.getAttributeBaseValue(Attributes.ATTACK_DAMAGE), held, Attributes.ATTACK_DAMAGE) : 0;
 		if (dmg > 0) dmg = arrives(me, enchanted(held, EnchantmentEffectComponents.DAMAGE, me, src, dmg), src); if (creeper) dmg = 0;
 		return new Foe(e, Math.hypot(e.getX() - me.getX(), e.getZ() - me.getZ()), e.getHealth() + e.getAbsorptionAmount(), dmg, every, pace(e), reach(me, e), e instanceof Mob m ? shots(me, m) : null, creeper, e.getBbHeight() > 1.96);
@@ -172,6 +169,8 @@ final class Combat {
 	/** ticks: until the last one is dead. taken: health lost until then. first: tick at which health would be down to the limit, or -1. */
 	record Outcome(int ticks, double taken, int first, boolean done) { }
 	static final int HORIZON = 1200;
+	/** Measured in the real client, not from the game: how often a mob close by gets a hit in for every blow of the character, and how many arrows hit somebody who walks straight on or who dodges. */
+	static final double SLIP = .25, HITS = .85, HITS_DODGER = .4;
 	/** A small fight on a line, tick by tick: everybody comes nearer at his own pace, blows fall when they are ready and in reach. room: blocks free to step back into. */
 	static Outcome run(LocalPlayer me, List<Foe> foes, Plan plan, double room, double health, boolean shield) {
 		int n = foes.size(); double[] at = new double[n], hp = new double[n], hit = new double[n], side = new double[n], bow = new double[n]; int[] next = new int[n], shot = new int[n], fuse = new int[n], back = new int[n]; boolean crit = plan.way == Way.CRIT; double walk = pace(me);
@@ -181,8 +180,8 @@ final class Combat {
 		for (int t = 0; t < HORIZON; t++) {
 			int near = -1; for (int i = 0; i < n; i++) if (hp[i] > 0 && (near < 0 || at[i] < at[near])) near = i; if (near < 0) return new Outcome(t, taken, first, true); Foe k = foes.get(near); ready--; double step = 0;
 			double keep = k.creeper ? 3.05 : Math.min(2.6, k.reach + .9);
-			if (plan.bow != null && at[near] > 4.5) { if (++draw >= plan.bow.delay + 3) { draw = 0; hp[near] -= bow[near] * .85; back[near] = 4; } } // not every arrow hits
-			else if (at[near] <= 3.1 && ready <= 0 && !(k.e instanceof Phantom && t % 120 > 8)) { hp[near] -= hit[near]; ready = full; back[near] = 4; if (plan.way == Way.SPRINT) back[near] = 8; if (side[near] > 0) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.3) { hp[i] -= side[i]; back[i] = 4; } }
+			if (plan.bow != null && at[near] > 4.5) { if (++draw >= plan.bow.delay + 3) { draw = 0; hp[near] -= bow[near] * (k.shots == null ? HITS : HITS_DODGER); back[near] = 4; } } // not every arrow hits
+			else if (at[near] <= 3.1 && ready <= 0 && !(k.e instanceof Phantom && t % 120 > 8)) { if (plan.way != Way.TOWER || k.tall) for (int i = 0; i < n; i++) if (hp[i] > 0 && at[i] < 3.5 && (plan.way != Way.NARROW || i == near)) taken += SLIP * foes.get(i).damage * (plan.way == Way.SHIELD && shield ? .5 : 1); if (first < 0 && taken >= health) first = t; hp[near] -= hit[near]; ready = full; back[near] = 4; if (plan.way == Way.SPRINT) back[near] = 8; if (side[near] > 0) for (int i = 0; i < n; i++) if (i != near && hp[i] > 0 && Math.abs(at[i] - at[near]) < 1.3) { hp[i] -= side[i]; back[i] = 4; } }
 			else if (!still && ready <= (crit ? 7 : 4)) { if (at[near] > 2.6) { step = -walk * .6; room += walk * .3; } } // towards him for the blow, and no way back in a jump
 			else if (!still && at[near] < keep && room > 0) { step = walk * .55; room -= step; }
 			int front = 0;

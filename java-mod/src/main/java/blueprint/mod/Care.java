@@ -12,13 +12,13 @@ import net.minecraft.world.item.*;
 
 /** What the Printer may do for the character while it is ON: each with its own switch, kept in one small file. Here are only the settings and the choices; the Printer does the clicks. */
 public final class Care {
-	private boolean eat = true, rest = true, totem = true, armour = true, sort = true, fight = true; private int restAt = 8, goOnAt = 16;
+	private boolean eat = true, rest = true, totem = true, armour = true, sort = true, fight; private int restAt = 8, goOnAt = 16;
 	/** Only what the player put on this list is ever thrown away. Empty until then. */
 	private final Set<String> junk = new TreeSet<>(); private final Path file;
 
 	Care(Path file) {
 		this.file = file; if (!Files.exists(file)) return;
-		try { JsonObject o = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); eat = o.get("eat").getAsBoolean(); rest = o.get("rest").getAsBoolean(); totem = o.get("totem").getAsBoolean(); armour = o.get("armour").getAsBoolean(); sort = o.get("sort").getAsBoolean(); fight = !o.has("fight") || o.get("fight").getAsBoolean(); restAt = o.get("restAt").getAsInt(); goOnAt = o.get("goOnAt").getAsInt(); for (JsonElement e : o.getAsJsonArray("junk")) junk.add(e.getAsString()); }
+		try { JsonObject o = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); eat = o.get("eat").getAsBoolean(); rest = o.get("rest").getAsBoolean(); totem = o.get("totem").getAsBoolean(); armour = o.get("armour").getAsBoolean(); sort = o.get("sort").getAsBoolean(); fight = o.has("fight") && o.get("fight").getAsBoolean(); restAt = o.get("restAt").getAsInt(); goOnAt = o.get("goOnAt").getAsInt(); for (JsonElement e : o.getAsJsonArray("junk")) junk.add(e.getAsString()); }
 		catch (Exception e) { BlueprintMod.LOG.warn("Could not read {}", file, e); junk.clear(); }
 	}
 	private void save() {
@@ -35,7 +35,7 @@ public final class Care {
 	public boolean armour() { return armour; } public void armour(boolean on) { armour = on; save(); }
 	/** Lay the hotbar out for the coming work, join half stacks, throw out marked junk. */
 	public boolean sort() { return sort; } public void sort(boolean on) { sort = on; save(); }
-	/** Fight back, hold, heal or run when something attacks. Only in the player's own place, see OwnPlace. */
+	/** Fight, hold, heal or run when a mob attacks; never against players. Off until the player switches it on. Only in the player's own place, see OwnPlace. */
 	public boolean fight() { return fight; } public void fight(boolean on) { fight = on; save(); }
 	/** Health points, 2 per heart. */
 	public int restAt() { return restAt; } public void restAt(int hp) { restAt = Math.clamp(hp, 2, 18); goOnAt = Math.max(goOnAt, restAt + 1); save(); }

@@ -48,7 +48,8 @@ final class FightTest {
 	void run() throws Exception {
 		try (TestSingleplayerContext world = t.world()) {
 			w = world; for (String c : List.of("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule mob_griefing false", "gamerule immediate_respawn true", "time set midnight", "difficulty " + System.getenv().getOrDefault("BP_DIFFICULTY", "normal"))) cmd(c);
-			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } if (wants("build")) build();
+			boolean off = ctx.computeOnClient(c -> { try { var k = Care.class.getDeclaredConstructor(java.nio.file.Path.class); k.setAccessible(true); return !k.newInstance(java.nio.file.Path.of("no-such-file.json")).fight(); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }); t.check("fight_off_by_default", off, "a new player has it off"); ctx.runOnClient(c -> BlueprintMod.care.fight(true));
+			t.menu(); t.press("I've confirmed"); t.closeMenu(); if (wants("rules")) { bystanders(); player(); switches(); } for (Case c : CASES) if (wants(c.name)) try { fight(c); } catch (Throwable e) { t.check("fight_" + c.name, false, e); e.printStackTrace(); stop(); } if (wants("build")) build(); ctx.runOnClient(c -> BlueprintMod.care.fight(false));
 		}
 	}
 	private static boolean wants(String n) { return ONLY.contains("") || ONLY.contains(n); }
@@ -78,7 +79,7 @@ final class FightTest {
 	}
 	private List<String> hitByPlayer(String tag) { return w.getServer().computeOnServer(s -> { List<String> l = new ArrayList<>(); for (Entity e : w.getConnection().getServerLevel().getAllEntities()) if (e.entityTags().contains(tag) && e instanceof LivingEntity v && v.getLastDamageSource() != null && v.getLastDamageSource().getEntity() instanceof Player) l.add(e.getType().toShortString()); return l; }); }
 
-	/** A second player made by the server itself, the way the game's own tests do it. Not a person: it stands there and hits when the test says so. */
+	/** A second player made by the server itself, the way the game's own tests do it. Not a person: it stands there and hits when the test says so, and must never be hit back. */
 	private ServerPlayer standIn(BlockPos p) {
 		return w.getServer().computeOnServer(s -> {
 			var cookie = net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(), "StandIn"), false); ServerLevel l = w.getConnection().getServerLevel(); ServerPlayer q = new ServerPlayer(s, l, cookie.gameProfile(), cookie.clientInformation());
@@ -86,11 +87,10 @@ final class FightTest {
 		});
 	}
 	private void player() {
-		BlockPos o = arena(); kit(IRON, 20); ServerPlayer q = standIn(o.offset(2, 0, 0)); w.getServer().runOnServer(s -> { q.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(100); q.setHealth(100); }); ctx.waitTicks(20); /* enough to be still alive at the end */ boolean there = ctx.computeOnClient(c -> c.level.players().size() == 2); guard(); ctx.waitTicks(80);
-		boolean first = w.getServer().computeOnServer(s -> q.getLastDamageSource() == null && q.getHealth() == q.getMaxHealth()) && pr.fights.isEmpty() && pr.doing.startsWith("guard"); t.check("player_not_attacked_first", there && first, "seen by the client: " + there + ", four seconds side by side, his health " + q.getHealth());
-		w.getServer().runOnServer(s -> q.attack(s.getPlayerList().getPlayers().get(0))); int n = 0; while (n++ < 100 && w.getServer().computeOnServer(s -> q.getHealth() >= q.getMaxHealth())) ctx.waitTick(); float hurt = w.getServer().computeOnServer(s -> q.getHealth()); t.check("player_answered_after_his_hit", hurt < q.getMaxHealth(), "hit back after " + n + " ticks, his health " + hurt);
-		for (int k = 0; k < 400 && !pr.doing.startsWith("guard"); k++) ctx.waitTick(); float then = w.getServer().computeOnServer(s -> q.getHealth()); boolean alive = w.getServer().computeOnServer(s -> q.isAlive()); w.getServer().runOnServer(s -> { if (q.isAlive()) { q.setHealth(100); BlockPos b = s.getPlayerList().getPlayers().get(0).blockPosition(); q.setPos(b.getX() + 2.5, b.getY(), b.getZ() + .5); } }); ctx.waitTicks(100); float after = w.getServer().computeOnServer(s -> q.getHealth());
-		t.check("player_left_alone_afterwards", pr.doing.startsWith("guard") && alive && after >= 100, "ended at his health " + then + " of 100, then five seconds beside him: " + after + ", alive " + alive); stop(); w.getServer().runOnServer(s -> { if (s.getPlayerList().getPlayers().contains(q)) s.getPlayerList().remove(q); }); ctx.waitTicks(5);
+		BlockPos o = arena(); kit(IRON, 20); ServerPlayer q = standIn(o.offset(2, 0, 0)); ctx.waitTicks(20); boolean there = ctx.computeOnClient(c -> c.level.players().size() == 2); guard(); List<Float> felt = new ArrayList<>();
+		for (int k = 0; k < 3; k++) { felt.add(w.getServer().computeOnServer(s -> { ServerPlayer me = s.getPlayerList().getPlayers().get(0); q.setPos(me.getX() + 2, me.getY(), me.getZ()); float was = me.getHealth(); q.attack(me); return was - me.getHealth(); })); ctx.waitTicks(40); }
+		boolean whole = w.getServer().computeOnServer(s -> q.isAlive() && q.getLastDamageSource() == null && q.getHealth() == q.getMaxHealth()); t.check("player_never_hit_back", there && felt.stream().allMatch(f -> f > 0) && whole && pr.on() && pr.fights.isEmpty(), "seen by the client: " + there + ", his three hits took " + felt + ", his health " + q.getHealth() + " of " + q.getMaxHealth() + ", fights " + pr.fights.size() + ", " + pr.doing);
+		stop(); w.getServer().runOnServer(s -> { if (s.getPlayerList().getPlayers().contains(q)) s.getPlayerList().remove(q); }); ctx.waitTicks(5);
 	}
 	private void switches() {
 		BlockPos o = arena(); kit(IRON, 20); ctx.runOnClient(c -> BlueprintMod.care.fight(false)); boolean off = !ctx.computeOnClient(c -> pr.guard()) || !pr.on(); ctx.waitTicks(5); off |= pr.status.contains("switched off"); stop(); ctx.runOnClient(c -> BlueprintMod.care.fight(true)); t.check("fight_switch_off", off && pr.fights.isEmpty(), pr.status);

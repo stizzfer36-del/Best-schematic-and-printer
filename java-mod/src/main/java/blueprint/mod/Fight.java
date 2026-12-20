@@ -8,8 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
-import net.minecraft.world.entity.monster.Creeper;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.monster.*;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.ClipContext;
@@ -17,7 +16,7 @@ import net.minecraft.world.phys.*;
 
 /**
  * Keeps the character alive while the Printer is ON: sees who is a threat, lets Combat work out how each way of fighting would end, and then does it with the same keys and the same mouse as everything else.
- * One system for mobs and for players. A player is only ever fought back against, and only as long as he goes on. Works only in the player's own place (OwnPlace), asked again every tick.
+ * Only mobs: a player is never a target, also not after he hits. Works only in the player's own place (OwnPlace), asked again every tick.
  */
 final class Fight {
 	private final Printer printer; private final Printer.Job j; private final Minecraft mc;
@@ -32,11 +31,10 @@ final class Fight {
 	/** Every tick, also in the middle of a fight. */
 	private void watch() {
 		var p = mc.player; DamageSource d = p.getLastDamageSource();
-		if (d != null && d != lastBlow && d.getEntity() instanceof LivingEntity a && a != p) { hitBy.put(a.getId(), j.age); leave.remove(a.getId()); if (Combat.side(p, a, true) == Side.LEAVE && a.isAlive()) { untouchable = a; untouchableAt = j.age; } } lastBlow = d;
+		if (d != null && d != lastBlow && d.getEntity() instanceof Mob a) { hitBy.put(a.getId(), j.age); leave.remove(a.getId()); if (Combat.side(p, a, true) == Side.LEAVE && a.isAlive()) { untouchable = a; untouchableAt = j.age; } } lastBlow = d;
 		float now = p.getHealth() + p.getAbsorptionAmount(); if (health >= 0 && now < health) { lost += health - now; if (busy) { JsonObject o = new JsonObject(); o.addProperty("hurt", Math.round((health - now) * 10) / 10.0); if (d != null && d.getEntity() != null) { o.addProperty("by", d.getEntity().getType().toShortString()); o.addProperty("away", Math.round(flat(p, d.getEntity()) * 100) / 100.0); } o.addProperty("ready", Math.round(p.getAttackStrengthScale(.5F) * 100) / 100.0); o.addProperty("ground", p.onGround()); j.chose(o); } } health = now;
-		for (Player q : j.level.players()) if (q != p && q.isSwinging() && provoked(q) && q.distanceTo(p) < 5) hitBy.put(q.getId(), j.age); // he goes on trying
 	}
-	private boolean provoked(LivingEntity e) { return j.age - hitBy.getOrDefault(e.getId(), -999L) < (e instanceof Player ? 40 : 300); }
+	private boolean provoked(LivingEntity e) { return j.age - hitBy.getOrDefault(e.getId(), -999L) < 300; }
 	private static double flat(Entity a, Entity b) { return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ()); }
 	/** Everybody who is after the character now, nearest first. Those far off, behind walls, out of reach or not interested are left alone. */
 	List<Foe> foes() {
@@ -83,11 +81,11 @@ final class Fight {
 		var p = mc.player; List<Weapon> all = Combat.weapons(p), melee = new ArrayList<>(all); melee.removeIf(Weapon::shoots); Foe near = foes.getFirst(); melee.sort(Comparator.comparingDouble(w -> -Combat.blow(p, w, near.e(), false) / Math.max(w.delay(), 10) * (w.slot() > 8 ? .8 : 1))); if (melee.size() > 3) melee = melee.subList(0, 3);
 		Weapon bow = null; for (Weapon w : all) if (w.shoots() && (bow == null || Combat.blow(p, w, near.e(), false) / w.delay() > Combat.blow(p, bow, near.e(), false) / bow.delay())) bow = w;
 		double hp = strength(), limit = hp - (Care.saves(p.getOffhandItem()) ? 2 : LIMIT), room = room(near); boolean shield = shieldThere();
-		boolean up = !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.e() instanceof Player || f.away() < 4) && open(3);
+		boolean up = !noTower && j.count(Printer.HELPER.asItem()) >= 2 && foes.size() > 1 && foes.stream().noneMatch(f -> f.shots() != null || f.creeper() || f.tall() || f.e() instanceof net.minecraft.world.entity.monster.spider.Spider || f.away() < 4) && open(3);
 		BlockPos narrow = noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
 		List<Plan> plans = new ArrayList<>(); for (Weapon w : melee) {
 			if (j.raised > 0) { plans.add(new Plan(Way.TOWER, w, null)); continue; }
-			plans.add(new Plan(Way.HIT, w, null)); if (open(2)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield) plans.add(new Plan(Way.SHIELD, w, null)); if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));
+			plans.add(new Plan(Way.HIT, w, null)); if (open(2) && !near.creeper() && !(near.e() instanceof Phantom)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield) plans.add(new Plan(Way.SHIELD, w, null)); if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));
 			if (bow != null && w == melee.getFirst()) plans.add(new Plan(Way.BOW, w, bow));
 		}
 		Plan best = null, last = null; Outcome out = null, lastOut = null; double top = 1e18, lastTop = 1e18; options = new JsonArray();
@@ -136,13 +134,13 @@ final class Fight {
 	}
 
 	// ---- the fight ----
-	private static final double SAFE = 14; private long stuckAt, swungAt;
+	private static final double SAFE = 14; private long stuckAt, swungAt, lastFoe;
 	private void fight() {
 		long from = j.age, next = 0; int calm = 0, runs = 0; lost = 0; swings = crits = shots = 0; noTower = noNarrow = false; Decision d = null, first = null; String who = ""; Set<Integer> ids = Set.of(); Set<LivingEntity> met = new LinkedHashSet<>(); List<String> did = new ArrayList<>(); stuckAt = swungAt = j.age;
 		for (;;) {
 			if (!OwnPlace.yes() || !BlueprintMod.care.fight()) break; List<Foe> foes = foes();
 			if (foes.isEmpty() && hurtByFriend()) { j.say("run", "hurt by " + untouchable.getName().getString() + ", which is never hit back"); BlockPos go = refuge(List.of(Combat.foe(mc.player, untouchable))); untouchable = null; if (go != null) follow(go, List.of(), 200); continue; }
-			if (foes.isEmpty()) { if (++calm > 12) break; drop(); j.halt(); j.tick(); continue; } calm = 0; foes.forEach(f -> met.add(f.e()));
+			if (foes.isEmpty()) { if (++calm > 12) break; drop(); j.halt(); j.tick(); continue; } calm = 0; lastFoe = j.age; foes.forEach(f -> met.add(f.e()));
 			Set<Integer> is = new HashSet<>(); foes.forEach(f -> is.add(f.e().getId()));
 			if (d == null || j.age >= next || !is.equals(ids)) {
 				Decision was = d; d = decide(foes, d); ids = is; next = j.age + 30; if (first == null) { first = d; who = names(foes); } String s = d.what.name().toLowerCase(Locale.ROOT) + (d.plan == null || d.what == Choice.RUN || d.what == Choice.HEAL ? "" : " " + d.plan.name());
@@ -163,7 +161,7 @@ final class Fight {
 	/** Nobody gets at anybody: back to work, unless one of them hits again. */
 	private void leaveAll(List<Foe> foes) { for (Foe f : foes) { leave.put(f.e().getId(), j.age + 1200); hitBy.remove(f.e().getId()); } j.say("leave", names(foes) + ": out of reach, left alone for a minute"); }
 	private void report(long from, Decision first, String who, Set<LivingEntity> met, List<String> did, String end) {
-		if (first == null) return; JsonObject o = new JsonObject(); int dead = 0; for (LivingEntity e : met) if (e.isDeadOrDying()) dead++; o.addProperty("fought", who); o.addProperty("end", end); o.addProperty("met", met.size()); o.addProperty("killed", dead); o.addProperty("decisions", String.join(", ", did)); o.addProperty("seconds", (j.age - from) / 20.0); o.addProperty("lost", Math.round(lost * 10) / 10.0); o.addProperty("health", strength());
+		if (first == null) return; JsonObject o = new JsonObject(); int dead = 0; for (LivingEntity e : met) if (e.isDeadOrDying()) dead++; o.addProperty("fought", who); o.addProperty("end", end); o.addProperty("met", met.size()); o.addProperty("killed", dead); o.addProperty("decisions", String.join(", ", did)); o.addProperty("seconds", (lastFoe - from) / 20.0); o.addProperty("lost", Math.round(lost * 10) / 10.0); o.addProperty("health", strength());
 		if (first.expect != null) { o.addProperty("expected_seconds", first.expect.ticks() / 20.0); o.addProperty("expected_lost", Math.round(first.expect.taken() * 10) / 10.0); } o.addProperty("swings", swings); o.addProperty("crits", crits); o.addProperty("shots", shots); j.chose(o); printer.fights.add(o); BlueprintMod.LOG.info("fight: {}", o);
 	}
 
@@ -235,7 +233,7 @@ final class Fight {
 		LivingEntity e = k.e(); Vec3 eye = p.getEyePosition(), to = aim(eye, e.getBoundingBox()).add(e.getX() - e.xOld, 0, e.getZ() - e.zOld).subtract(eye); double dx = e.getX() - p.getX(), dz = e.getZ() - p.getZ(), d = Math.max(.01, Math.hypot(dx, dz)), ux = dx / d, uz = dz / d; boolean flying = Math.abs(e.getY() - p.getY()) > 2.2 && !e.onGround(), still = plan.way() == Way.TOWER || plan.way() == Way.NARROW;
 		Creeper c = e instanceof Creeper x ? x : null; boolean lit = c != null && (c.getSwellDir() > 0 || c.getSwelling(1) > .05);
 		if (plan.bow() != null && d > 5.5 && !lit && shoot(plan.bow(), k)) return;
-		Weapon w = plan.weapon(); if (e.isBlocking() && w.breaksShield() == 0) for (Weapon a : Combat.weapons(p)) if (a.breaksShield() > 0 && a.slot() >= 0 && a.slot() < 9) { w = a; break; } // an axe opens a shield
+		Weapon w = plan.weapon();
 		if (!(w.slot() < 0 ? p.getMainHandItem().isEmpty() : same(p.getMainHandItem(), w))) { drop(); j.halt(); if (!weapon(w)) { j.tick(); return; } }
 		if (plan.way() == Way.SHIELD) shieldOn(); boolean shield = shieldReady() && (plan.way() == Way.SHIELD || lit);
 		double scale = p.getAttackStrengthScale(.5F), left = (1 - scale) * w.delay(); boolean by = w.sweeps() && bystander(e), crit = plan.way() == Way.CRIT, ready = scale >= 1 || by && scale > .75; // a blow that is not quite full does not sweep
@@ -247,17 +245,17 @@ final class Fight {
 		j.look(Printer.Job.yaw(to.x, to.z), Printer.Job.pitch(to)); boolean lined = lined(e), soon = left <= 4;
 		if (shield) j.set(o.keyUse, !soon && d < 5 || k.shots() != null && d > 4 && e.isUsingItem()); // up between the blows
 		// feet
-		boolean falling = !p.onGround() && p.fallDistance > 0 && !p.isInWater() && !p.onClimbable(); double keep = c != null ? ready ? 3.05 : 3.8 : Math.clamp(k.reach() + .8, 2.1, 2.7), stop = c != null ? 3.15 : 2.6;
+		boolean falling = !p.onGround() && p.fallDistance > 0 && !p.isInWater() && !p.onClimbable(); double keep = c != null ? ready ? 3.05 : 3.8 : Math.clamp(k.reach() + .8, 2.1, 2.7), stop = c != null ? 3.15 : crit ? 3.1 : 2.6; // a jump carries on: started closer, it ends within his reach
 		if (still || flying) j.halt();
 		else if (p.isSprinting() && crit && d < 4) j.halt(); // a run lasts until the forward key is up, and there is no critical hit in a run
-		else if (ready || soon && c == null) { if (d > stop) { double s = k.shots() != null && d > 4.5 ? strafe() : 0; go(ux - uz * s, uz + ux * s, d > 4.5 || plan.way() == Way.SPRINT); } else if (d < keep - .6 && !crit || c != null && d < keep) go(-ux, -uz, false); else j.halt(); }
+		else if (ready || soon && c == null) { if (d > stop) { double s = k.shots() != null && d > 4.5 ? strafe() : 0; go(ux - uz * s, uz + ux * s, d > 4.5 || plan.way() == Way.SPRINT); } else if (d < (crit ? 2.7 : keep - .6) || c != null && d < keep) go(-ux, -uz, false); else j.halt(); }
 		else if (d < keep) { if (!go(-ux, -uz, false)) go(-uz * side, ux * side, false); }
 		else if (d > keep + .8) { double s = k.shots() != null ? strafe() : 0; go(ux - uz * s, uz + ux * s, d > 5); }
 		else if (k.shots() != null) go(-uz * side, ux * side, false);
 		else j.halt();
 		if (d < 4 || p.getDeltaMovement().horizontalDistance() > .03 || flying || still || shield) stuckAt = j.age;
 		// the blow
-		boolean leap = crit && c == null && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
+		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
 		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround() && scale > .9) now = p.isSprinting();
 		if (now && OwnPlace.yes()) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; j.tick(); j.release(o.keyAttack); }
 		else if (by && p.onGround() && scale > .9 && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
