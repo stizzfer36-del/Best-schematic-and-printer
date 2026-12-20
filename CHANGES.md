@@ -14,6 +14,7 @@ New
 Good to know
 - Carry a stack of dirt for anything that does not stand on the ground.
 - The way it moves is still that of 0.5.0: scaffolding loops and camera snaps are being worked on for the next version.
+- The shopping list can miss the second half of a half-finished block (glow lichen on two sides, a double slab). If it stops and asks for one more, carry one more and press Start again. Fixed in the next version.
 - 0.5.0 and this one can push against their own block for a few seconds at a corner.
 
 Not tested
