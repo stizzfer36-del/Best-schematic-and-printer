@@ -711,7 +711,7 @@ public final class Printer {
 			release(mc.options.keyAttack); settle(b);
 		}
 
-		final Set<BlockPos> clicked = new HashSet<>(); final Map<BlockPos, Integer> mended = new HashMap<>();
+		private int inTheWay; final Set<BlockPos> clicked = new HashSet<>(); final Map<BlockPos, Integer> mended = new HashMap<>();
 		/** One of our own blocks stands there the wrong way round and no click can set it right: take it out, so that it is placed again. Blocks that were there before, or of another kind, are left alone. */
 		boolean mend() {
 			for (BlockPos p : List.copyOf(clicked)) {
@@ -819,6 +819,9 @@ public final class Printer {
 				if (t != null) floor = t.getY();
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); ticks(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
 				if (t == null && mend()) continue;
+				if (t == null && inTheWay++ < 3) { // our own dirt stands where something belongs
+					List<BlockPos> own = temporary.stream().filter(p -> want.containsKey(p) && ours(level.getBlockState(p)) && !want.get(p).is(HELPER)).toList(); if (!own.isEmpty()) { cleanup(own); for (BlockPos p : own) { tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); } continue; }
+				}
 				if (t == null) break; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }

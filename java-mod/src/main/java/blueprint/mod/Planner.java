@@ -174,7 +174,7 @@ final class Planner {
 	}
 	static BlockPos step(Level l, BlockPos c, BlockPos n, BlockPos blocked, int drop) {
 		if (free(l, n, blocked) && free(l, n.above(), blocked)) { for (int k = 0; k <= drop; k++) { BlockPos g = n.below(k); if (!free(l, g, blocked)) break; if (k > 0 && low(l, g)) break; if (!g.below().equals(blocked) && walkable(l, g)) return g; } }
-		else if (!low(l, c) && standable(l, n.above()) && free(l, n.above(), blocked) && free(l, n.above(2), blocked) && free(l, c.above(2), blocked) && (l.getBlockState(n).isCollisionShapeFullBlock(l, n) || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.HopperBlock)) return n.above();
+		else if (!low(l, c) && standable(l, n.above()) && free(l, n.above(), blocked) && free(l, n.above(2), blocked) && free(l, c.above(2), blocked) && (l.getBlockState(n).isCollisionShapeFullBlock(l, n) || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.HopperBlock || l.getBlockState(n).getBlock() instanceof net.minecraft.world.level.block.SlabBlock)) return n.above();
 		return null;
 	}
 	/** Is there a way there and back with one more solid block in the world? Looks towards the goal first, so it is quick when there is. */
