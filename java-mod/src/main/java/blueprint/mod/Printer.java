@@ -575,7 +575,7 @@ public final class Printer {
 			for (int more = 0; more < 2 && up > 0 && up < 8 && !ok && (last.equals("aim") || last.equals("reach")) && level.getBlockState(t).canBeReplaced() && feet().getY() - t.getY() < 3 && count(HELPER.asItem()) > 0 && level.getBlockState(feet().above(2)).isAir() && !t.equals(feet()); more++) { // not enough: one higher, instead of starting over
 				note("scaffold grows", t, "one block higher, because: " + why.get(t)); if (!raise(1)) break; up++; ok = use(t, w, plan.stance().above(up), counts);
 			}
-			if (up > 0) { if (ok && counts) alsoFromHere(t, plan.stance()); String l = last; lower(); last = l; }
+			if (up > 0) { if (ok && counts) { alsoFromHere(t, plan.stance()); if (deck == null) further(t, plan.stance(), up); } String l = last; lower(); last = l; }
 			return ok;
 		}
 		final Map<Things.Thing, Integer> climbs = new HashMap<>(); // pillars so far for this thing: after a few, stairs are worth it
@@ -594,6 +594,18 @@ public final class Printer {
 				if (!way) continue;
 				if (use(p, step, here, true)) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 			} }
+		}
+		/** The rest of the same column needs a pillar as well: stay up and grow it, instead of going down and starting a higher one. */
+		void further(BlockPos t, BlockPos base, int up) {
+			for (BlockPos p = t.above(); things != null && want.containsKey(p) && wall(p) && things.of.get(p) == things.of.get(t); p = p.above()) {
+				BlockState w = want.get(p), s = level.getBlockState(p); if (!s.isAir() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock || !ready(p) || !w.canSurvive(level, p) || count(w) == 0 || closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w)) return;
+				BlockState step = Steps.next(level, p, s, w); ItemStack stack = new ItemStack(w.getBlock().asItem()); breathe();
+				if (Planner.aimFrom(level, mc.player, stack, p, step, feet(), mc.player.getEyePosition(), Planner.PLAN_REACH, true) == null) {
+					if (up >= 8 || feet().getY() > p.getY() || count(HELPER.asItem()) == 0 || !level.getBlockState(feet().above(2)).isAir() || want.containsKey(feet())) return;
+					note("scaffold grows", p, "stays up: the next block of this column is above it"); if (!raise(1)) return; up++;
+				}
+				if (!use(p, step, feet(), true)) return; why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); alsoFromHere(p, base);
+			}
 		}
 		int count(Item it) { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(it)) n += s.getCount(); return n; }
 		boolean select(Item it) { int slot = hotbar(it); if (slot < 0) return false; if (mc.player.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]); return true; }
