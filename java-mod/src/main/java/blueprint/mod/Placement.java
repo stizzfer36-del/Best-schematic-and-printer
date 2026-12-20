@@ -44,6 +44,15 @@ public final class Placement {
 	private boolean inPart(BlockPos p) {
 		return partA == null || partB == null || p.getX() >= Math.min(partA.getX(), partB.getX()) && p.getX() <= Math.max(partA.getX(), partB.getX()) && p.getZ() >= Math.min(partA.getZ(), partB.getZ()) && p.getZ() <= Math.max(partA.getZ(), partB.getZ());
 	}
+	/** What the Printer leaves out on purpose, with the reason, or null. These cells are never counted as built. */
+	public static String leftOut(BlockState s) {
+		if (s.getBlock() instanceof TntBlock) return "TNT is never placed by the Printer: put it in yourself when everything else is checked";
+		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonHeadBlock || s.getBlock() instanceof net.minecraft.world.level.block.piston.MovingPistonBlock) return "comes out by itself when its piston gets power";
+		if (s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock && s.getValue(BlockStateProperties.EXTENDED)) return "placed pulled in: it pushes out by itself when it gets power";
+		return null;
+	}
+	/** The same cell as the Printer can build it, or null when nothing goes there. */
+	static BlockState buildable(BlockState s) { return leftOut(s) == null ? s : s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock ? s.setValue(BlockStateProperties.EXTENDED, false) : null; }
 	/** Sugar cane and cactus count growth ticks in "age". It cannot be seen or set by hand, so it is not a mistake. */
 	static boolean done(BlockState now, BlockState want) { return now.equals(want) || now.getBlock() == want.getBlock() && (now.getBlock() instanceof SugarCaneBlock || now.getBlock() instanceof CactusBlock); }
 
@@ -72,7 +81,7 @@ public final class Placement {
 	}
 	public Map<Item, Integer> materials(Level l) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
-		visible.forEach((p, s) -> { if (secondHalf(s) || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = s.getBlock().asItem(); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
+		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE) return; Item i = s.getBlock().asItem(); if (i != Items.AIR) m.merge(i, count(s), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
 		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
 		return m;

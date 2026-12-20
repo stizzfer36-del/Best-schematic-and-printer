@@ -145,19 +145,25 @@ public class ModTest implements FabricClientGameTest {
 			}
 			if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
 			result.addProperty("printerSeconds", build); result.addProperty("restocks", rounds); result.addProperty("clicks", clicks); result.addProperty("helpers", helpers); result.addProperty("waterFills", filled);
-			check("finished", pr.status.equals("complete"), pr.status + " placed=" + placed + " seconds=" + (int) build + " " + problems.stream().limit(25).toList());
+			Map<String, Integer> skips = new TreeMap<>(); want.forEach((p, n) -> { if (skipped(server(w, p), n)) skips.merge(n.replaceAll("\\[.*", ""), 1, Integer::sum); }); int out = skips.values().stream().mapToInt(i -> i).sum(); result.addProperty("leftOutOnPurpose", skips.toString()); System.out.println("BPTYPE left out on purpose, counted neither right nor wrong: " + skips);
+			check("finished", pr.status.equals(out == 0 ? "complete" : "complete except " + out + " left out on purpose"), pr.status + " placed=" + placed + " seconds=" + (int) build + " " + problems.stream().limit(25).toList());
 			Map<String, int[]> types = new TreeMap<>(); List<String> bad = new ArrayList<>(); List<BlockPos> order = new ArrayList<>(want.keySet()); Collections.sort(order);
-			for (BlockPos p : order) { String n = want.get(p), type = n.replaceAll("\\[.*", ""); int[] c = types.computeIfAbsent(type, k -> new int[2]); c[1]++; BlockState s = server(w, p); if (matches(s, n, false)) c[0]++; else if (bad.size() < 400) bad.add(p.subtract(o).toShortString() + " want " + n + " got " + s); }
+			for (BlockPos p : order) { String n = want.get(p), type = n.replaceAll("\\[.*", ""); int[] c = types.computeIfAbsent(type, k -> new int[2]); c[1]++; BlockState s = server(w, p); if (matches(s, n, false)) c[0]++; else if (skipped(s, n)) continue; else if (bad.size() < 400) bad.add(p.subtract(o).toShortString() + " want " + n + " got " + s); }
 			JsonObject per = new JsonObject(); types.forEach((k, c) -> { per.addProperty(k, c[0] + "/" + c[1]); System.out.println("BPTYPE " + k + " " + c[0] + "/" + c[1]); }); result.add("perType", per); JsonArray ba = new JsonArray(); bad.forEach(ba::add); result.add("wrong", ba);
-			check("server_readback", bad.isEmpty(), want.size() - bad.size() + "/" + want.size() + " " + bad.stream().limit(8).toList());
+			int right = types.values().stream().mapToInt(c -> c[0]).sum(); check("server_readback", bad.isEmpty(), right + "/" + want.size() + (out > 0 ? " and " + out + " left out on purpose " : " ") + bad.stream().limit(8).toList());
 			Set<String> extra = new TreeSet<>(); for (BlockPos p : BlockPos.betweenClosed(o.offset(a[0] - 8, 0, a[1] - 6), o.offset(a[2] + 6, a[4] + 4, a[3] + 6))) if (!want.containsKey(p) && !server(w, p).isAir()) extra.add(p.subtract(o).toShortString() + " " + server(w, p));
 			check("no_extra_blocks", extra.isEmpty(), extra.size() + " " + extra.stream().limit(12).toList());
-			menu(); press("Verifier"); check("mod_agrees", bad.isEmpty() == MenuScreen.info().contains("correct: " + want.size()), MenuScreen.info()); closeMenu();
+			menu(); press("Verifier"); check("mod_agrees", MenuScreen.info().contains("correct: " + right), MenuScreen.info()); closeMenu();
 			for (int[] v : new int[][]{{a[0] - 9, 9, mid}, {a[0] + 9, 12, a[3] + 8}, {a[0] + 9, 4, a[3] - 10}}) { w.getServer().runCommand("gamemode spectator @a"); tp(w, o.offset(v[0], v[1], v[2])); look(); ctx.waitTicks(20); ctx.takeScreenshot("5-finished"); }
 		}
 	}
 	private static String xyz(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
 	private void tp(TestSingleplayerContext w, BlockPos p) { w.getServer().runCommand("tp @a " + (p.getX() + .5) + " " + p.getY() + " " + (p.getZ() + .5)); ctx.waitTicks(10); }
+	/** The approved exceptions, judged here without the mod's own rule: no TNT, no loose piston head, and a piston stored pushed out stands there pulled in. */
+	private static boolean skipped(BlockState s, String want) {
+		if (matches(s, want, false)) return false; if (want.startsWith("tnt[") || want.startsWith("piston_head[")) return s.isAir();
+		return want.matches("(sticky_)?piston\\[.*extended=true.*") && matches(s, want.replace("extended=true", "extended=false"), false);
+	}
 	private static boolean matches(BlockState s, String want, boolean age) {
 		if (s == null) return false; String have = s.toString(); int b = want.indexOf('['); if (!have.startsWith("Block{minecraft:" + (b < 0 ? want : want.substring(0, b)) + "}")) return false; if (b < 0) return true;
 		Set<String> h = new HashSet<>(List.of(have.substring(have.indexOf('[') + 1, have.length() - 1).split(","))); for (String kv : want.substring(b + 1, want.length() - 1).split(",")) if (!h.contains(kv) && (age || !kv.startsWith("age="))) return false; return true;
@@ -168,7 +174,7 @@ public class ModTest implements FabricClientGameTest {
 			Map<net.minecraft.world.item.Item, Integer> need = new LinkedHashMap<>(), out = new LinkedHashMap<>(); int room = -2; Map<net.minecraft.world.item.Item, Integer> held = new HashMap<>(); StringBuilder bag = new StringBuilder(); // two slots stay free for swaps
 			for (var s : c.player.getInventory().getNonEquipmentItems()) { if (s.isEmpty()) room++; else { held.merge(s.getItem(), 1, Integer::sum); bag.append(s.getCount()).append(" ").append(BuiltInRegistries.ITEM.getKey(s.getItem()).getPath()).append(", "); } } System.out.println("BPBAG free=" + (room + 2) + " " + bag);
 			List<BlockPos> l = new ArrayList<>(pl.visible.keySet()); String ask = BlueprintMod.printer.status; l.sort(Comparator.comparing((BlockPos p) -> !ask.startsWith("needs more " + pl.visible.get(p).getBlock().getName().getString() + ":")).thenComparingInt(BlockPos::getY)); // what the Printer asked for first
-			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.getBlock().asItem(); int n = need.getOrDefault(i, 0); if (n % 64 == 0 && n / 64 >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
+			for (BlockPos p : l) { BlockState s = pl.visible.get(p); if (s.getBlock().asItem() == net.minecraft.world.item.Items.AIR || Placement.leftOut(s) != null && !(s.getBlock() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock)) continue; if (c.level.getBlockState(p).getBlock() == s.getBlock()) continue; var i = s.getBlock().asItem(); int n = need.getOrDefault(i, 0); if (n % 64 == 0 && n / 64 >= held.getOrDefault(i, 0)) { if (room <= 0) continue; room--; } need.put(i, n + 1); }
 			need.forEach((i, n) -> { int have = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); if (n > have) out.put(i, n - have); }); return out;
 		});
 		give.forEach((i, n) -> w.getServer().runCommand("give @a " + BuiltInRegistries.ITEM.getKey(i) + " " + n)); ctx.waitTicks(5); System.out.println("BPRESTOCK " + give);
