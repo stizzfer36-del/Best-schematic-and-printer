@@ -315,7 +315,9 @@ final class Fight {
 		for (Entity x : j.level.entitiesForRendering()) if (x instanceof LivingEntity e && e != foe && e != p && Combat.side(p, e, provoked(e)) != Side.FOE && (e.getBoundingBox().inflate(.3).contains(a) || e.getBoundingBox().inflate(.3).clip(a, b).isPresent())) return false; return true;
 	}
 	private static Vec3 aim(Vec3 eye, AABB b) { return new Vec3(b.getCenter().x, Math.clamp(eye.y - .2, b.minY + b.getYsize() * .25, b.maxY - b.getYsize() * .12), b.getCenter().z); }
-	private int side = 1, drawn = 21; private long turnedAt, jumpedAt = -99, nextBlow = -99;
+	/** Charge up to which a blow from the ground surely does not sweep: the game sweeps above .9 by its own count, which may be a tick (.08 with a sword) ahead. */
+	static final double WEAK = .8;
+	private int side = 1, drawn = 21, sprintFor; private long turnedAt, jumpedAt = -99, nextBlow = -99;
 	private void beat(Plan plan, List<Foe> foes) {
 		var p = mc.player; var o = mc.options; Foe k = foes.getFirst(); double best = 1e9; for (Foe f : foes) { double v = f.e().distanceTo(p) - (f.e() instanceof Creeper c && c.getSwellDir() > 0 ? 2 : 0) + f.health() * .03; if (v < best) { best = v; k = f; } }
 		LivingEntity e = k.e(); Vec3 eye = p.getEyePosition(), to = aim(eye, e.getBoundingBox()).add(e.getX() - e.xOld, 0, e.getZ() - e.zOld).subtract(eye); double dx = e.getX() - p.getX(), dz = e.getZ() - p.getZ(), d = Math.max(.01, Math.hypot(dx, dz)), ux = dx / d, uz = dz / d; boolean flying = Math.abs(e.getY() - p.getY()) > 2.2 && !e.onGround(), still = plan.way() == Way.TOWER || plan.way() == Way.NARROW;
@@ -324,7 +326,8 @@ final class Fight {
 		Weapon w = plan.weapon();
 		if (!(w.slot() < 0 ? p.getMainHandItem().isEmpty() : same(p.getMainHandItem(), w))) { drop(); j.halt(); if (!weapon(w)) { j.tick(); return; } }
 		if (plan.way() == Way.SHIELD) shieldOn(); boolean shield = shieldReady() && (plan.way() == Way.SHIELD || lit);
-		double scale = p.getAttackStrengthScale(.5F), left = Math.max((1 - scale) * w.delay(), nextBlow - j.age); boolean by = w.sweeps() && bystander(e), crit = plan.way() == Way.CRIT, ready = (scale >= 1 || by && scale > .75) && (lit || j.age >= nextBlow); // a blow that is not quite full does not sweep
+		double scale = p.getAttackStrengthScale(.5F), left = Math.max((1 - scale) * w.delay(), nextBlow - j.age); boolean by = w.sweeps() && bystander(e), crit = plan.way() == Way.CRIT, ready = (scale >= 1 || by && scale > .7) && (lit || j.age >= nextBlow); // a blow that is not quite full does not sweep
+		sprintFor = p.isSprinting() ? sprintFor + 1 : 0; boolean weak = scale <= WEAK, sure = sprintFor >= 3; // the server counts its own charge, up to a tick ahead, and hears of the run a tick late
 		// a burning fuse: one blow if that ends it, behind the shield if there is one, or out of its range
 		if (lit && !(ready && d < 3.3 && Combat.blow(p, w, e, false) >= k.health())) {
 			if (shield) { j.look(Printer.Job.yaw(to.x, to.z), Printer.Job.pitch(to)); j.halt(); j.hold(o.keyUse); j.say("hold", "shield against the blast"); stuckAt = j.age; j.tick(); return; }
@@ -344,9 +347,9 @@ final class Fight {
 		if (d < 4 || p.getDeltaMovement().horizontalDistance() > .03 || flying || still || shield) stuckAt = j.age;
 		// the blow
 		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
-		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround() && scale > .9) now = p.isSprinting();
+		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null; if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround()) now = weak || sure; // somebody beside him: from the ground only a blow that cannot sweep
 		if (now) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
-		else if (by && p.onGround() && scale > .9 && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
+		else if (by && p.onGround() && !weak && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
 		else j.tick();
 	}
 	/** Sideways while coming nearer, changing sides now and then: what is shot at where the character is now misses. */
