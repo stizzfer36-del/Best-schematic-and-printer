@@ -42,6 +42,15 @@ the game's own player tick with the keys that are asked about. One copy takes ab
   sprint diagonal 5.73, crouch 1.30, sprint-jump 6.97, walk-jump 3.82 (same time window), slides 0.26 / 0.33, jump 1.25 high, lands after 12 ticks.
 - This shows that the copy is complete. It cannot show what a server adds: corrections, pushes, blocks that arrive late.
 
+**Checked in the real client**
+- One tick ahead, while the Printer jumped gaps and climbed (run 20261220035050): 5044 ticks, error 0.00000 in position and speed.
+- 20 ticks ahead with random keys on the 19 floors (same run): right to the end in 141 of 152 rounds, but 9 of 19 floors had a round that went wrong, so that
+  test **fails**. All 11 first errors listed fall on a tick where the character's sprint flag changed. Their usual size, 0.0294 on the ground and 0.0058 in the air,
+  is exactly the 30 % sprint bonus. Likely cause: the server repeats the sprint state to the client a little late, and that overwrites a newer one
+  when sprint is switched on and off quickly (the game's attribute message does delete and replace the bonus; the messages themselves were not recorded).
+  At tick 20 those rounds were wrong by 0.02 to 0.1 blocks, once by 0.92 on stairs: that one began with exactly 0.2, the push a jump gets only while sprinting.
+- So the Printer predicts anew from the real state in every tick and never relies on a 20-tick-old prediction.
+
 Computed by the model, not measured in the client:
 
 | Floor | Walk | Sprint | Sprint-jump | Slides on, walk / sprint | Jump height |
