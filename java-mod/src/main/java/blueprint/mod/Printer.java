@@ -185,7 +185,9 @@ public final class Printer {
 		}
 		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
 			if (Gather.safety || j.gather.busy || j.survival.active || j.miner.on) {
-				String hazard=track.unsafe(mc);
+				String hazard=track.unsafe(mc); var shift=mc.options.keyShift;
+				if(j.edgeHeld){j.release(shift);j.edgeHeld=false;hazard=track.unsafe(mc);} // held only while the drop is ahead
+				if(hazard.equals("unsafe drop")&&!shift.isDown()){j.hold(shift);j.edgeHeld=true;hazard=track.unsafe(mc);if(!hazard.isEmpty()){j.release(shift);j.edgeHeld=false;}else j.say("crouch","a drop the feet would go over: crouched, they stop at the edge");}
 				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
 			}
 			track.before(mc);
@@ -271,7 +273,9 @@ public final class Printer {
 
 		// ---- the only code that touches the controls ----
 		void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
-		void hold(KeyMapping k) { if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
+		boolean edgeHeld;
+		void hold(KeyMapping k) { if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
 		void release(KeyMapping k) { if (held.remove(k)) { k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
