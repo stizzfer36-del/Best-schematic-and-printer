@@ -1065,10 +1065,15 @@ public final class Printer {
 			}
 		}
 		private final Set<BlockPos> freed = new HashSet<>();
+		/** Cells a standing observer looks at: a temporary block there would make it blink twice, when it comes and when it goes. */
+		Set<BlockPos> watched() { Set<BlockPos> s = new HashSet<>(); want.forEach((p, w) -> { if (w.getBlock() instanceof ObserverBlock && Steps.same(level.getBlockState(p), w)) s.add(p.relative(w.getValue(ObserverBlock.FACING))); }); return s; }
 		boolean viaHelper(BlockPos t, BlockState w) {
 			int slot = hotbar(w.getBlock().asItem()); if (slot < 0) return false;
 			ItemStack stack = mc.player.getInventory().getItem(slot).copy();
-			List<BlockPos> col = Planner.scaffoldFor(level, mc.player, stack, t, w, around(feet(), null, t), around(home, t, t), want.keySet(), badHelp.getOrDefault(t, Set.of()), this::breathe);
+			Set<BlockPos> no = badHelp.getOrDefault(t, Set.of()), eyes = watched(); if (!eyes.isEmpty()) { eyes.addAll(no); no = eyes; }
+			List<BlockPos> col = Planner.scaffoldFor(level, mc.player, stack, t, w, around(feet(), null, t), around(home, t, t), want.keySet(), no, this::breathe);
+			if (col != null && col.stream().anyMatch(eyes::contains)) col = null;
+			if (col == null && eyes.size() > 0 && !(w.getBlock() instanceof TntBlock)) col = Planner.scaffoldFor(level, mc.player, stack, t, w, around(feet(), null, t), around(home, t, t), want.keySet(), badHelp.getOrDefault(t, Set.of()), this::breathe); // better a blink than no block, but never beside TNT
 			if (col == null) { badHelp.remove(t); return false; }
 			badHelp.computeIfAbsent(t, k -> new HashSet<>()).add(col.get(col.size() - 1));
 			for (BlockPos s : col) {
