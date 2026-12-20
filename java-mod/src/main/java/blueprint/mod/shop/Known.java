@@ -28,8 +28,8 @@ public final class Known {
 	void forgetShop() { parts.entrySet().removeIf(p -> !p.getKey().equals("balance") && !p.getKey().equals("claim") && !(p.getKey().startsWith("side ") && p.getValue().is.equals("wants"))); ways.clear(); clicks.values().removeIf(c -> c[1] == 0); dirty = true; }
 	Boolean comma() { String s = is("numbers"); return s == null ? comma : (Boolean) s.startsWith("comma"); }
 	void comma(boolean c) { if (comma == null || comma != c) { comma = c; learn("numbers", c ? "comma for decimals" : "point for decimals", .8); } }
-	/** Which side a page is on. Two tabs can look alike, so it belongs to the way there; for another way to the same page only when all agree. */
-	String side(String way, String place) { String l = is("side " + way + " > " + place); if (l != null) return l; for (String p : parts.keySet()) if (p.startsWith("side ") && p.endsWith(" > " + place) && is(p) != null) { if (l != null && !l.equals(is(p))) return null; l = is(p); } return l; }
+	/** Which side a page is on. Two tabs can look alike, so it belongs to the way there; for another way to a page that looks the same only the bad news holds: nothing is for sale just because it looks like it. */
+	String side(String way, String place) { String l = is("side " + way + " > " + place); if (l != null) return l; for (String p : parts.keySet()) if (p.startsWith("side ") && p.endsWith(" > " + place) && is(p) != null) if (is(p).equals("wants")) return "wants"; return null; }
 	Boolean each() { String s = is("each"); return s == null ? null : (Boolean) s.equals("each"); }
 
 	private static String key(String page, String button) { return page + " > " + button; }

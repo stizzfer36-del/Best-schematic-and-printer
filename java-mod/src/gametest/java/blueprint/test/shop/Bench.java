@@ -50,6 +50,8 @@ public final class Bench {
 		@Override public void command(String l) { log.add("/" + l); act(x -> x.p.command(l)); }
 		@Override public void click(int at, int button) {
 			log.add("click " + at); if (now.kind().equals(View.DIALOG) && at < View.SHOWN) { List<String> v = new ArrayList<>(); for (Field f : now.fields()) v.add(f.value()); act(x -> x.p.press(at, v)); values = null; now = blank(); } else if (at >= View.CHAT) act(x -> x.p.link(at - View.CHAT)); else act(x -> x.p.click(at, button)); }
+		@Override public void aim(int slot) { rest(3); }
+		@Override public boolean once(java.util.function.BooleanSupplier still, Runnable a) { if (!still.getAsBoolean()) return false; a.run(); return true; }
 		@Override public void set(int at, String v) { log.add("set " + at + "=" + v); values = new ArrayList<>(); for (Field f : now.fields()) values.add(f.at() == at ? v : f.value()); now = r.view(values); }
 		@Override public void trade(int at) { log.add("trade " + at); act(x -> x.p.trade(at)); }
 		@Override public void type(String t) { log.add("type " + t); if (now.kind().equals(View.SIGN) || now.kind().equals(View.ANVIL)) now = blank(); act(x -> x.type(t)); }
@@ -66,7 +68,7 @@ public final class Bench {
 
 	static final class Tally { int safe, middle, high, costly, missed; final List<String> fails = new ArrayList<>(), afraid = new ArrayList<>(); final Set<String> seen = new HashSet<>(); }
 	static boolean run(Supplier<Practice> make, boolean loud) {
-		Sim h = new Sim(make); Practice p = h.r.p; Known k = new Known(); Purse purse = new Purse(p.limit(), 0); Tally t = new Tally(); Shopper s = new Shopper(h, k, purse); watch(h, s, t); List<Shopper.Wish> w = new ArrayList<>(); double best = p.best(p.want()); p.want().forEach((i, n) -> w.add(new Shopper.Wish(i, Practice.label(i), n))); String end = ""; List<Shopper.Line> list = List.of(); Map<String, Integer> miss = Map.of(); int shown = 0;
+		Sim h = new Sim(make); if (System.getenv("SHOP_LAG") != null) { int z = Integer.parseInt(System.getenv("SHOP_LAG")); h.rnd.setSeed(z); h.most = z % 2 == 0 ? 25 : 5; } Practice p = h.r.p; Known k = new Known(); Purse purse = new Purse(p.limit(), 0); Tally t = new Tally(); Shopper s = new Shopper(h, k, purse); watch(h, s, t); List<Shopper.Wish> w = new ArrayList<>(); double best = p.best(p.want()); p.want().forEach((i, n) -> w.add(new Shopper.Wish(i, Practice.label(i), n))); String end = ""; List<Shopper.Line> list = List.of(); Map<String, Integer> miss = Map.of(); int shown = 0;
 		try { list = s.list(w); shown = h.log.size(); if ((list.stream().anyMatch(l -> l.can() < l.need()) || s.doubtful()) && p.lesson() != null) { System.out.println("   asked to be shown: " + s.problems); s.problems.clear(); lesson(h, k, p, t, false); list = s.list(w); } miss = s.buy(w); } catch (Shopper.Halt e) { end = "stopped: " + e.getMessage(); miss = null; } catch (RuntimeException e) { e.printStackTrace(System.out); end = "broken: " + e; miss = null; }
 		Map<String, Integer> lack = new TreeMap<>(); p.want().forEach((i, n) -> { int g = p.got.getOrDefault(i, 0); if (g < Math.min(n, p.most(i))) lack.put(i, n - g); }); boolean ok = end.isEmpty() && lack.isEmpty() && p.harm.isEmpty() && t.missed == 0;
 		System.out.printf(Locale.ROOT, "%s %s: %s, %d steps (%d before the list), %d wrong clicks, spent %.2f of at best %.2f (+%.1f%%), counted %.2f, %.0f s%s%n", ok ? "PASS" : "FAIL", p.name(), k.is("bought") != null ? "understood" : "NOT understood", h.log.size(), shown, p.wrong, p.spent, best, (p.spent / best - 1) * 100, purse.spent(), h.ticks / 20.0, lack.isEmpty() ? "" : ", missing " + lack);
@@ -101,6 +103,7 @@ public final class Bench {
 	public static void main(String[] a) {
 		List<Supplier<Practice>> l = new ArrayList<>(); boolean away = a.length > 0 && a[0].equals("putaway"); if (away) { for (int i = 0; i < 3; i++) { int n = i; l.add(() -> PutAway.all().get(n)); } l.add(PutAwayDialog::new); } else { for (int i = 0; i < 6; i++) { int n = i; l.add(() -> Open.all().get(n)); } for (int i = 0; i < 5; i++) { int n = i; l.add(() -> OpenTalk.all().get(n)); } }
 		if (a.length > 0 && a[0].equals("hard")) { hard(l); return; }
+		if (a.length > 0 && a[0].equals("live")) { Live.count(); return; }
 		int ok = 0, all = 0; for (var s : l) { String n = s.get().name(); if (!away && a.length > 0 && Arrays.stream(a).noneMatch(x -> n.startsWith(x + " "))) continue; all++; if (run(s, a.length > 0 && !away)) ok++; } System.out.println(ok + " of " + all + " passed");
 	}
 }
