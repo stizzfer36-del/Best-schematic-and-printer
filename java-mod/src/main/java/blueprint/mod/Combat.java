@@ -4,7 +4,6 @@ import java.lang.reflect.Field;
 import java.util.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.*;
 import net.minecraft.util.*;
@@ -58,6 +57,8 @@ final class Combat {
 	private static Field field(Class<?> c, String n) { try { Field f = c.getDeclaredField(n); f.setAccessible(true); return f; } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); } }
 	private static final Field PARTS = field(net.minecraft.advancements.predicates.entity.EntityPredicate.class, "parts"), TERMS = field(CompositeLootItemCondition.class, "terms"), RADIUS = field(Creeper.class, "explosionRadius"), REACH = field(Mob.class, "DEFAULT_ATTACK_REACH");
 	private static Object get(Field f, Object o) { try { return f.get(o); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); } }
+	/** Conditions come inside a holder from 26.3 on, bare before that. */
+	private static LootItemCondition bare(Object c) { return (LootItemCondition) (c instanceof Holder<?> h ? h.value() : c); }
 	/** A condition that cannot be judged from here counts as not met, so that nothing is expected too high. */
 	private static boolean holds(LootItemCondition c, Entity victim, DamageSource src) {
 		if (c instanceof LootItemEntityPropertyCondition e) {
@@ -65,13 +66,13 @@ final class Combat {
 			if (e.predicate().isEmpty()) return true; for (Object p : ((Map<?, ?>) get(PARTS, e.predicate().get())).values()) if (!(p instanceof net.minecraft.advancements.predicates.entity.EntityTypePredicate t) || !t.matches(victim.typeHolder())) return false; return true;
 		}
 		if (c instanceof DamageSourceCondition d) { if (d.predicate().isEmpty()) return true; var p = d.predicate().get(); for (var t : p.tags()) if (!t.matches(src.typeHolder())) return false; return p.directEntity().isEmpty() && p.sourceEntity().isEmpty() && (p.isDirect().isEmpty() || p.isDirect().get() == src.isDirect()); }
-		if (c instanceof InvertedLootItemCondition i) return !holds(i.term().value(), victim, src);
-		if (c instanceof CompositeLootItemCondition a) { boolean all = c instanceof AllOfCondition; for (Holder<?> h : (HolderSet<?>) get(TERMS, a)) if (holds((LootItemCondition) h.value(), victim, src) != all) return !all; return all; }
+		if (c instanceof InvertedLootItemCondition i) return !holds(bare(i.term()), victim, src);
+		if (c instanceof CompositeLootItemCondition a) { boolean all = c instanceof AllOfCondition; for (Object h : (Iterable<?>) get(TERMS, a)) if (holds(bare(h), victim, src) != all) return !all; return all; }
 		return false;
 	}
 	private static final RandomSource DICE = RandomSource.create(1);
 	private static double enchanted(ItemStack s, net.minecraft.core.component.DataComponentType<List<ConditionalEffect<EnchantmentValueEffect>>> what, Entity victim, DamageSource src, double base) {
-		float v = (float) base; for (var e : s.getEnchantments().entrySet()) for (var c : e.getKey().value().getEffects(what)) if (c.requirements().isEmpty() || holds(c.requirements().get().value(), victim, src)) v = c.effect().process(e.getIntValue(), DICE, v); return v;
+		float v = (float) base; for (var e : s.getEnchantments().entrySet()) for (var c : e.getKey().value().getEffects(what)) if (c.requirements().isEmpty() || holds(bare(c.requirements().get()), victim, src)) v = c.effect().process(e.getIntValue(), DICE, v); return v;
 	}
 
 	// ---- a blow that arrives ----

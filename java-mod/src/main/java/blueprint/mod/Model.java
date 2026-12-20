@@ -77,14 +77,14 @@ public final class Model {
 		void like(ClientInput o) { keyPresses = o.keyPresses; moveVector = o.getMoveVector(); }
 	}
 	/** The game's own player class; only what would be heard, seen, sent or pushed is switched off. */
-	private static final class Body extends LocalPlayer {
+	private static final class Body extends McBody {
 		final Keys keys = new Keys();
 		Body(Minecraft mc) {
-			super(mc, mc.level, mc.player.connection, mc.player.getStats(), mc.player.getRecipeBook(), Input.EMPTY, false, mc.player.chatAbilities(), mc.player.itemActivation());
+			super(mc);
 			input = keys; try { ((List<?>) SOUNDS.get(this)).clear(); } catch (IllegalAccessException e) { throw new IllegalStateException(e); }
 		}
 		void wear(EquipmentSlot s, net.minecraft.world.item.ItemStack i) { equipment.set(s, i); } // not setItemSlot: that one makes a sound
-		void run(int k, float yaw, float pitch) { setYRot(yaw); setXRot(pitch); keys.next = k; commonTick(); tick(); }
+		void run(int k, float yaw, float pitch) { setYRot(yaw); setXRot(pitch); keys.next = k; once(); }
 		void teleport(Vec3 p, Vec3 v, boolean ground) { setPos(p); setOldPosAndRot(); setDeltaMovement(v); setOnGround(ground); fallDistance = 0; keys.set(0); setSprinting(false); }
 		@Override protected boolean isControlledCamera() { return true; }
 		@Override public void playSound(SoundEvent s, float v, float p) {}
