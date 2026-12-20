@@ -57,6 +57,7 @@ final class Rig {
 		@Override public void playLocalSound(double x, double y, double z, net.minecraft.sounds.SoundEvent s, net.minecraft.sounds.SoundSource c, float v, float p, boolean d) {}
 		@Override public void playLocalSound(net.minecraft.world.entity.Entity e, net.minecraft.sounds.SoundEvent s, net.minecraft.sounds.SoundSource c, float v, float p) {}
 		@Override public void addParticle(net.minecraft.core.particles.ParticleOptions o, double x, double y, double z, double a, double b, double c) {}
+		@Override public void onBlockEntityAdded(net.minecraft.world.level.block.entity.BlockEntity b) {}
 		void effects(LocalPlayer p) { BuiltInRegistries.MOB_EFFECT.forEach(e -> e.removeAttributeModifiers(p.getAttributes())); }
 		void put(BlockPos p, BlockState s) { LevelChunk c = (LevelChunk) getChunk(p.getX() >> 4, p.getZ() >> 4, ChunkStatus.FULL, true); LevelChunkSection q = c.getSection(c.getSectionIndex(p.getY())); q.setBlockState(p.getX() & 15, p.getY() & 15, p.getZ() & 15, s, false); }
 		void fill(int x, int y, int z, int X, int Y, int Z, BlockState s) { for (BlockPos p : BlockPos.betweenClosed(x, y, z, X, Y, Z)) put(p, s); }

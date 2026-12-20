@@ -292,9 +292,14 @@ final class Planner {
 	/** Clear line to the middle of the real shape: a repeater is only two pixels high. */
 	static Click line(Level l, Player p, BlockPos b, BlockPos c, Vec3 eye) {
 		var shape = l.getBlockState(b).getShape(l, b); if (shape.isEmpty()) return null;
-		Vec3 to = shape.bounds().move(b).getCenter(), dir = to.subtract(eye); if (dir.length() > PLAN_REACH) return null;
+		var box = shape.bounds().move(b); Vec3 to = box.getCenter(), dir = to.subtract(eye); if (dir.length() > PLAN_REACH) return null;
 		BlockHitResult hit = l.clip(new ClipContext(eye, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
-		if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(b)) return null;
+		if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(b)) { // the middle is hidden: a low block (repeater, rail, carpet) still shows the near part of its top
+			if (box.getYsize() > .5) return null; hit = null;
+			for (double fx : new double[]{.2, .8}) for (double fz : new double[]{.2, .8}) { if (hit != null) break; Vec3 v = new Vec3(box.minX + box.getXsize() * fx, box.maxY - .01, box.minZ + box.getZsize() * fz); if (v.subtract(eye).length() > PLAN_REACH || eye.y <= box.maxY) continue;
+				BlockHitResult h = l.clip(new ClipContext(eye, v, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p)); if (h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(b)) { hit = h; to = v; dir = v.subtract(eye); } }
+			if (hit == null) return null;
+		}
 		return new Click(b, l.getBlockState(b), c, (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z))), hit, dir.length());
 	}
 
