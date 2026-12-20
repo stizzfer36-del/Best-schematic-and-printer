@@ -769,14 +769,16 @@ public final class Printer {
 			if (standing) Planner.crouching = false; BlockState will; try { will = Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t); } finally { Planner.crouching = true; }
 			if (!Steps.gives(will, w)) { retries++; record(t, w, aim, h, err, 0, "would place " + will); return fail(t, "aim", "a click would place " + will); }
 			Set<BlockPos> had = new HashSet<>(); if (w.is(HELPER)) for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!level.getBlockState(c).isAir()) had.add(c.immutable());
-			while (age - clickedAt < feel().click()) tick(); clicks++; clickedAt = age; if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
+			while (age - clickedAt < feel().click()) tick(); // for what turns with the look, the server must have heard the new direction too
+			for (int i = 0; i < 5 && Steps.directional(w) && !Steps.gives(Planner.predict(level, mc.player, stack, h, sentYaw, sentPitch, t), w); i++) tick();
+			clicks++; clickedAt = age; if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
 			click(mc.options.keyUse);
 			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
 			if (w.is(HELPER) && !ok) { ticks(3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
 			if (ok && counts) { placed++; did(t); }
 			if (!ok) retries++;
-			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : n < 0 ? "the server did not confirm" : "became " + got);
+			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : n < 0 ? "the server did not confirm" : "became " + got + ", looking " + mc.player.getYRot() + " " + mc.player.getXRot() + ", sent " + sentYaw + " " + sentPitch);
 			return ok || fail(t, "server", n < 0 ? "the server did not confirm the click" : "the server made it " + got);
 		}
 
