@@ -247,7 +247,7 @@ public final class Printer {
 		private void chose(JsonObject o, String name, long n) { o.addProperty(name, n); chose(o); }
 		/** One of the spots found, each within the bound: by chance, the less used ones more likely. */
 		Planner.Click spot(List<Planner.Click> l, java.util.function.ToDoubleFunction<BlockPos> cost) { return routes.spot(l, Planner.Click::stance, l.stream().map(k -> cost.applyAsDouble(k.stance())).toList(), feel().vary(), this::chose); }
-		String travel() { int n = 0; for (BlockPos p : List.copyOf(trips)) { long from = age; boolean ok = walk(p, around(feet(), null, p)); JsonObject o = new JsonObject(); o.addProperty("trip", ++n); o.addProperty("ok", ok); o.addProperty("ticks", age - from); chose(o); if (!ok) return "incomplete: trip " + n + " did not arrive"; } return "complete"; }
+		String travel() { int n = 0; for (BlockPos p : List.copyOf(trips)) { long from = age; boolean ok = walk(p, around(feet(), null, p)); for (int again = 0; !ok && again < 2; again++) ok = walk(p, around(feet(), null, p)); // another way, as when building JsonObject o = new JsonObject(); o.addProperty("trip", ++n); o.addProperty("ok", ok); o.addProperty("ticks", age - from); chose(o); if (!ok) return "incomplete: trip " + n + " did not arrive"; } return "complete"; }
 		/** A check that held something back or chose a spot, once per block and kind. "doing" stays as it is. */
 		void note(String check, BlockPos p, String what) {
 			if (!noted.add(check + p.asLong())) return; JsonObject o = new JsonObject(); o.addProperty("t", clock.getAsLong()); o.addProperty("tick", age); o.addProperty("check", check); o.addProperty("block", p.toShortString()); o.addProperty("what", what); notes.append(o).append('\n');
@@ -292,7 +292,7 @@ public final class Printer {
 				if (shot != null && !track()) shot = null;
 				if (shot == null && age - rested > 4) {
 					if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b); } // in view already: no swing to its middle and back
-					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (!aiming || Math.abs(Mth.wrapDegrees(a - toYaw)) > 12 || Math.abs(toPitch - b) > 8) look(a, b); }
+					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); double wrong = Math.abs(Mth.wrapDegrees(a - toYaw)); if (!aiming || wrong > 12 || wrong > 1.5 && d * Math.sin(Math.toRadians(wrong)) > .12 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
 				boolean brake = last && (Math.hypot(ex, ez) < .12 || along * slide >= d - .05), coast = !p.onGround() && d < .45 && dy < .1; double rel = 0;
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > 1.4);
