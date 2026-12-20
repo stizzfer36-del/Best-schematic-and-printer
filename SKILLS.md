@@ -45,15 +45,15 @@ Machines (stream B). "Run" is what is measured after building.
 | sorter | filter hopper, comparator, torch, two chests | only the filtered item ends up in its chest |
 | hopper-line | chest, hoppers, chest | all items arrive |
 | cart-collect | hopper cart under a floor on a rail | items from the floor end up in the chest |
-| cart-unload | hopper cart over a hopper with a comparator stop | cart empties, then leaves |
+| cart-unload | hopper under the rail empties the cart (part of cart-collect); a stop-and-go station is not made yet | - |
 | rail-detector | round track: powered rails, curves, detector | cart goes round and the lamp blinks |
 | dispenser | dispenser with bucket, arrow or bone meal | does the thing |
 | dropper-line | droppers upward with a clock | items arrive higher up |
 | crafter | crafter with a button line | makes the item |
 | furnace-array | hoppers in, furnace, hopper out | smelted items in the chest |
-| cobble-gen | lava and water, piston row | cobblestone pushed out, refilled |
-| basalt-gen | lava, soul soil, blue ice, piston row | basalt pushed out, refilled |
-| ice | water with a roofless row and a piston | water freezes, ice is pushed |
+| cobble-gen | lava, waterlogged stairs, one piston | three pushes: three cobblestone moved, the cell filled again |
+| basalt-gen | lava, soul soil, blue ice, one piston | three pushes: three basalt moved, the cell filled again |
+| ice | three water cells, the middle one open to the sky, piston below | water freezes, ice is pushed up, the water fills up again |
 | dripstone-lava | lava, stone, pointed dripstone, cauldron | cauldron fills |
 | portal | obsidian frame, lit | portal blocks stand |
 
