@@ -21,16 +21,15 @@ final class Look {
 	// ---- sizes ----
 	private record Size(int w, int h, int scale) { @Override public String toString() { return w + "x" + h + "-s" + scale; } }
 	private int max(int w, int h) { return Math.max(1, Math.min(w / 320, h / 240)); }
-	private List<Size> sizes() {
-		List<Size> l = new ArrayList<>(); l.add(new Size(320, 240, 1)); l.add(new Size(640, 480, 2));
-		for (int[] w : new int[][]{{854, 480}, {1280, 720}, {1920, 1080}}) for (int s = 1; s <= max(w[0], w[1]); s++) l.add(new Size(w[0], w[1], s)); return l;
-	}
+	/** Every scale the game allows in the window that is open now. 1280x960 at 4 is the smallest page there is: 320x240. */
+	private List<Size> sizes() { List<Size> l = new ArrayList<>(); for (int s = 1; s <= max(wide, high); s++) l.add(new Size(wide, high, s)); return l; }
+	private Size normal() { return new Size(wide, high, 2); }
 	private int wide, high;
 	private void size(Size s) {
 		if (s.w != wide || s.h != high) { ctx.getInput().resizeWindow(s.w, s.h); wide = s.w; high = s.h; ctx.waitTicks(10); } ctx.runOnClient(c -> { c.options.guiScale().set(s.scale); c.resizeGui(); }); ctx.waitTicks(3);
 		int got = ctx.computeOnClient(c -> (int) c.getWindow().getGuiScale()); if (got != s.scale) throw new AssertionError("scale " + got + " instead of " + s);
 	}
-	private static final Size NORMAL = new Size(854, 480, 2), BIG = new Size(1920, 1080, 4);
+
 
 	// ---- layout check ----
 	static List<AbstractWidget> widgets(ContainerEventHandler c) { List<AbstractWidget> l = new ArrayList<>(); for (GuiEventListener x : c.children()) { if (x instanceof AbstractWidget a && a.isVisible()) l.add(a); if (x instanceof ContainerEventHandler i) l.addAll(widgets(i)); } return l; }
@@ -55,26 +54,32 @@ final class Look {
 		});
 	}
 	private void page(String name, Size s, List<String> bad) { size(s); for (String l : layout()) bad.add(name + " " + s + " " + l); ctx.waitTicks(2); ctx.takeScreenshot(name + "-" + s); }
-	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(NORMAL); t.check("layout_" + name, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); }
+	private void everySize(String name) { List<String> bad = new ArrayList<>(); List<Size> l = sizes(); for (Size s : l) page(name, s, bad); size(normal()); t.check("layout_" + name + "_" + wide, bad.isEmpty(), l.size() + " sizes, " + bad.size() + " problems " + bad.stream().limit(6).toList()); }
 
 	// ---- pictures ----
+	/** The window changes size only a few times and only with no page open: the game's Vulkan side lost the graphics device when it changed often. */
 	void pictures() throws Exception {
 		Files.copy(BlueprintMod.dir.resolve("house.litematic"), BlueprintMod.dir.resolve(LONG), StandardCopyOption.REPLACE_EXISTING);
 		try (TestSingleplayerContext w = t.world()) {
-			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false");
-			ctx.runOnClient(c -> c.options.menuBackgroundBlurriness().set(0)); // the game lost the graphics device once while the window changed size behind its blur
-			size(NORMAL); t.menu(); everySize("menu-empty");
-			t.pick(LONG); t.press("Import"); everySize("menu-loaded"); t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
-			t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
-			LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
-			LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
-			ghosts(w); hud(w);
+			w.getServer().runCommand("gamerule spawn_mobs false"); w.getServer().runCommand("gamerule advance_time false"); BlockPos start = ctx.computeOnClient(c -> c.player.blockPosition());
+			ctx.runOnClient(c -> c.options.menuBackgroundBlurriness().set(0));
+			for (String win : ModTest.env("BP_PART", "854x480").split("\\+")) {
+				String[] x = win.split("x"); size(new Size(Integer.parseInt(x[0]), Integer.parseInt(x[1]), 2)); t.tp(w, start); ctx.waitTicks(5);
+				if (BlueprintMod.placement != null) { t.menu(); t.press("Clear"); t.closeMenu(); }
+				t.menu(); everySize("menu-empty"); t.pick(LONG); t.press("Import"); everySize("menu-loaded"); if (!BlueprintMod.permission.allowed()) t.press("I've confirmed"); t.press("Verifier"); everySize("menu-verifier"); t.closeMenu();
+				t.menu(); t.press("Material List"); everySize("menu-materials"); t.closeMenu();
+				LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
+				LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
+				BlockPos o = BlueprintMod.placement.origin; ghosts(w); hud(w); w.getServer().runCommand("clear @a"); clean(w, o);
+			}
 		} finally { Files.deleteIfExists(BlueprintMod.dir.resolve(LONG)); }
 	}
+	/** Test set-up between Printer runs: takes away what the pictures needed. */
+	private void clean(TestSingleplayerContext w, BlockPos o) { w.getServer().runOnServer(s -> { var v = w.getConnection().getServerLevel(); for (BlockPos q : BlockPos.betweenClosed(o.offset(-7, 0, -5), o.offset(22, 14, 22))) if (!v.getBlockState(q).isAir()) v.setBlock(q, Blocks.AIR.defaultBlockState(), 2 | 16); }); ctx.waitTicks(10); }
 	private void cam(TestSingleplayerContext w, double x, double y, double z, double tx, double ty, double tz) {
 		w.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.2f %.2f %.2f", x, y - 1.62, z)); ctx.waitTicks(4); ctx.runOnClient(c -> c.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, new net.minecraft.world.phys.Vec3(tx, ty, tz))); ctx.waitTicks(6);
 	}
-	private void shots(String name) { for (Size s : List.of(NORMAL, BIG)) { size(s); ctx.waitTicks(20); ctx.takeScreenshot(name + "-" + s.w); } size(NORMAL); }
+	private void shots(String name) { ctx.waitTicks(20); ctx.takeScreenshot(name + "-" + wide); }
 	/** The house half built, with every kind of mistake in it. Test set-up by command. */
 	private void ghosts(TestSingleplayerContext w) {
 		w.getServer().runCommand("gamemode spectator @a"); Placement p = BlueprintMod.placement; BlockPos o = p.origin; Map<BlockPos, BlockState> want = Map.copyOf(p.visible);
@@ -94,15 +99,14 @@ final class Look {
 			System.out.println("BPINFO ghost picture: right " + made[0] + ", wrong " + made[1] + ", turned " + made[2] + ", extra " + extra);
 		});
 		ctx.waitTicks(20); cam(w, cx - 5, cy + 4, cz - 7, cx, cy - .5, cz); shots("ghost-states"); cam(w, cx - 3, cy + 1, cz - 5, cx - .5, cy - .5, cz); shots("ghost-states-near");
-		// the same set, taken away again, so the HUD and the Printer start on clean ground
-		w.getServer().runOnServer(s -> { var v = w.getConnection().getServerLevel(); for (BlockPos q : BlockPos.betweenClosed(o.offset(-7, 0, -3), o.offset(hi[0] + 9, 10, hi[2] + 4))) v.setBlock(q, Blocks.AIR.defaultBlockState(), 2 | 16); });
+		clean(w, o); // so the HUD and the Printer start on clean ground
 	}
 	private void hud(TestSingleplayerContext w) {
 		BlockPos o = BlueprintMod.placement.origin; w.getServer().runCommand("gamemode survival @a"); t.tp(w, o.offset(-3, 0, -3)); t.look(); ctx.runOnClient(c -> { for (int i = 1; i < 12; i++) c.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("Chat line " + i + " so that overlaps with the chat would show")); });
-		List<String> bad = new ArrayList<>(); for (Size s : sizes()) { size(s); ctx.waitTicks(4); ctx.takeScreenshot("hud-rest-" + s); } size(NORMAL);
-		t.give(w, 0); w.getServer().runCommand("clear @a minecraft:glass_pane"); t.menu(); t.press("Speed"); t.press("Start Printer"); t.waitPlaced(60); boolean on = BlueprintMod.printer.on();
-		for (Size s : sizes()) { size(s); ctx.waitTicks(2); ctx.takeScreenshot("hud-printing-" + s); } t.check("hud_pictures_while_printing", on && BlueprintMod.printer.on(), BlueprintMod.printer.status + " placed " + BlueprintMod.printer.placed);
-		size(NORMAL); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); t.check("stopped_again", !BlueprintMod.printer.on(), BlueprintMod.printer.status);
+		List<String> bad = new ArrayList<>(); for (Size s : sizes()) { size(s); ctx.waitTicks(4); ctx.takeScreenshot("hud-rest-" + s); } size(normal());
+		t.give(w, 0); w.getServer().runCommand("clear @a minecraft:glass_pane"); t.menu(); if (!BlueprintMod.printer.fast) t.press("Speed"); t.press("Start Printer"); t.waitPlaced(60); boolean on = BlueprintMod.printer.on();
+		for (Size s : sizes()) { size(s); ctx.waitTicks(2); ctx.takeScreenshot("hud-printing-" + s); } t.check("hud_pictures_while_printing_" + wide, on && BlueprintMod.printer.on(), BlueprintMod.printer.status + " placed " + BlueprintMod.printer.placed);
+		size(normal()); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); t.check("stopped_again_" + wide, !BlueprintMod.printer.on(), BlueprintMod.printer.status);
 	}
 
 	// ---- speed ----
