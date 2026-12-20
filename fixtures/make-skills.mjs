@@ -18,6 +18,9 @@ skill('tnt-order', [[0, 0, 0, 'redstone_torch[lit=true]'], [0, 1, 0, Q], [1, 1, 
 // Duper, from the owner's own file: x 28-31, y 36-38, z 28-31 of basalt.litematic, state for state.
 skill('tnt-duper', readFileSync(DIR + 'basalt-expected.tsv', 'utf8').split(/\r?\n/).filter(l => { const [x, y, z] = l.split('\t').map(Number); return l && x >= 28 && x <= 31 && y >= 36 && y <= 38 && z >= 28 && z <= 31; }).join('\n'), [], { run: false, source: "the owner's basalt farm, x 28-31, y 36-38, z 28-31" });
 
+// Duper, places of all parts from the two layers shown on minecraft.wiki, Tutorial:Block and item duplication, "piston-based carpet duplication". The piston faces the slime (said there); the observer's facing is not said there and was chosen here.
+skill('carpet-duper', [[0, 0, 0, obs('west')], [1, 0, 0, 'smooth_stone'], [2, 0, 0, 'slime_block'], [3, 0, 0, piston('west')], [2, 1, 0, 'slime_block'], [3, 1, 0, 'red_carpet']], [], { run: false, source: 'minecraft.wiki, Tutorial:Block and item duplication; observer facing chosen here' });
+
 const base = []; for (let x = 0; x < 4; x++) for (let z = 0; z < 2; z++) base.push([x, 0, z, OB]);
 skill('flying-machine', [...base, [0, 1, 0, obs('west')], [1, 1, 0, piston('east', false)], [2, 1, 0, 'slime_block'], [3, 1, 0, 'slime_block'], [0, 1, 1, 'slime_block'], [1, 1, 1, 'slime_block'], [2, 1, 1, piston('west')], [3, 1, 1, obs('east')]],
   [put([13, 1, 0], OB), put([13, 1, 1], OB), put([-1, 1, 0], 'stone'), 260, is([9, 1, 0], obs('west')), is([10, 1, 0], piston('east', false)), is([11, 1, 0], 'slime_block'), is([12, 1, 0], 'slime_block'), is([9, 1, 1], 'slime_block'), is([10, 1, 1], 'slime_block'), is([11, 1, 1], piston('west')), is([12, 1, 1], obs('east'))]);

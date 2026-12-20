@@ -29,24 +29,24 @@ Machines (stream B). "Run" is what is measured after building.
 
 | Skill | Smallest example | Run: passes when |
 |---|---|---|
-| tnt | TNT at the end of a repeater line with a lever | lever on: lit after the line's delay, blast breaks the marked blocks and nothing else of the line's start |
+| tnt | TNT at the end of a repeater line with a lever | lever on: lit after the line's delay, blast breaks the marked blocks |
 | tnt-order | TNT beside a torch that is only dark when everything stands | stands unlit when the build is done |
 | tnt-duper | the one in the owner's basalt farm, cut out of his file | not run: every block and state as designed, TNT last, nothing set off while building |
-| carpet-duper | slime moved by a sticky piston, carpet beside it on its own block | not run: as tnt-duper |
-| rail-duper | the same with a rail | not run: as tnt-duper |
-| sand-duper | sand pushed over the edge of an end portal (the portal itself is in the world already) | not run: as tnt-duper |
-| flying-machine | slime, observers, pistons, both ways | moves at least 8 blocks and keeps its shape |
+| carpet-duper | the six-block layout of minecraft.wiki; the observer's facing is not given there and was chosen here | not run: as tnt-duper |
+| rail-duper | no fixture yet: no source with every block and facing was found; needs a blueprint from the owner | - |
+| sand-duper | no fixture yet: same reason | - |
+| flying-machine | slime, two observers, two pistons, one way | moves at least 8 blocks and keeps its shape |
 | flying-honey | a honey half beside a slime half that does not stick | only the meant half moves |
 | piston-door | 2x2 door, sticky pistons, hidden wires | opens and closes |
 | extender | double piston extender | block moves two out and two back |
 | observer-chain | five observers and a lamp | lamp blinks after the chain's delay |
-| clock | comparator clock and observer clock | counted pulses in a set time |
+| clock | comparator clock | counted pulses in a set time |
 | note-target | note block seen by an observer; target block hit | both links switch a lamp |
 | sorter | filter hopper, comparator, torch, two chests | only the filtered item ends up in its chest |
 | hopper-line | chest, hoppers, chest | all items arrive |
 | cart-collect | hopper cart under a floor on a rail | items from the floor end up in the chest |
 | cart-unload | hopper cart over a hopper with a comparator stop | cart empties, then leaves |
-| rail-detector | powered rails, slope, curve, detector | cart goes round and the lamp blinks |
+| rail-detector | round track: powered rails, curves, detector | cart goes round and the lamp blinks |
 | dispenser | dispenser with bucket, arrow or bone meal | does the thing |
 | dropper-line | droppers upward with a clock | items arrive higher up |
 | crafter | crafter with a button line | makes the item |

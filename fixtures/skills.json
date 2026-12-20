@@ -129,6 +129,12 @@
   "source": "the owner's basalt farm, x 28-31, y 36-38, z 28-31"
  },
  {
+  "name": "carpet-duper",
+  "feed": [],
+  "run": false,
+  "source": "minecraft.wiki, Tutorial:Block and item duplication; observer facing chosen here"
+ },
+ {
   "name": "flying-machine",
   "feed": [
    "setblock {13,1,0} minecraft:obsidian",
