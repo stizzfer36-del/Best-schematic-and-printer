@@ -23,7 +23,7 @@ public abstract class Practice {
 		public Dlg ask(String key, String label) { return field(key, "text", label, "", 0, 32, 0); } public Dlg slider(String key, String label, int a, int b, int step, int now) { return field(key, "slider", label, "" + now, a, b, step); } public Dlg choice(String key, String label, String... c) { return field(key, "choice", label, c[0], 0, 0, 0, c); } public Dlg tick(String key, String label, boolean on) { return field(key, "switch", label, "" + on, 0, 0, 0); }
 		public Dlg button(String label, String tip, Say act) { press.add(new Press(label, tip == null ? List.of() : List.of(tip), "custom", act)); return this; } public Dlg web(String label, Say act) { press.add(new Press(label, List.of(), "link", act)); return this; }
 	}
-	public record Link(String text, Act act) {}
+	public record Link(String line, String text, Act act) {}
 
 	public Dlg dialog; /** Links in the last chat lines. */ public final List<Link> links = new ArrayList<>();
 	public Body body; public Box box; /** null, "sign", "anvil" or "chat": the shop waits for text. */ public String input; public List<View.Trade> trades;
@@ -35,6 +35,8 @@ public abstract class Practice {
 	public abstract void command(String line);
 	public void text(String s) {}
 	public void trade(int at) {}
+	/** The use key on whoever stands there. */
+	public boolean used() { return false; }
 	public List<String> board() { return List.of(); }
 	/** What somebody who knows everything pays for this list. NaN when it cannot be had. */
 	public abstract double best(Map<String, Integer> want);
@@ -52,8 +54,13 @@ public abstract class Practice {
 	public void press(int at, List<String> values) { clicks++; Dlg d = dialog; if (d == null || at < 0 || at >= d.press.size()) { wrong++; return; } Map<String, String> m = new HashMap<>(); for (int i = 0; i < d.keys.size(); i++) m.put(d.keys.get(i), values.get(i)); dialog = null; d.press.get(at).act.on(m); }
 	public void link(int at) { clicks++; if (at < 0 || at >= links.size()) { wrong++; return; } links.get(at).act.on(0); }
 	/** A chat line with something to click in it. */
-	protected void say(String line, Object... textAndAct) { body.say(line); for (int i = 0; i < textAndAct.length; i += 2) links.add(new Link((String) textAndAct[i], (Act) textAndAct[i + 1])); }
+	protected void say(String line, Object... textAndAct) { body.say(line); for (int i = 0; i < textAndAct.length; i += 2) links.add(new Link(line, (String) textAndAct[i], (Act) textAndAct[i + 1])); }
 	public void closed() { box = null; dialog = null; trades = null; if (!"chat".equals(input)) input = null; }
+
+	/** Things that happen a moment later. */
+	public final List<Object[]> soon = new ArrayList<>(); protected void later(int ticks, Runnable r) { soon.add(new Object[]{ticks, r}); }
+	/** One game tick of the server. */
+	public void tick() { for (var i = soon.iterator(); i.hasNext(); ) { Object[] o = i.next(); o[0] = (int) o[0] - 1; if ((int) o[0] <= 0) { i.remove(); ((Runnable) o[1]).run(); break; } } }
 
 	// ---- for the shops ----
 	protected void dud() { wrong++; }
