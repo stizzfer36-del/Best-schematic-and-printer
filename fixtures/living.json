@@ -1,0 +1,730 @@
+[
+ {
+  "name": "crops",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   1500,
+   "gamerule random_tick_speed 0",
+   {
+    "block": [
+     0,
+     1,
+     0
+    ],
+    "is": "wheat[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     1,
+     1,
+     0
+    ],
+    "is": "wheat[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     2,
+     1,
+     0
+    ],
+    "is": "wheat[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     3,
+     1,
+     0
+    ],
+    "is": "carrots[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     4,
+     1,
+     0
+    ],
+    "is": "carrots[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     5,
+     1,
+     0
+    ],
+    "is": "carrots[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     6,
+     1,
+     0
+    ],
+    "is": "carrots[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     0,
+     1,
+     2
+    ],
+    "is": "potatoes[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     1,
+     1,
+     2
+    ],
+    "is": "potatoes[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     2,
+     1,
+     2
+    ],
+    "is": "potatoes[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     3,
+     1,
+     2
+    ],
+    "is": "potatoes[age=7]",
+    "exact": true
+   },
+   {
+    "block": [
+     4,
+     1,
+     2
+    ],
+    "is": "beetroots[age=3]",
+    "exact": true
+   },
+   {
+    "block": [
+     5,
+     1,
+     2
+    ],
+    "is": "beetroots[age=3]",
+    "exact": true
+   },
+   {
+    "block": [
+     6,
+     1,
+     2
+    ],
+    "is": "beetroots[age=3]",
+    "exact": true
+   },
+   {
+    "block": [
+     0,
+     0,
+     0
+    ],
+    "is": "farmland[moisture=7]"
+   },
+   {
+    "block": [
+     6,
+     0,
+     2
+    ],
+    "is": "farmland[moisture=7]"
+   }
+  ]
+ },
+ {
+  "name": "cane",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   1500,
+   "gamerule random_tick_speed 0",
+   {
+    "in": [
+     2,
+     0,
+     0
+    ],
+    "item": "sugar_cane",
+    "min": 2
+   },
+   {
+    "block": [
+     2,
+     1,
+     2
+    ],
+    "is": "sugar_cane"
+   }
+  ]
+ },
+ {
+  "name": "stem",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   1500,
+   "gamerule random_tick_speed 0",
+   {
+    "entity": "item",
+    "item": "melon_slice",
+    "box": [
+     -4,
+     -1,
+     -4,
+     9,
+     4,
+     7
+    ],
+    "min": 3
+   },
+   {
+    "watch": "fruit",
+    "min": 1
+   }
+  ],
+  "watch": [
+   {
+    "id": "fruit",
+    "block": [
+     2,
+     1,
+     1
+    ],
+    "is": "melon"
+   }
+  ]
+ },
+ {
+  "name": "plants",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   1500,
+   "gamerule random_tick_speed 0",
+   {
+    "block": [
+     0,
+     1,
+     0
+    ],
+    "is": "cactus"
+   },
+   {
+    "block": [
+     0,
+     2,
+     0
+    ],
+    "is": "cactus"
+   },
+   {
+    "block": [
+     2,
+     1,
+     0
+    ],
+    "is": "nether_wart[age=3]",
+    "exact": true
+   },
+   {
+    "block": [
+     4,
+     1,
+     0
+    ],
+    "is": "sweet_berry_bush[age=3]",
+    "exact": true
+   },
+   {
+    "block": [
+     6,
+     1,
+     0
+    ],
+    "is": "bamboo"
+   },
+   {
+    "block": [
+     6,
+     3,
+     0
+    ],
+    "is": "bamboo"
+   },
+   {
+    "block": [
+     8,
+     1,
+     1
+    ],
+    "is": "cocoa[age=2,facing=north]",
+    "exact": true
+   },
+   {
+    "block": [
+     10,
+     1,
+     1
+    ],
+    "is": "vine[north=true]"
+   }
+  ]
+ },
+ {
+  "name": "trees",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   600,
+   "gamerule random_tick_speed 0",
+   {
+    "block": [
+     0,
+     1,
+     0
+    ],
+    "is": "oak_log"
+   },
+   {
+    "block": [
+     7,
+     1,
+     0
+    ],
+    "is": "birch_log"
+   }
+  ]
+ },
+ {
+  "name": "animals",
+  "feed": [
+   "summon cow {1.5,0,2.5} {InLove:600}",
+   "summon cow {3.5,0,2.5} {InLove:600}",
+   400,
+   {
+    "entity": "cow",
+    "box": [
+     0,
+     0,
+     0,
+     5,
+     2,
+     5
+    ],
+    "min": 3,
+    "max": 3
+   },
+   {
+    "entity": "cow",
+    "box": [
+     -12,
+     -1,
+     -12,
+     17,
+     5,
+     17
+    ],
+    "min": 3,
+    "max": 3
+   }
+  ]
+ },
+ {
+  "name": "honey",
+  "feed": [
+   "item replace block {0,1,0} container.0 with shears",
+   "setblock {1,1,0} beehive[facing=north,honey_level=5]",
+   60,
+   {
+    "entity": "item",
+    "item": "honeycomb",
+    "box": [
+     -3,
+     -1,
+     -4,
+     7,
+     4,
+     6
+    ],
+    "min": 3
+   },
+   {
+    "block": [
+     1,
+     1,
+     0
+    ],
+    "is": "beehive[honey_level=0]"
+   }
+  ]
+ },
+ {
+  "name": "villagers",
+  "feed": [
+   "summon villager {1.5,0,1.5} {Inventory:[{id:\"minecraft:bread\",count:24}]}",
+   "summon villager {5.5,0,1.5} {Inventory:[{id:\"minecraft:bread\",count:24}]}",
+   3600,
+   {
+    "entity": "villager",
+    "box": [
+     0,
+     0,
+     0,
+     7,
+     2,
+     6
+    ],
+    "min": 3
+   },
+   {
+    "entity": "villager",
+    "box": [
+     -12,
+     -1,
+     -12,
+     18,
+     6,
+     18
+    ],
+    "min": 3
+   }
+  ]
+ },
+ {
+  "name": "villager-farm",
+  "feed": [
+   "gamerule random_tick_speed 1000",
+   400,
+   "gamerule random_tick_speed 60",
+   "summon villager {1.5,1,1.5} {Inventory:[{id:\"minecraft:wheat_seeds\",count:16}],VillagerData:{profession:\"minecraft:farmer\",level:2,type:\"minecraft:plains\"}}",
+   12000,
+   "gamerule random_tick_speed 0",
+   {
+    "watch": "sown",
+    "min": 2
+   },
+   {
+    "watch": "sown2",
+    "min": 2
+   },
+   {
+    "watch": "job",
+    "min": 1
+   },
+   {
+    "watch": "gone",
+    "min": 1
+   },
+   {
+    "entity": "villager",
+    "box": [
+     0,
+     0,
+     0,
+     5,
+     4,
+     5
+    ],
+    "min": 1
+   }
+  ],
+  "watch": [
+   {
+    "id": "sown",
+    "block": [
+     1,
+     1,
+     2
+    ],
+    "is": "wheat[age=0]",
+    "exact": true
+   },
+   {
+    "id": "sown2",
+    "block": [
+     3,
+     1,
+     1
+    ],
+    "is": "wheat[age=0]",
+    "exact": true
+   },
+   {
+    "id": "job",
+    "entity": "villager",
+    "box": [
+     3,
+     0,
+     2,
+     5,
+     4,
+     4
+    ]
+   },
+   {
+    "id": "gone",
+    "block": [
+     2,
+     1,
+     1
+    ],
+    "is": "air"
+   }
+  ]
+ },
+ {
+  "name": "iron",
+  "feed": [
+   "summon iron_golem {2,2,2}",
+   2600,
+   {
+    "entity": "iron_golem",
+    "box": [
+     0,
+     0,
+     0,
+     4,
+     6,
+     4
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     0,
+     0,
+     1
+    ],
+    "item": "iron_ingot",
+    "min": 3
+   }
+  ]
+ },
+ {
+  "name": "iron-spawn",
+  "feed": [
+   "summon villager {1.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
+   "summon villager {3.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
+   "summon villager {5.5,0,1.5} {Brain:{memories:{\"minecraft:last_slept\":{value:1L}}}}",
+   "summon zombie {8.5,0,2.5} {PersistenceRequired:1b,NoAI:1b,equipment:{head:{id:\"minecraft:stone_button\",count:1}}}",
+   2400,
+   {
+    "watch": "golem",
+    "min": 1
+   }
+  ],
+  "watch": [
+   {
+    "id": "golem",
+    "entity": "iron_golem",
+    "box": [
+     -10,
+     -3,
+     -10,
+     18,
+     10,
+     18
+    ]
+   }
+  ]
+ },
+ {
+  "name": "mob-platform",
+  "feed": [
+   "summon husk {2.5,3,1.5} {Health:8f}",
+   "summon husk {3.5,3,1.5} {Health:8f}",
+   "summon husk {4.5,3,1.5} {Health:8f}",
+   "summon husk {5.5,3,1.5} {Health:8f}",
+   800,
+   {
+    "entity": "husk",
+    "box": [
+     -4,
+     0,
+     -4,
+     14,
+     8,
+     8
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     9,
+     0,
+     1
+    ],
+    "item": "rotten_flesh",
+    "min": 1
+   },
+   {
+    "block": [
+     8,
+     1,
+     1
+    ],
+    "is": "campfire[lit=true]"
+   }
+  ]
+ },
+ {
+  "name": "water-flush",
+  "feed": [
+   "item replace block {0,1,1} container.0 with water_bucket",
+   "summon item {3.5,1,1.5} {Item:{id:\"minecraft:wheat\",count:5}}",
+   "summon item {6.5,1,1.5} {Item:{id:\"minecraft:carrot\",count:3}}",
+   "setblock {0,2,1} redstone_block",
+   120,
+   {
+    "watch": "wet",
+    "min": 1
+   },
+   "setblock {0,2,1} air",
+   10,
+   "setblock {0,2,1} redstone_block",
+   60,
+   "setblock {0,2,1} air",
+   {
+    "in": [
+     10,
+     0,
+     1
+    ],
+    "item": "wheat",
+    "min": 5
+   },
+   {
+    "in": [
+     10,
+     0,
+     1
+    ],
+    "item": "carrot",
+    "min": 3
+   },
+   {
+    "block": [
+     1,
+     1,
+     1
+    ],
+    "is": "air"
+   },
+   {
+    "block": [
+     5,
+     1,
+     1
+    ],
+    "is": "air"
+   }
+  ],
+  "watch": [
+   {
+    "id": "wet",
+    "block": [
+     1,
+     1,
+     1
+    ],
+    "is": "water[level=0]"
+   }
+  ]
+ },
+ {
+  "name": "gold-drop",
+  "feed": [
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   "summon zombified_piglin {1.5,7,1.5} {Health:1f}",
+   40,
+   60,
+   {
+    "entity": "zombified_piglin",
+    "box": [
+     -4,
+     0,
+     -4,
+     8,
+     10,
+     8
+    ],
+    "min": 0,
+    "max": 0
+   },
+   {
+    "in": [
+     0,
+     0,
+     1
+    ],
+    "item": "gold_nugget",
+    "min": 1
+   }
+  ]
+ },
+ {
+  "name": "bubble-lift",
+  "feed": [
+   "summon item {1.5,1,1.5} {Item:{id:\"minecraft:apple\",count:1}}",
+   100,
+   {
+    "entity": "item",
+    "item": "apple",
+    "box": [
+     0,
+     3,
+     0,
+     3,
+     6,
+     3
+    ],
+    "min": 1
+   },
+   {
+    "block": [
+     1,
+     1,
+     1
+    ],
+    "is": "bubble_column[drag=false]"
+   },
+   {
+    "block": [
+     1,
+     3,
+     1
+    ],
+    "is": "bubble_column[drag=false]"
+   }
+  ]
+ }
+]
