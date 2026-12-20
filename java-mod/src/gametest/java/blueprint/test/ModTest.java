@@ -1,5 +1,6 @@
 package blueprint.test;
 
+import blueprint.mod.Speed;
 import blueprint.mod.*;
 import com.google.gson.*;
 import com.mojang.blaze3d.platform.Window;
@@ -29,12 +30,13 @@ public class ModTest implements FabricClientGameTest {
 
 	@Override public void runTest(ClientGameTestContext c) {
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("blueprinttest", "frames"), g -> { Motion.frames++; Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
+		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
 			Files.createDirectories(run);
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
 			if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else build(System.getenv("BP_FILE"));
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
-		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("passed", failed.isEmpty());
+		result.addProperty("test", TEST); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
 		try {
 			Files.writeString(run.resolve("result.json"), new GsonBuilder().setPrettyPrinting().create().toJson(result));
 			Path log = BlueprintMod.dir.resolve("logs").resolve("placements.jsonl"); if (Files.exists(log)) Files.copy(log, run.resolve("placements.jsonl"), StandardCopyOption.REPLACE_EXISTING); Path why = log.resolveSibling("decisions.jsonl"); if (Files.exists(why)) Files.copy(why, run.resolve("decisions.jsonl"), StandardCopyOption.REPLACE_EXISTING);
@@ -45,7 +47,7 @@ public class ModTest implements FabricClientGameTest {
 	// ---- helpers ----
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
-		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + RATE); return w;
+		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
 	}
 	void menu() { ctx.getInput().pressKey(BlueprintMod.menuKey); try { ctx.waitForScreen(MenuScreen.class); } catch (AssertionError e) { debug(); throw e; } ctx.waitTicks(2); }
 	void closeMenu() { ctx.setScreen(() -> null); ctx.waitTick(); }
@@ -111,9 +113,9 @@ public class ModTest implements FabricClientGameTest {
 			look(); ctx.waitTicks(10); ctx.takeScreenshot("1-ghost");
 			check("ghost_textured", BlueprintMod.ghost.quads() > 0, BlueprintMod.ghost.quads() + " faces for " + total + " blocks");
 			give(w, 0); menu(); closeMenu(); profile(env("BP_PROFILE", "fast")); menu(); check("profile", BlueprintMod.printer.feel.profile().name().equalsIgnoreCase(env("BP_PROFILE", "fast")), BlueprintMod.printer.feel.profile()); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); ctx.takeScreenshot("2-menu"); if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); } press("Start Printer"); ctx.waitTicks(3);
-			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = System.nanoTime();
+			check("started", BlueprintMod.printer.on(), BlueprintMod.printer.status); long t0 = Speed.now();
 			waitPlaced(total / 2); ctx.takeScreenshot("3-half"); int ticks = waitPrinter(60000); if (Recorder.on != null) System.out.println("BPFILM " + Recorder.on.finish());
-			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (System.nanoTime() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
+			check("finished", BlueprintMod.printer.status.equals("complete"), BlueprintMod.printer.status + ", placed=" + BlueprintMod.printer.placed + " clicks=" + BlueprintMod.printer.clicks + " helpers=" + BlueprintMod.printer.helpers + " seconds=" + (Speed.now() - t0) / 1_000_000_000L + " " + BlueprintMod.printer.problems.stream().limit(12).toList());
 			compare(w, "build"); int left = ctx.computeOnClient(c -> { int n = 0; for (var s : c.player.getInventory().getNonEquipmentItems()) if (!s.is(Printer.HELPER.asItem())) n += s.getCount(); return n; });
 			check("materials_exact", left == 0, "left over: " + left); look(); ctx.takeScreenshot("4-finished");
 		}
@@ -138,7 +140,7 @@ public class ModTest implements FabricClientGameTest {
 				w.getServer().runCommand("clear @a"); w.getServer().runCommand("effect give @a minecraft:saturation 1 20 true"); tp(w, new BlockPos(40 * (n++ + 1), w.getServer().computeOnServer(s -> w.getConnection().getServerLevel().getMinY()) + 4, 0)); ctx.runOnClient(c -> { c.player.setYRot(0); c.player.setXRot(10); }); w.getConnection().waitForChunksRender(); Files.deleteIfExists(log.resolve("placements.jsonl")); Files.deleteIfExists(log.resolve("decisions.jsonl"));
 				ctx.runOnClient(c -> { try { BlueprintMod.load(BlueprintMod.dir.resolve(a[0])); } catch (Exception e) { throw new IllegalStateException(e); } }); boolean wrong = a.length > 2 && a[2].equals("fault"); give(w, wrong ? 1 : 0); profile(a[1]); Map<BlockPos, BlockState> plan = Map.copyOf(BlueprintMod.placement.visible); List<String> faults = new ArrayList<>(); pr.feel.mistakes(a.length > 2 && a[2].equals("slips")); pr.mistakesMade = 0; pr.bridges = a.length < 3 || !a[2].equals("nobridge"); pr.decks = a.length < 3 || !a[2].equals("nodeck"); pr.byThing = a.length < 3 || !a[2].equals("layers");
 				if (n == 1) { menu(); press("I've confirmed"); closeMenu(); } Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(dir, env("BP_FILM", "off").equals("off") ? 0 : Integer.parseInt(env("BP_FILM", "0")));
-				menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (System.nanoTime() - t) / 1e9; ctx.waitTicks(3);
+				menu(); press("Start Printer"); ctx.waitTicks(2); long t = Speed.now(); for (int i = 0; pr.on() && i < 20 * 60 * 8; i++) { ctx.waitTick(); if (wrong) fault(w, pr, plan, faults); } if (wrong) check(name + "_faults_made", faults.size() == 2, faults); if (pr.on()) ctx.getInput().pressKey(BlueprintMod.stopKey); double sec = (Speed.now() - t) / 1e9; ctx.waitTicks(3);
 				System.out.println("BPFILM " + name + " " + Recorder.on.finish()); for (String f : List.of("placements.jsonl", "decisions.jsonl")) if (Files.exists(log.resolve(f))) Files.copy(log.resolve(f), dir.resolve(f), StandardCopyOption.REPLACE_EXISTING);
 				check(name + "_finished", pr.status.equals("complete"), String.format(Locale.ROOT, "%.1f s, ", sec) + pr.status + ", clicks " + pr.clicks + ", helpers " + pr.helpers + (pr.feel.mistakes() ? ", mistakes on purpose " + pr.mistakesMade : "") + " " + pr.problems.stream().limit(6).toList()); compare(w, name);
 			}
@@ -187,10 +189,10 @@ public class ModTest implements FabricClientGameTest {
 				if (!env("BP_FILM", "off").equals("off")) { Recorder.TARGET = m -> m.gameRenderer.mainRenderTarget(); Recorder.on = new Recorder(run, Integer.parseInt(env("BP_FILM", "0"))); }
 			int placed = 0, clicks = 0, filled = 0, helpers = 0, rounds = 0; double build = 0; Set<String> problems = new LinkedHashSet<>(); long limit = System.nanoTime() + Long.parseLong(env("BP_MINUTES", "60")) * 60_000_000_000L;
 			while (rounds++ < 60 && System.nanoTime() < limit) {
-				if (sup == null) restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = System.nanoTime(); int shot = 0;
+				if (sup == null) restock(w, pl); menu(); press("Start Printer"); ctx.waitTicks(2); long t = Speed.now(); int shot = 0;
 				while (pr.on() && System.nanoTime() < limit) { ctx.waitTicks(20); if (++shot % 60 == 0) System.out.println("BPPROGRESS " + pr.placed + " placed, " + pr.filled + " filled, at " + Arrays.toString(pose()).substring(0, 40)); }
 				if (pr.on()) { ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(3); }
-				double sec = (System.nanoTime() - t) / 1e9; build += sec; placed += pr.placed; clicks += pr.clicks; filled += pr.filled; helpers += pr.helpers; problems.addAll(pr.problems.stream().limit(25).toList());
+				double sec = (Speed.now() - t) / 1e9; build += sec; placed += pr.placed; clicks += pr.clicks; filled += pr.filled; helpers += pr.helpers; problems.addAll(pr.problems.stream().limit(25).toList());
 				System.out.println("BPROUND " + rounds + ": " + pr.status + " placed " + pr.placed + " filled " + pr.filled + " in " + (int) sec + " s " + pr.problems.stream().limit(6).toList()); ctx.takeScreenshot("4-round-" + rounds);
 				if (sup != null) { check("start_pressed_once_no_command_after", sup.commands == cmds, sup.told()); result.addProperty("supplyTrips", pr.supplyTrips); result.addProperty("chestsOpened", pr.chestsOpened); result.addProperty("supplySeconds", pr.supplyTicks / 20); }
 				if (sup != null || !pr.status.startsWith("needs more")) break;

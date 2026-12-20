@@ -68,7 +68,12 @@ public final class Printer {
 
 	/** Every drawn frame, and at least once per tick when the display is hidden. Only while a job runs; the worker is parked then. */
 	public void frame(Minecraft mc) {
-		Job j = job; long now = System.nanoTime(); if (j == null) return;
+		if (!byTick) turn(mc, System.nanoTime());
+	}
+	/** Tests that run the game faster than real time turn the camera once per tick, by exactly one tick. Never set in play. */
+	static boolean byTick; static java.util.function.LongSupplier clock = System::currentTimeMillis;
+	private void turn(Minecraft mc, long now) {
+		Job j = job; if (j == null) return;
 		double dt = Math.min((now - j.looked) / 1e9, .06); j.looked = now;
 		if (!j.aiming || mc.gui.screen() != null || mc.player == null || mc.level != j.level || !mc.isWindowActive() || !permission.allowed()) { j.still(); return; }
 		j.swing(dt);
@@ -111,7 +116,7 @@ public final class Printer {
 		Job j = job; if (j == null) return;
 		String why = stopReason(mc, j);
 		if (why != null) { stop(why); return; }
-		if (start) frame(mc);
+		if (start) { if (byTick) turn(mc, j.looked + 50_000_000); else frame(mc); }
 		j.turnStart = System.nanoTime(); j.start = start;
 		synchronized (lock) {
 			workerTurn = true; lock.notifyAll();
@@ -230,17 +235,17 @@ public final class Printer {
 		/** Says what it does and why, once per change. */
 		void say(String what, String reason) {
 			String d = what + (reason.isEmpty() ? "" : ": " + reason); if (d.equals(doing)) return; doing = d;
-			JsonObject o = new JsonObject(); var p = mc.player; o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("do", what); o.addProperty("why", reason); o.addProperty("at", String.format(Locale.ROOT, "%.2f %.2f %.2f", p.getX(), p.getY(), p.getZ())); notes.append(o).append('\n');
+			JsonObject o = new JsonObject(); var p = mc.player; o.addProperty("t", clock.getAsLong()); o.addProperty("tick", age); o.addProperty("do", what); o.addProperty("why", reason); o.addProperty("at", String.format(Locale.ROOT, "%.2f %.2f %.2f", p.getX(), p.getY(), p.getZ())); notes.append(o).append('\n');
 			if (notes.length() > 60000) writeNotes();
 		}
-		void chose(JsonObject o) { o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); notes.append(o).append('\n'); }
+		void chose(JsonObject o) { o.addProperty("t", clock.getAsLong()); o.addProperty("tick", age); notes.append(o).append('\n'); }
 		private void chose(JsonObject o, String name, long n) { o.addProperty(name, n); chose(o); }
 		/** One of the spots found, each within the bound: by chance, the less used ones more likely. */
 		Planner.Click spot(List<Planner.Click> l, java.util.function.ToDoubleFunction<BlockPos> cost) { return routes.spot(l, Planner.Click::stance, l.stream().map(k -> cost.applyAsDouble(k.stance())).toList(), feel().vary(), this::chose); }
 		String travel() { int n = 0; for (BlockPos p : List.copyOf(trips)) { long from = age; boolean ok = walk(p, around(feet(), null, p)); JsonObject o = new JsonObject(); o.addProperty("trip", ++n); o.addProperty("ok", ok); o.addProperty("ticks", age - from); chose(o); if (!ok) return "incomplete: trip " + n + " did not arrive"; } return "complete"; }
 		/** A check that held something back or chose a spot, once per block and kind. "doing" stays as it is. */
 		void note(String check, BlockPos p, String what) {
-			if (!noted.add(check + p.asLong())) return; JsonObject o = new JsonObject(); o.addProperty("t", System.currentTimeMillis()); o.addProperty("tick", age); o.addProperty("check", check); o.addProperty("block", p.toShortString()); o.addProperty("what", what); notes.append(o).append('\n');
+			if (!noted.add(check + p.asLong())) return; JsonObject o = new JsonObject(); o.addProperty("t", clock.getAsLong()); o.addProperty("tick", age); o.addProperty("check", check); o.addProperty("block", p.toShortString()); o.addProperty("what", what); notes.append(o).append('\n');
 		}
 		final Set<String> noted = new HashSet<>();
 		final StringBuilder notes = new StringBuilder();
@@ -1123,7 +1128,7 @@ public final class Printer {
 
 		void record(BlockPos t, BlockState w, Planner.Click k, BlockHitResult h, double err, double ms, String fail) {
 			JsonObject o = new JsonObject(); var p = mc.player; boolean loaded = level.hasChunkAt(t);
-			o.addProperty("t", System.currentTimeMillis()); o.addProperty("pos", t.toShortString()); o.addProperty("intended", w.toString()); o.addProperty("observed", level.getBlockState(t).toString()); o.addProperty("chunkLoaded", loaded);
+			o.addProperty("t", clock.getAsLong()); o.addProperty("pos", t.toShortString()); o.addProperty("intended", w.toString()); o.addProperty("observed", level.getBlockState(t).toString()); o.addProperty("chunkLoaded", loaded);
 			o.addProperty("stance", k.stance().toShortString()); o.addProperty("x", p.getX()); o.addProperty("y", p.getY()); o.addProperty("z", p.getZ()); o.addProperty("yaw", p.getYRot()); o.addProperty("pitch", p.getXRot()); o.addProperty("aimErrorDeg", err); o.addProperty("reach", k.reach());
 			if (h != null) { o.addProperty("clicked", h.getBlockPos().toShortString()); o.addProperty("face", h.getDirection().toString()); o.addProperty("hit", h.getLocation().toString()); }
 			o.addProperty("input", ms > 0 ? "use" : "none"); o.addProperty("ackMs", ms); o.addProperty("inputsSoFar", inputs); o.addProperty("retriesSoFar", retries); o.addProperty("helper", !want.containsKey(t));
