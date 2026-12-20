@@ -138,7 +138,7 @@ final class Miner {
 	boolean clear(Collection<BlockPos> cells, Collection<BlockPos> must) {
 		List<BlockPos> left = new ArrayList<>(cells); boolean dry = true;
 		while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
-		for (BlockPos c : must) if (!shaft.open(c)) { if (pick.why.isEmpty()) pick.why = "could not open " + c.toShortString(); return false; } return dry;
+		for (BlockPos c : must) if (!shaft.open(c)) { pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
 	}
 	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
 	/** To this cell, on known ways when there are any, through the rock when that is shorter. */
@@ -205,11 +205,18 @@ final class Miner {
 	}
 
 	// ---- down, and the tunnels ----
+	/** First steps on the way down that failed without a move: the search goes round them. */
+	private final Set<BlockPos> stuck = new HashSet<>();
 	void down() {
+		var avoid0 = shaft.avoid; stuck.clear(); shaft.avoid = avoid0.or(stuck::contains);
+		try { down1(); } finally { shaft.avoid = avoid0; stuck.clear(); }
+	}
+	private void down1() {
 		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0, best = Integer.MAX_VALUE;
 		while (j.feet().getY() != y) {
-			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; } // in pieces: further down nothing is known yet
-			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
+			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, shaft.toLevel(h), true, 6000, 1 << 20)) != null) break; }
+			if (path == null) { int dir = me.getY() > y ? -1 : 1; path = shaft.find(me, c -> (c.getY() - me.getY()) * dir > 0 && (y - c.getY()) * dir >= 0, shaft.toLevel(y), true, 30000, 1 << 20); if (path == null) pick.why = "no way down found from " + me.toShortString() + " (" + shaft.noFill.size() + " holes it will not fill)"; } /* any cell lower, with more searching, before it walks aside */ // in pieces: further down nothing is known yet
+			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (path != null && path.size() > 1 && j.feet().equals(me)) { stuck.add(path.get(1)); pick.no("not that way again: " + path.get(1).toShortString() + ", " + pick.why); } /* the same first step fails again without a move: another way */ if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
 			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
 		}
 	}
