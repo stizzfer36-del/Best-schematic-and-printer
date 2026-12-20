@@ -157,10 +157,10 @@ final class Moves {
 			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> leap(k); case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
 			if (!ok) { if (j.pr().track.knocked) { j.say("knocked off course", j.pr().track.how); } else if (why.isEmpty()) why = k.how.name().toLowerCase(Locale.ROOT) + " to " + k.to.cell.toShortString() + " did not work"; j.halt(); return false; }
 		}
-		j.aiming = false; return true;
+		j.ease(); return true;
 	}
 	private boolean walk(Leg k, Leg n) {
-		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || way(k.from, g) != way(n.from, n.to) || n.to.y < g.y - 1.1; boolean run = j.pr().fast, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z());
+		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || way(k.from, g) != way(n.from, n.to) || n.to.y < g.y - 1.1; boolean run = j.feel().gait() > 0, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z());
 		for (int t = 0, max = (int) (k.ticks * 4) + 60; t < max; t++) {
 			if (j.pr().track.knocked) return false; j.atStart(); Model.State s = real(); double near = n == null ? .2 : stop ? .25 : .45;
 			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { apply(g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0); j.ticks(2); } return true; }

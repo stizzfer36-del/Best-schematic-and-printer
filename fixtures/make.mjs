@@ -128,3 +128,15 @@ const stairs = (n, facing, half = 'bottom') => [n + '_stairs', { facing, half, s
 {
   const b = new Build(5, 4, 1); for (let y = 0; y < 4; y++) b.set(0, y, 0, 'stone'); for (let x = 1; x < 5; x++) b.set(x, 3, 0, 'oak_planks').set(x, 2, 0, 'lantern', { hanging: 'true', waterlogged: 'false' }); b.nbt('hanging.nbt');
 }
+// Things: what a small farm consists of. A platform that catches the items, a machine on legs above it, a wall, and a second platform that touches nothing.
+{
+  const b = new Build(18, 6, 9), I = 'smooth_stone', P = (y, f) => ({ facing: f, extended: 'false' });
+  for (let x = 0; x < 7; x++) for (let z = 0; z < 7; z++) b.set(x, 0, z, I); // catch platform
+  for (let x = 0; x < 7; x++) for (let y = 1; y < 4; y++) b.set(x, y, 8, 'bricks'); // wall behind it
+  for (let x = 0; x < 7; x++) b.set(x, 0, 8, 'bricks');
+  for (const x of [1, 5]) for (let y = 1; y < 3; y++) b.set(x, y, 3, 'oak_log', { axis: 'y' }); // legs
+  for (let x = 1; x < 6; x++) b.set(x, 3, 3, I); b.set(1, 4, 3, 'redstone_wire', { power: '0', north: 'none', south: 'none', west: 'side', east: 'side' });
+  b.set(2, 4, 3, 'repeater', { facing: 'west', delay: '2', locked: 'false', powered: 'false' }).set(3, 4, 3, 'note_block', { instrument: 'basedrum', note: '0', powered: 'false' }).set(4, 4, 3, 'hopper', { facing: 'down', enabled: 'true' }).set(5, 4, 3, 'slime_block'); // machine
+  for (let x = 11; x < 18; x++) for (let z = 1; z < 8; z++) b.set(x, 0, z, 'spruce_planks'); // the other platform
+  b.nbt('things.nbt');
+}
