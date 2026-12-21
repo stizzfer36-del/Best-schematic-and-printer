@@ -13,7 +13,7 @@ public final class CommissionTest {
 	private static Pos p(int x, int y, int z) { return new Pos(x, y, z); }
 	private static Facts facts(double perHour, String from, String output) { return new Facts(List.of(), true, List.of(), List.of(), "", false, perHour, from, output, List.of(), List.of()); }
 
-	public static void main(String[] a) throws Exception { verdicts(); patience(); needs(); moves(); many(); alike(); scale(); dupers(); book(); done(CommissionTest.class); }
+	public static void main(String[] a) throws Exception { verdicts(); patience(); second(); outside(); needs(); moves(); many(); alike(); scale(); dupers(); book(); done(CommissionTest.class); }
 
 	private static void verdicts() {
 		same(180, Farm.watch(0), "not known how much"); same(Farm.LEAST, Farm.watch(1e6), "short"); same(Farm.MOST, Farm.watch(1), "never longer"); same(330, Farm.watch(60), "five items' time and a bit");
@@ -29,6 +29,21 @@ public final class CommissionTest {
 		Facts rare = new Facts(List.of(), true, List.of(), List.of(), "", false, 6000, "the simulator", "chest", List.of(), List.of(), 200); same(430, Farm.watch(6000, 200), "twice its quiet time and a bit"); same(Farm.watch(6000), Farm.watch(6000, -1), "not known"); same(Farm.MOST, Farm.watch(6000, 5000), "never longer");
 		same(Kind.CANNOT, Farm.judge(rare, 60, 0, false).kind(), "between two harvests"); same(Kind.NOTHING, Farm.judge(rare, 430, 0, false).kind(), "two harvests missed"); same(Kind.WORKS, Farm.judge(rare, 60, 20, true).kind(), "little in a short look is no fault"); same(Kind.SLOW, Farm.judge(rare, 430, 20, true).kind(), "but in a long one");
 		Facts plants = facts(100_000, Farm.PLANTS, "chest"); Verdict v = Farm.judge(plants, 300, 0, false); same(Kind.CANNOT, v.kind(), v.text()); v = Farm.judge(plants, 300, 500, true); same(Kind.WORKS, v.kind(), v.text()); that(v.text().contains("at most 100,000"), v.text());
+	}
+	/** "Gives nothing" is said only when the simulator backs it. */
+	private static void second() {
+		Facts f = facts(600, Farm.SIMULATOR, "chest"); Verdict v = Farm.judge(f, 300, 0, false); same(Kind.NOTHING, v.kind(), v.text()); Played all = new Played(600, 600, 0, true);
+		same(v, Farm.settle(f, v, all, ""), "it should have come: that stays"); same(Kind.CANNOT, Farm.settle(f, v, all, "the marked chests are full").kind(), "full"); that(Farm.settle(f, v, all, "the marked chests are full").text().contains("the marked chests are full"), "and says so");
+		same(Kind.CANNOT, Farm.settle(f, v, new Played(600, 600, 9, true), "").kind(), "a mob farm"); same(Kind.CANNOT, Farm.settle(f, v, new Played(900, 600, 0, true), "").kind(), "not all chests are marked");
+		Facts none = facts(0, "", "chest"); Verdict c = Farm.judge(none, 300, 0, true); that(Farm.settle(none, c, new Played(900, 0, 0, true), "").text().contains("mark all of them"), "it goes elsewhere"); same(c, Farm.settle(none, c, null, ""), "not known stays not known");
+		Facts off = new Facts(List.of(), true, List.of("the lever is off"), List.of(), "", false, 5000, Farm.PLANTS, "chest", List.of(), List.of()); v = Farm.judge(off, 300, 0, false); same(Kind.NOTHING, v.kind(), v.text());
+		Verdict w = Farm.settle(off, v, null, ""); that(w.kind() == Kind.CANNOT && w.text().contains("the lever is off"), w.text()); same(Kind.CANNOT, Farm.settle(off, v, new Played(0, 0, 0, false), "").kind(), "half a run says nothing");
+		w = Farm.settle(off, v, new Played(0, 0, 0, true), ""); that(w.kind() == Kind.NOTHING && w.text().endsWith("The simulator gets nothing out of it either"), w.text());
+		v = Farm.judge(f, 300, 50, true); same(v, Farm.settle(f, v, null, "the marked chests are full"), "what works is left alone"); Facts open = facts(600, Farm.SIMULATOR, ""); v = Farm.judge(open, 300, 0, true); same(v, Farm.settle(open, v, all, ""), "no chest marked: that is said");
+	}
+	private static void outside() {
+		Grid g = new Grid().put(0, 0, 0, "minecraft:piston[extended=false,facing=up]").put(0, 0, 1, "minecraft:redstone_block"); same("", Verify.outside(g, 0), "only itself"); that(!Verify.outside(g, 3).isEmpty(), "mobs"); that(!Verify.outside(SimRunTest.cane(2), 0).isEmpty(), "plants"); that(!Verify.outside(g.put(3, 0, 0, "minecraft:daylight_detector[inverted=false,power=0]"), 0).isEmpty(), "the sun");
+		SimRun.Want w = SimRun.Want.of(400, 5); that(w.grown() && !w.asItStands().at(0, 0, 0).in("overworld").grown(), "plants as they stand");
 	}
 	/** Hundreds of parts that each move now and then: some are quiet by chance. */
 	private static void many() {

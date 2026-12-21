@@ -36,6 +36,13 @@ public final class Verify {
 		odd.sort(Comparator.comparingDouble((Odd o) -> -Math.abs(o.expected - o.seen)));
 		return new Result(odd.isEmpty(), checked, right, List.copyOf(odd), odd.isEmpty() ? "all " + checked + " parts that should have moved did" : odd.size() + " of " + checked + " parts do not move as expected, first " + name(odd.getFirst().block) + " at " + Grid.say(odd.getFirst().at) + ": " + odd.getFirst().says);
 	}
+	/** What else than the machine itself decides when it moves, or "": then a difference from the simulated run is no proof of a fault. mobs: how many came by themselves in that run. */
+	public static String outside(Grid g, int mobs) {
+		if (mobs > 0) return "mobs set it off, and whether they come depends on what is round it";
+		if (!Yield.perHour(g).isEmpty()) return "plants set it off, and they grow by chance";
+		for (BlockState s : g.cells.values()) switch (s.shortName()) { case "daylight_detector" -> { return "it goes by the light of the day"; } case "sculk_sensor", "calibrated_sculk_sensor" -> { return "it goes by sounds"; } default -> { } }
+		return "";
+	}
 	/** Chance that at most k of n moves fall into the share p of the time, when both stretches are alike. */
 	static double chance(int n, double p, int k) {
 		double term = n * Math.log1p(-p), all = 0;
