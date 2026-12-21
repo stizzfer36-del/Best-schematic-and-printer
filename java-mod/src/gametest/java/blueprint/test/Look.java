@@ -79,7 +79,7 @@ final class Look {
 				BlockPos c = ctx.computeOnClient(m -> m.player.blockPosition()).east(2); w.getServer().runCommand("setblock " + c.getX() + " " + c.getY() + " " + c.getZ() + " minecraft:chest"); ctx.waitTicks(5); float[] turn = ctx.computeOnClient(m -> new float[]{m.player.getYRot(), m.player.getXRot()});
 				ctx.runOnClient(m -> m.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, net.minecraft.world.phys.Vec3.atCenterOf(c))); ctx.waitTicks(5); t.menu(); t.press("Mark chest"); everySize("menu-chests"); t.press("Unmark chest"); t.closeMenu(); w.getServer().runCommand("setblock " + c.getX() + " " + c.getY() + " " + c.getZ() + " minecraft:air"); ctx.runOnClient(m -> { m.player.setYRot(turn[0]); m.player.setXRot(turn[1]); });
 				LookGroups.add(); t.menu(); everySize("menu-more-groups"); t.closeMenu(); LookGroups.remove();
-				LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(3); everySize("market"); t.closeMenu();
+				LookMarket.fill(); ctx.setScreen(MarketScreen::new); ctx.waitTicks(20); everySize("market"); t.closeMenu();
 				BlockPos o = BlueprintMod.placement.origin; ghosts(w); hud(w); w.getServer().runCommand("clear @a"); clean(w, o);
 			}
 		} finally { Files.deleteIfExists(BlueprintMod.dir.resolve(LONG)); }
