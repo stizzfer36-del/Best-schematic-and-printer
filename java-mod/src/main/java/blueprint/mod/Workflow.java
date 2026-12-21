@@ -46,7 +46,7 @@ public final class Workflow {
 	private static final Map<String, Quote> quotes = new HashMap<>(); private static boolean looked;
 	/** All that was seen of it is bought; there may be more by now. */
 	private static final Set<String> emptied = new HashSet<>();
-	private static final Ways ways = new Ways();
+	private static final HowMade ways = new HowMade();
 	/** What the running task uses from the stock, whether it is a tool upgrade, when it began (in active ticks), how long its errand worked, and what came of it. */
 	private static Map<String, Integer> actionParts = Map.of(); private static boolean actionUpgrade; private static long actionFrom; private static int workTicks; private static volatile int workGot; private static int buyMsg;
 	/** Older quotes are looked up again before money is spent on them. */

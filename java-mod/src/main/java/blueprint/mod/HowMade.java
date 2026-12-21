@@ -7,7 +7,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 /** The recipes as the market decisions see them: the same ways Survival really goes, read once per item in the Printer's thread and kept until another world is entered. */
-final class Ways implements Making {
+final class HowMade implements Making {
 	private static final int DEEP = 6, MOST = 400;
 	private final Map<String, List<Way>> known = new ConcurrentHashMap<>();
 	private Object level;
