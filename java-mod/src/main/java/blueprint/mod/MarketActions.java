@@ -40,7 +40,7 @@ final class MarketActions {
         String label=(order?itemName:listing.getHoverName().getString()).toLowerCase(Locale.ROOT);
         for(String line:since(startMsg)){
             String text=line.toLowerCase(Locale.ROOT);
-            if(Sell.failed(line)){done(mc,false,"server refused or interrupted the transaction");return;}
+            if(Sell.failed(line)){if(order && MONEY.matcher(text).find())sent(false);done(mc,false,"server refused or interrupted the transaction");return;}
             if(!java.util.regex.Pattern.compile("(?<![a-z0-9_])"+java.util.regex.Pattern.quote(label)+"(?![a-z0-9_])").matcher(text).find())continue;
             boolean ok=order?text.contains("order")&&(text.contains("created")||text.contains("placed")):
                 text.contains("you listed "+listing.getCount()+" "+label+" for ")||text.contains(label+" listed for sale");
@@ -49,6 +49,25 @@ final class MarketActions {
         if(wait>=100)done(mc,false,"unconfirmed after 5 seconds. Check the market before retrying");
     }
 	private static double price;
+	/** The order that is being placed, from just before the click that pays; and whether its money counts on the limit of the build only from there. */
+	private static OrderBook book; private static OrderBook.Order sent; private static boolean uncounted;
+	/** The refusal is about the order and not about something else that happened just then. */
+	private static final java.util.regex.Pattern MONEY = java.util.regex.Pattern.compile("\\b(orders?|money|funds|coins|afford|balance)\\b|\\$");
+	/** False: it cannot be written down, so it must not be paid. */
+	private static boolean send() {
+		String id = BlueprintMod.shop.hands().names().getOrDefault(blueprint.mod.shop.Shopper.key(itemName), itemName);
+		book = Shop.book.get();
+		try { sent = book.send(Shop.job(), id, amount, price, amount * price, System.currentTimeMillis(), 0); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); return false; }
+		if (uncounted) BlueprintMod.shop.count(amount * price);
+		return true;
+	}
+	/** made: it stands; otherwise nothing was ordered. Never told: nobody knows, it stays in the book as unsure. */
+	private static void sent(boolean made) {
+		if (sent == null) return;
+		try { if (made) book.stands(sent); else book.drop(sent); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); }
+		if (!made && uncounted) BlueprintMod.shop.count(-amount * price);
+		sent = null;
+	}
 	private static int exact;
 	/** The click that cannot be taken back, in the Journal; empty before it. Cancelled after it, the bag or the balance tells later whether it went through. */
 	private static String point = "";
@@ -57,14 +76,14 @@ final class MarketActions {
 	private static int discarded;
     static void cancel(String reason){
         if(!busy())return;
-        kind=state=point=""; listing=ItemStack.EMPTY;insertMenu=null;wait=0; lastStatus="Cancelled: "+reason;
+        kind=state=point=""; sent=null; listing=ItemStack.EMPTY;insertMenu=null;wait=0; lastStatus="Cancelled: "+reason;
     }
     static boolean busy() { return !kind.isEmpty(); }
 	static String status() { return lastStatus; }
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); if (MSGS.size() > 300) {MSGS.remove(0);discarded++;} } if (m != null) heard(m.getString()); });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); if (MSGS.size() > 300) {MSGS.remove(0);discarded++;} } if (m != null) { heard(m.getString()); Shop.heard(m.getString()); } });
 	}
 	/** Every balance that is read goes into the book here. What it rose by just the price of a listing was that listing being sold. sure: that number is the balance and no guess, and nothing else is being sold just now. */
 	static synchronized void balance(double now, double step, boolean sure, String note) {
@@ -88,10 +107,12 @@ final class MarketActions {
 	private static List<String> since(int n) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(n-discarded, 0, MSGS.size()), MSGS.size())); } }
 	private static int count() { synchronized (MSGS) { return discarded+MSGS.size(); } }
 
-	static void order(String itemName, int amount, double price) {
+	static void order(String itemName, int amount, double price) { order(itemName, amount, price, false); }
+	/** count: nobody counted its money yet. */
+	static void order(String itemName, int amount, double price, boolean count) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }
 		if (Journal.unsettled(Journal.ORDER, itemName)) { CommandInbox.log(lastStatus = "FAIL order: whether the last one for " + itemName + " went through is not known, read the balance first"); return; }
-		kind = "order"; state = "close"; MarketActions.itemName = itemName; MarketActions.amount = amount; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "order started " + amount + " x " + itemName + " at " + price;
+		uncounted = count; sent = null; kind = "order"; state = "close"; MarketActions.itemName = itemName; MarketActions.amount = amount; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "order started " + amount + " x " + itemName + " at " + price;
 		CommandInbox.log(lastStatus);
 	}
 
@@ -107,6 +128,7 @@ final class MarketActions {
 	private static void done(Minecraft mc, boolean ok, String why) {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
+		if (ok) sent(true); sent = null;
 		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? Ledger.Kind.ORDER : Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
 		if (ok) Journal.done(point, why); else if (why.startsWith("no ")) Journal.undone(point, why); // else it stays open: a refusal can be about something else
 		point = ""; lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
@@ -179,8 +201,10 @@ final class MarketActions {
 			case "review_wait" -> {
 				if (++wait < 15) return; wait = 0;
 				if (mc.gui.screen() == null || !mc.gui.screen().getTitle().getString().equalsIgnoreCase("Review Order")) { done(mc, false, "Review Order dialog did not open"); return; }
-				startMsg = count(); point = Journal.order(itemName, amount, price);
-				if (!ScreenControl.clickButtonExact(mc, "Create Order")) { done(mc, false, "no Create Order button"); return; }
+				startMsg = count();
+				if (!send()) { done(mc, false, "the file with the orders cannot be written"); return; }
+				point = Journal.order(itemName, amount, price);
+				if (!ScreenControl.clickButtonExact(mc, "Create Order")) { sent(false); done(mc, false, "no Create Order button"); return; }
 				state = "create_wait"; wait = 0;
 			}
 			case "create_wait" -> receipt(mc,true);

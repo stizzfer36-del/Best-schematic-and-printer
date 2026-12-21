@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.market.OrderBook;
 import blueprint.mod.shop.Shopper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +37,7 @@ import net.minecraft.world.phys.AABB;
  *   @shop find <item_id> <count> [cap] -> look up prices with the mod's Shop/Shopper code
  *   @shop buy <item_id> <count> [cap]  -> look up and buy with the mod's Shop/Shopper code
  *   @shop status / @status             -> write current mod state into replies.log
+ *   @orders [forget <item_id>]         -> orders that are out; forget: the player took them back himself
  *   @screen / @close                   -> describe or close the open screen
  *   @printer stop                      -> stop the Printer
  *   @site compare [radius] | @site list | @site use <number> | @site ground
@@ -158,7 +160,15 @@ public final class CommandInbox {
 					String[] p4 = line.substring(1).trim().split("\\s+", 4);
 					if (p4.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
 					String nm = p4[3].trim();
-					if(BlueprintMod.busy()){reply("! another job is active");return;} MarketActions.order(nm, amt, pr); reply("order dialog workflow started: " + nm + " x" + amt + " @" + pr);
+					if(BlueprintMod.busy()){reply("! another job is active");return;} MarketActions.order(nm, amt, pr, true); reply("order dialog workflow started: " + nm + " x" + amt + " @" + pr);
+				}
+				case "orders" -> {
+					// @orders [forget <item_id>]: what is out in this world; forget: the player took it back himself
+					long now = System.currentTimeMillis(); OrderBook b = Shop.book.get();
+					if (a.length > 2 && a[1].equalsIgnoreCase("forget")) { String id = a[2].contains(":") ? a[2] : "minecraft:" + a[2]; reply(b.forget(null, id, now) + " orders for " + id + " are not waited for any more"); return; }
+					StringBuilder l = new StringBuilder("orders out: " + b.standing().size());
+					for (OrderBook.Order o : b.standing()) l.append(" | ").append(b.flagged(null, now).contains(o) ? "! " + OrderBook.say(o, o.item, now) : o.got + " of " + o.n + " " + o.item + " came");
+					reply(l.toString());
 				}
 				case "ahlist" -> {
 					// @ahlist <price> <item_id_or_name>
