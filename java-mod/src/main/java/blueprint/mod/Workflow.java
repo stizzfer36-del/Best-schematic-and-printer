@@ -120,7 +120,7 @@ public final class Workflow {
 			Unsettled.Place was = s.elsewhere.enter(here());
 			if (was != null) { s.open = was.open; s.stoppedAt = was.stoppedAt; if (was.lost != null) s.tries.lost.addAll(was.lost); if (was.blocked != null) s.tries.blocked.addAll(was.blocked); }
 		}
-		looked = false; thinking = null; recount = true; quotes.clear(); Market.past(here());
+		looked = false; went = rested = false; arrived = -9999; thinking = null; recount = true; quotes.clear(); Market.past(here());
 		restoreRuntime();
 		active = true; jobPending = false; jobFinished = false; cmdTag = ""; statusText = "workflow started"; save(); return true;
 	}
@@ -133,7 +133,7 @@ public final class Workflow {
 	/** Stop key / Stop button / world change: stop the active workflow but keep the saved phase for the next Start print. */
 	public static void stop(String why) {
 		if (!active) return; // what it knows may be older than the file
-		active = false; if (s.sub.isEmpty() || s.phase.equals(Phase.DONE.name()) == false) s.lastError = why == null ? "" : why;
+		active = false; letGo(); if (s.sub.isEmpty() || s.phase.equals(Phase.DONE.name()) == false) s.lastError = why == null ? "" : why;
 		statusText = "workflow paused: " + why; save();
 	}
 
@@ -152,7 +152,7 @@ public final class Workflow {
 		catch (Exception e) { BlueprintMod.LOG.warn("workflow save failed: {}", e.getMessage()); return false; }
 	}
 	private static void setPhase(Phase p) { if (p == Phase.DONE) letGo(); s.phase = p.name(); s.sub = ""; s.lastError = ""; waitTicks = 0; save(); CommandInbox.log("workflow phase -> " + s.phase); }
-	/** Nothing is held for a build that is over. */
+	/** Nothing is held for a build that is over, or stopped by the player; it is held anew when that goes on. */
 	private static void letGo() { Mind.reserve.drop(HELD); Mind.reserve.drop(PARTS); }
 	private static void fail(String why) { letGo(); s.lastError = why; s.phase = Phase.FAILED.name(); active = false; statusText = "workflow failed: " + why; save(); BlueprintMod.LOG.warn("workflow failed: {}", why); CommandInbox.log("workflow FAILED: " + why); if (BlueprintMod.printer.on()) BlueprintMod.printer.stop("workflow: " + why); }
 	private static void log(String m) { BlueprintMod.LOG.info("workflow: {}", m); CommandInbox.log("workflow: " + m); }
@@ -197,7 +197,7 @@ public final class Workflow {
 			}
 			case "home_go" -> {
 				if (anyFail(cmdLines)) finishCmd(false, String.join(" / ", cmdLines));
-				else if (mc.player.blockPosition().distSqr(cmdStartPos) > 25) finishCmd(true, "");
+				else if (mc.player.blockPosition().distSqr(cmdStartPos) > 25) { arrived = s.activeTicks; finishCmd(true, ""); }
 				else if (cmdTicks >= 15 && mc.player.blockPosition().distSqr(homePos) <= 36) finishCmd(true, "");
 				else if (cmdTicks > 200) finishCmd(false, "did not arrive home");
 			}
@@ -452,9 +452,20 @@ public final class Workflow {
 
 	/** What a large blueprint still needs, counted a slice a tick. recount: blocks were placed since. */
 	private static final Tally.Kept counted = new Tally.Kept(); private static boolean recount;
+	/** When /home last brought it somewhere, in active ticks. */
+	private static long arrived = -9999; private static String chunksOf = ""; private static final Set<Long> chunks = new HashSet<>();
+	/** Just after /home the ground is still on its way, and what stands there would count as missing and be got or bought once more. Waits for it, but not for ever: some of it may lie out of sight. */
+	private static boolean inSight(Minecraft mc, Placement p) {
+		if (s.activeTicks - arrived >= 200) return true;
+		String what = ApiBlueprint.name(mc, p);
+		if (!what.equals(chunksOf)) { chunks.clear(); for (BlockPos b : p.visible.keySet()) chunks.add((long) (b.getX() >> 4) << 32 | (b.getZ() >> 4) & 0xffffffffL); chunksOf = what; }
+		for (long c : chunks) if (!mc.level.hasChunkAt(new BlockPos((int) (c >> 32) << 4, p.origin.getY(), (int) c << 4))) return false;
+		return true;
+	}
 	/** Asked before every decision. False: the blueprint is still being counted, ask again in the next tick. What follows in the same decision uses that count. */
 	private static boolean ready(Minecraft mc) {
-		Placement p = BlueprintMod.placement; if (p.visible.size() <= Tasks.SMALL) return true; // counted on the spot
+		Placement p = BlueprintMod.placement; if (!inSight(mc, p)) return false;
+		if (p.visible.size() <= Tasks.SMALL) return true; // counted on the spot
 		String what = ApiBlueprint.name(mc, p); long old = ApiBlueprint.every(p);
 		if (!recount && counted.get(what) != null && counted.age() < old) return true;
 		counted.work(what, recount ? 0 : old, () -> new Tally(mc.level, List.of(new Tally.Part("", p, null, null))), 3_000_000);
@@ -484,10 +495,10 @@ public final class Workflow {
 	/** Things that could not be ordered since the game started: they are bought. */
 	private static final Set<String> noOrder = new HashSet<>();
 	private static String ordering = "";
-	/** Orders this instead of buying it now, when that is worth waiting for. False: buy it. */
+	/** Orders this instead of buying it now, when that is worth waiting for. False: buy it, also when an order for it is late: that can still come, so there is no second one. */
 	private static boolean order(Economy.Task t, Economy.Scene c) {
 		Quote q = quotes.get(t.id()); Past p = c.get.past.get(t.id());
-		if (!s.platformBuilt || q == null || BlueprintMod.shop.noOrder() != null || noOrder.contains(t.id()) || c.get.urgent.contains(t.id()) || c.get.missing.getOrDefault(t.id(), 0) < t.amount()) return false;
+		if (!s.platformBuilt || q == null || BlueprintMod.shop.noOrder() != null || noOrder.contains(t.id()) || Shop.book.get().open(Shop.job()).containsKey(t.id()) || c.get.urgent.contains(t.id()) || c.get.missing.getOrDefault(t.id(), 0) < t.amount()) return false;
 		long now = System.currentTimeMillis();
 		double each = Patience.offer(p == null || p.orders().isEmpty() ? 0 : p.orders().getFirst().price(), q.lowest()), hours = Patience.meanwhile(c.get, t.id()), others = 0;
 		for (Economy.Task o : lastPlan) if (o != t && o.kind() == Economy.Kind.BUY) others += o.cost();
@@ -590,6 +601,8 @@ public final class Workflow {
         return "storage checked";
     }
 
+	/** went: just looked for orders; a look that was broken off is not begun again at once. rested: a while was waited for them. Kept until the decision, for a large blueprint is counted in between. */
+	private static boolean went, rested;
     private static void stepScan(Minecraft mc) {
         if(s.sub.isEmpty() && !s.chests.isEmpty()){
             startErrand(mc,"check_storage",Workflow::readStorage);
@@ -602,14 +615,13 @@ public final class Workflow {
             s.sub="count";
         }
         if (s.sub.startsWith("settle")) { stepSettle(mc); return; }
-		boolean rested = false, went = false; // went: just looked; one that was broken off is not begun again at once
 		if (s.sub.equals("orders")) { if (BlueprintMod.printer.on() || !jobFinished) return; jobFinished = false; log("orders: " + String.join(" / ", BlueprintMod.shop.answer)); BlueprintMod.shop.late().forEach(Workflow::log); s.sub = ""; went = true; }
 		if (s.sub.equals("orders_rest")) { if (++waitTicks < 2400) return; waitTicks = 0; s.sub = ""; rested = true; }
         if (s.sub.isEmpty() || s.sub.equals("count")) {
 			if (s.open != null) { s.sub = "settle"; save(); return; } // first of all: did the last purchase arrive?
 			if (!ready(mc)) { s.sub = "count"; return; }
-			if (!went && BlueprintMod.shop.due(rested ? 110_000 : LOOK)) { s.sub = "orders"; save(); jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; if (BlueprintMod.shop.gather()) return; jobPending = false; log("orders not looked for: " + String.join(" / ", BlueprintMod.shop.answer)); }
-			lastDeficits = currentDeficits(mc);
+			if (!went && BlueprintMod.shop.due(rested ? 110_000 : LOOK)) { rested = false; s.sub = "orders"; save(); jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; if (BlueprintMod.shop.gather()) return; jobPending = false; log("orders not looked for: " + String.join(" / ", BlueprintMod.shop.answer)); }
+			went = rested = false; lastDeficits = currentDeficits(mc);
 			if (lastDeficits.isEmpty()) { finishScanNoDeficits(); return; }
 			lastDeficits = wanted(mc);
 			if (lastDeficits.isEmpty()) { // only what is ordered is missing: a while is waited for it, then it is bought after all

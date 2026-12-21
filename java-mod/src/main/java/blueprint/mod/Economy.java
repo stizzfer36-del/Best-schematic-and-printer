@@ -77,7 +77,7 @@ public final class Economy {
 
 		// something is worth buying and the money is not enough; where the player's limit is in the way, more money would not help
 		if (!Double.isNaN(get.lacks()) && s.balance - RESERVE < s.cap) {
-			Task t = sell(s, left.keySet());
+			Task t = sell(s, get, left);
 			if (t != null) { out.add(t); return out; }
 		}
 
@@ -129,13 +129,21 @@ public final class Economy {
 		return Capital.plan(l, s.get.budget, s.get.rate, 0).buys().stream().map(wants::get).filter(Objects::nonNull).toList();
 	}
 
+	private static final int ALL = 1 << 29;
 	/** The surplus that brings most for the way that is open to it. */
-	private static Task sell(Scene s, Set<String> missing) {
+	private static Task sell(Scene s, Acquire get, Map<String, Integer> missing) {
 		Exit.Offer best = null;
+		// what the missing things would be made of is not left over, even when the rest for them is not there yet
+		Map<String, Integer> parts = new HashMap<>();
+		for (var e : missing.entrySet()) {
+			Acquire.Bill b = get.plan(e.getKey(), e.getValue());
+			if (b != null) b.use.forEach((id, n) -> parts.merge(id, n, (x, y) -> Math.min(ALL, x + y)));
+			else for (String id : Acquire.uses(List.of(e.getKey()), s.get.making)) parts.put(id, ALL); // how the rest is to be had is not known: all of it is kept
+		}
 		for (var e : s.surplus.entrySet()) {
 			String id = e.getKey();
-			int n = e.getValue() == null ? 0 : e.getValue();
-			if (n <= 0 || missing.contains(id) || !sellable(id)) continue;
+			int n = e.getValue() == null ? 0 : e.getValue() - parts.getOrDefault(id, 0);
+			if (n <= 0 || missing.containsKey(id) || !sellable(id)) continue;
 			Exit.Offer o = Exit.best(Exit.routes(id, n, s.stack.applyAsInt(id), s.sellUnit.get(id), s.sellFailed.contains(id), s.get.past.get(id), s.demand, s.fees, s.listing && !s.unlisted.contains(id), s.get.now));
 			if (o == null) continue;
 			// known prices first, the largest sum first; then what has to be tried, the largest stock first

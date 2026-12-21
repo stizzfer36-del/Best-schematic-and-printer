@@ -61,6 +61,8 @@ public final class AcquireTest {
 		// problem 1: a price far above the usual one waits until the other way was tried
 		s = scene(Map.of(REDSTONE, 64), 1e6, 0, quote(REDSTONE, new Lot(64, 64_000))); s.past = Map.of(REDSTONE, new Past(REDSTONE, 1000, 1000, 50, 9, 0, Double.NaN, List.of(), true, 0)); same(null, first(s), "twenty times the usual price"); s.cannot = Set.of(REDSTONE); same(64, first(s).n(), "nothing else is left");
 		s.cannot = Set.of(); s.past = Map.of(REDSTONE, new Past(REDSTONE, 1000, 1000, 900, 9, 0, Double.NaN, List.of(), true, 0)); same(64, first(s).n(), "the usual price");
+		// one good sale makes the hour dear: still no price far above the usual one for a block of stone, unless it could not be got
+		s = scene(Map.of(COBBLE, 640), 1e6, 160, quote(COBBLE, new Lot(64, 320), new Lot(576, 28_800))); s.past = Map.of(COBBLE, new Past(COBBLE, 5, 5, 5, 9, 0, Double.NaN, List.of(), true, 0)); same(64, first(s).n(), "five each, not fifty"); s.cannot = Set.of(COBBLE); s.quotes = Map.of(COBBLE, quote(COBBLE, new Lot(640, 32_000))); same(640, first(s).n(), "there is no other way");
 		// problem 5: three hours for a little more money before ten seconds
 		s = scene(Map.of("minecraft:diamond", 100, "minecraft:clay_ball", 16), 1e6, 0, quote("minecraft:diamond", new Lot(100, 5_000)), quote("minecraft:clay_ball", new Lot(16, 100))); same("minecraft:diamond", first(s).item(), "time saved for the money");
 		// 31: the same offer, but nobody knows whether it is the cheapest
