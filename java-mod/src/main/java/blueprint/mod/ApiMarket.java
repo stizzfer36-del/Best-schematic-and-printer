@@ -221,6 +221,9 @@ final class ApiMarket implements MarketApi, TradeApi {
 		if (!BlueprintMod.shop.orders()) return ApiKit.no("the player has not allowed orders here");
 		if (!priced(priceEach)) return ApiKit.no("the price must be above 0, with at most two decimals");
 		if (priceEach > BlueprintMod.shop.highest()) return ApiKit.no("above the player's highest price for one piece, " + Shopper.money(BlueprintMod.shop.highest()));
+		var need = ApiBlueprint.need(c.mc); // null: still being counted, then nothing more than what is on its way counts as needed
+		String twice = Shop.book.get().twice(Shop.job(), ApiKit.id(it), amount, need == null ? 0 : need.getOrDefault(ApiKit.id(it), 0) - BlueprintAccounting.count(c.mc, it), System.currentTimeMillis());
+		if (twice != null) return ApiKit.no(twice);
 		double all = amount * priceEach;
 		Result stop = room(all);
 		if (stop != null) return stop;

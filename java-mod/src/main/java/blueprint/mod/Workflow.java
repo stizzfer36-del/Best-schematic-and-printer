@@ -454,6 +454,31 @@ public final class Workflow {
 		return BlueprintAccounting.deficits(currentNeed(mc), BlueprintAccounting.bag(mc), s.stored);
 	}
 
+	/** What has to be got now: without what is ordered and still in time. The build itself starts only when it is really there. */
+	private static Map<String, Integer> wanted(Minecraft mc) {
+		Map<String, Integer> m = new LinkedHashMap<>(currentDeficits(mc));
+		BlueprintMod.shop.coming().forEach((id, n) -> m.computeIfPresent(id, (k, v) -> v > n ? v - n : null));
+		return m;
+	}
+	/** Between two looks for what was ordered; and how long it waits for that when nothing else is left to do. */
+	private static final long LOOK = 10 * 60_000L, IDLE = 10 * 60_000L;
+	/** Things that could not be ordered since the game started: they are bought. */
+	private static final Set<String> noOrder = new HashSet<>();
+	private static String ordering = "";
+	/** Orders this instead of buying it now, when that is worth waiting for. False: buy it. */
+	private static boolean order(Economy.Task t, Economy.Scene c) {
+		Quote q = quotes.get(t.id()); Past p = c.get.past.get(t.id());
+		if (!s.platformBuilt || q == null || BlueprintMod.shop.noOrder() != null || noOrder.contains(t.id()) || c.get.urgent.contains(t.id()) || c.get.missing.getOrDefault(t.id(), 0) < t.amount()) return false;
+		long now = System.currentTimeMillis();
+		double each = Patience.offer(p == null || p.orders().isEmpty() ? 0 : p.orders().getFirst().price(), q.lowest()), hours = Patience.meanwhile(c.get, t.id()), others = 0;
+		for (Economy.Task o : lastPlan) if (o != t && o.kind() == Economy.Kind.BUY) others += o.cost();
+		double chance = Patience.chance(Shop.book.get().record(t.id(), now), Mind.demand.perHour(t.id()), t.amount(), each, q.lowest(), hours);
+		Patience.Choice y = Patience.choose(new Patience.Ask(t.id(), t.amount(), t.cost(), each, hours, chance, c.get.budget, others, c.get.rate, c.get.times.buy(1)));
+		log((y.order() ? "ordering " : "not ordering ") + t.id() + ": " + y.why()); if (!y.order()) return false;
+		ordering = t.id(); s.sub = "order_wait"; save(); jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0;
+		if (BlueprintMod.shop.order(t.id(), t.amount(), each, now + (long) (hours * 3_600_000))) return true;
+		jobPending = false; noOrder.add(t.id()); log("no order: " + String.join(" / ", BlueprintMod.shop.answer)); return false;
+	}
 	/** Everything owned: in the bag and in the workflow's chests. sellable: without what was found in the chests and was not put there by it. */
 	private static Map<String, Integer> owned(Minecraft mc, boolean sellable) {
 		Map<String, Integer> have = new LinkedHashMap<>(BlueprintAccounting.bag(mc));
@@ -555,10 +580,18 @@ public final class Workflow {
             s.sub="";
         }
         if (s.sub.startsWith("settle")) { stepSettle(mc); return; }
+		boolean rested = false, went = false; // went: just looked; one that was broken off is not begun again at once
+		if (s.sub.equals("orders")) { if (BlueprintMod.printer.on() || !jobFinished) return; jobFinished = false; log("orders: " + String.join(" / ", BlueprintMod.shop.answer)); BlueprintMod.shop.late().forEach(Workflow::log); s.sub = ""; went = true; }
+		if (s.sub.equals("orders_rest")) { if (++waitTicks < 2400) return; waitTicks = 0; s.sub = ""; rested = true; }
         if (s.sub.isEmpty()) {
 			if (s.open != null) { s.sub = "settle"; save(); return; } // first of all: did the last purchase arrive?
+			if (!went && BlueprintMod.shop.due(rested ? 110_000 : LOOK)) { s.sub = "orders"; save(); jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; if (BlueprintMod.shop.gather()) return; jobPending = false; log("orders not looked for: " + String.join(" / ", BlueprintMod.shop.answer)); }
 			lastDeficits = currentDeficits(mc);
 			if (lastDeficits.isEmpty()) { finishScanNoDeficits(); return; }
+			lastDeficits = wanted(mc);
+			if (lastDeficits.isEmpty()) { // only what is ordered is missing: a while is waited for it, then it is bought after all
+				BlueprintMod.shop.hurry(System.currentTimeMillis() + IDLE); log("waiting for what is ordered: " + BlueprintMod.shop.coming()); s.sub = "orders_rest"; waitTicks = 0; save(); return;
+			}
 			Set<String> want = new LinkedHashSet<>(lastDeficits.keySet()); want.add(PICK);
 			s.sub = "recipes"; save(); startErrand(mc, "recipes", j -> { ways.learn(j, want); return "ok"; }); return;
 		}
@@ -619,8 +652,9 @@ public final class Workflow {
 			if (s.open != null) { s.sub = "settle"; save(); return; } // nothing is decided, let alone bought, while a purchase is open
 			if (!s.platformBuilt && helperDirt(mc) >= DIRT_HELP && WorkflowStorage.missingItems(mc, currentLayout(mc), s.stored).isEmpty()) { setPhase(Phase.PLATFORM); return; }
 			if (!looked) { setPhase(Phase.SCAN); return; } // after a restart the prices and recipes are gone
-			Map<String, Integer> deficits = currentDeficits(mc);
+			Map<String, Integer> deficits = wanted(mc);
 			lastDeficits = deficits;
+			if (deficits.isEmpty() && !currentDeficits(mc).isEmpty()) { setPhase(Phase.SCAN); return; } // the rest is ordered
 			if (deficits.isEmpty()) { setPhase(s.platformBuilt ? Phase.BUILD : Phase.PLATFORM); return; }
 			// a large bill with many recipes takes a moment: worked out beside the game
 			Economy.Scene c = scene(mc, deficits); thought = c; thinking = java.util.concurrent.CompletableFuture.supplyAsync(() -> Economy.plan(c)); s.sub = "planning"; save(); return;
@@ -638,7 +672,7 @@ public final class Workflow {
 			switch (t.kind()) {
 				case SELL -> { s.sub = "do_sell"; save(); doSell(mc, t); }
 				case LIST -> { s.sub = "list_open"; listUnit = t.unit(); listPhase = "stack"; waitTicks = 0; save(); }
-				case BUY -> { s.sub = "do_buy"; save(); doBuy(mc, t); }
+				case BUY -> { if (order(t, c)) return; s.sub = "do_buy"; save(); doBuy(mc, t); }
 				case HARVEST, CRAFT -> work(mc, t.kind() == Economy.Kind.CRAFT && s.platformBuilt); // before there is a platform there is no room for a table at home
 				case UPGRADE -> {
 					s.tries.upgraded = true; // one try: without it the work only takes longer
@@ -649,6 +683,11 @@ public final class Workflow {
 			return;
 		}
 		if (s.sub.startsWith("settle")) { stepSettle(mc); return; }
+		if (s.sub.equals("order_wait")) {
+			if (BlueprintMod.printer.on() || !jobFinished) return; jobFinished = false; log("order: " + String.join(" / ", BlueprintMod.shop.answer));
+			if (!BlueprintMod.shop.coming().containsKey(ordering)) noOrder.add(ordering);
+			s.sub = "buy_balance"; save(); send(mc, "balance", "balance"); return;
+		}
 		switch (s.sub) {
 			case "do_sell", "sell_withdraw", "sell_balance", "sell_home", "sell_done" -> stepSell(mc);
 			case "list_open", "list_withdraw" -> stepList(mc);
@@ -1019,7 +1058,7 @@ public final class Workflow {
 			String st = lastJobStatus == null ? "" : lastJobStatus;
 			log("real build stopped: " + st);
 			if(st.startsWith("complete except")){fail("build has skipped blocks: "+st);return;}
-            if (st.equals("complete")) { setPhase(Phase.DONE); active = false; statusText = "workflow complete"; save(); return; }
+            if (st.equals("complete")) { setPhase(Phase.DONE); BlueprintMod.shop.late().forEach(Workflow::log); active = false; statusText = "workflow complete"; save(); return; }
 			s.blocker = ""; if (st.startsWith("needs more ")) for (String id : currentNeed(mc).keySet()) if (st.startsWith("needs more " + BlueprintAccounting.name(BlueprintAccounting.item(id)) + ":")) s.blocker = id; // this one is bought first
 			if (st.startsWith("needs more") || st.startsWith("incomplete")) {
 				s.buildFails++; if (s.buildFails > 12) { fail("build stalled: " + st); return; }
