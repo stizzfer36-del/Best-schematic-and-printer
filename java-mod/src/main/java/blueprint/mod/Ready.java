@@ -1,6 +1,8 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.*;
 import java.util.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -27,7 +29,8 @@ final class Ready {
 	static List<String> missing(Printer.Job j, Trip trip, Ore ore, Item want, boolean totem) {
 		List<String> l = new ArrayList<>(); var p = j.mc.player; Pick pick = j.miner.pick;
 		if (p.getHealth() < (trip == Trip.SURFACE ? 12 : 16)) l.add("health (" + (int) p.getHealth() + " of 20)");
-		int food = 0; for (ItemStack s : j.bag()) if (s.has(net.minecraft.core.component.DataComponents.FOOD) && !s.is(Items.ROTTEN_FLESH) && !s.is(Items.SPIDER_EYE) && !s.is(Items.POISONOUS_POTATO) && !s.is(Items.PUFFERFISH)) food += s.getCount(); if (food < (trip == Trip.SURFACE ? 1 : 6)) l.add(trip == Trip.SURFACE ? "food" : "food (" + food + " of 6)");
+		int food = 0; for (ItemStack s : j.bag()) if (s.has(net.minecraft.core.component.DataComponents.FOOD) && !s.is(Items.ROTTEN_FLESH) && !s.is(Items.SPIDER_EYE) && !s.is(Items.POISONOUS_POTATO) && !s.is(Items.PUFFERFISH)) food += s.getCount();
+		int meals = trip == Trip.SURFACE ? 1 : meals(j, seconds(trip, ore)); if (food < meals) l.add(trip == Trip.SURFACE ? "food" : "food (" + food + " of " + meals + ")");
 		if (want != null && want instanceof BlockItem bi && bi.getBlock().defaultBlockState().is(net.minecraft.tags.BlockTags.LOGS) && j.find(s -> s.is(ItemTags.AXES) && !Care.worn(s)) < 0) l.add("an axe");
 		if (trip == Trip.SURFACE) return l;
 		BlockState rock = ore == null ? Blocks.DEEPSLATE.defaultBlockState() : ore.blocks.iterator().next().defaultBlockState();
@@ -38,6 +41,34 @@ final class Ready {
 		if (j.bag().stream().filter(ItemStack::isEmpty).count() < 4) l.add("4 free slots");
 		if (pick.plugCount() < 16) l.add("cobblestone to shut holes (" + pick.plugCount() + " of 16)");
 		return l;
+	}
+	/** Seconds a trip takes, the way there and back included: as measured when there is a measurement. */
+	static double seconds(Trip trip, Ore ore) {
+		if (trip == Trip.SURFACE) return 180;
+		int n = ore != null && ore == Miner.target ? Math.clamp(Miner.amount, 1, 4096) : 16;
+		return Math.min(3600, 240 + Mind.meter.seconds("mine", ore == null ? "" : BlueprintAccounting.id(ore.drop), n, n * 25));
+	}
+	/** Pieces of food the bag should hold for so long under ground: fewer than six when they are filling enough for the time, never more. */
+	private static int meals(Printer.Job j, double seconds) {
+		Rations.Pack p = Rations.pack(j.survival.foodFor(Rations.Work.MINE, seconds, 120), j.survival.foods());
+		return p.enough() ? Math.clamp(p.pieces(), 1, 6) : 6;
+	}
+
+	/**
+	 * Time to go home? The reason, or null to go on. Asked between two pieces of work; next: seconds until it is asked again.
+	 * This one is for work on the surface, where no tunnel has to be dug on the way.
+	 */
+	static String turnBack(Printer.Job j, BlockPos home, double next, Rations.Work work) {
+		return turnBack(j, home == null ? 0 : j.feet().distManhattan(home) * 1.3 / 4.3, 0, 0, next, work);
+	}
+	/** homeSeconds: the way home. dig: blocks that have to be broken on it. blocks: how many it needs to bridge gaps and shut holes. */
+	static String turnBack(Printer.Job j, double homeSeconds, int dig, int blocks, double next, Rations.Work work) {
+		var p = j.mc.player;
+		boolean mining = work == Rations.Work.MINE, open = j.level.canSeeSky(j.feet());
+		int free = (int) j.bag().stream().filter(ItemStack::isEmpty).count();
+		var v = Retreat.decide(new Retreat.State(homeSeconds, p.getHealth(), p.getMaxHealth(), p.getFoodData().getFoodLevel(), p.getFoodData().getSaturationLevel(), Rations.carried(j.survival.foods()),
+			mining ? j.miner.pick.left() : 1 << 20, dig, mining ? j.miner.pick.plugCount() : 1 << 20, blocks, free, j.survival.light(), open), work, next);
+		return v.back() ? v.why() : null;
 	}
 	/** Says it in the panel and as a line in the player's own chat. The line is shown on this screen only and never sent anywhere. */
 	static void tell(Printer.Job j, String what) { j.pr().problems.add(what); j.later(() -> { if (j.mc.player != null) j.mc.player.sendSystemMessage(Component.literal("[Blueprint] " + what)); }); }

@@ -48,12 +48,13 @@ public final class BlueprintAccounting {
 		return m;
 	}
 
+	/** What is left over beyond the need and beyond what anybody holds (Mind.reserve): only this may be sold. */
 	public static Map<String, Integer> surplus(Map<String, Integer> need, Map<String, Integer> bag, Map<String, Integer> stored) {
 		Map<String, Integer> m = new LinkedHashMap<>();
 		Map<String, Integer> have = new LinkedHashMap<>(bag);
 		stored.forEach((k, v) -> have.merge(k, v, Integer::sum));
 		for (var e : have.entrySet()) {
-			int extra = e.getValue() - need.getOrDefault(e.getKey(), 0);
+			int extra = e.getValue() - Math.max(need.getOrDefault(e.getKey(), 0), Mind.reserve.byOthers(null, e.getKey()));
 			if (extra > 0) m.put(e.getKey(), extra);
 		}
 		return m;

@@ -1,5 +1,7 @@
 package blueprint.mod;
 
+import blueprint.mod.core.Cell;
+import blueprint.mod.core.plan.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.screen.v1.*;
 import net.minecraft.client.Minecraft;
@@ -27,7 +29,7 @@ final class Supply {
 	private final Map<BlockPos, Long> when = new HashMap<>();
 	private final Map<BlockPos, String> trouble = new LinkedHashMap<>(); private final Set<BlockPos> looked = new LinkedHashSet<>();
 	private final Map<Item, Integer> own, taken = new HashMap<>();
-	private List<BlockPos> order; private boolean full, noDirt, noFood;
+	private List<BlockPos> order; private Things orderFor; private boolean full, noDirt, noFood;
 	// the one screen that may be open: what came of our own click on a marked chest
 	private BlockPos opening, at; private int rows; private ContainerScreen open; private boolean vanished;
 
@@ -75,7 +77,26 @@ final class Supply {
 	private int sum(Set<Item> ask) { int n = 0; for (Item i : ask) n += j.count(i); return n; }
 	private boolean usable(BlockPos c) { return !trouble.containsKey(c); }
 	private boolean unseen() { for (BlockPos c : marks) if (usable(c) && !seen.containsKey(c)) return true; return false; }
-	private int stock(Item i) { int n = 0; for (var e : seen.entrySet()) if (usable(e.getKey())) n += e.getValue().getOrDefault(i, 0); return n; }
+	/** How many the marked chests hold, as far as is known. */
+	int stock(Item i) { int n = 0; for (BlockPos c : marks) if (usable(c)) n += holds(c).getOrDefault(i, 0); return n; }
+
+	// ---- what was seen, also on earlier days ----
+	private static StoreBook book; private static java.nio.file.Path bookFor;
+	/** The chests of this world as they were last seen. */
+	static StoreBook book() { if (book == null || !Objects.equals(bookFor, Mind.here)) { bookFor = Mind.here; book = new StoreBook(Mind.here == null ? null : Mind.here.resolve("chests.json")); } return book; }
+	private final Map<BlockPos, Map<Item, Integer>> before = new HashMap<>();
+	/** From this run, else from the last time somebody looked; empty when nobody ever did. */
+	private Map<Item, Integer> holds(BlockPos c) {
+		Map<Item, Integer> now = seen.get(c);
+		return now != null ? now : before.computeIfAbsent(c, k -> {
+			Map<Item, Integer> m = new HashMap<>(); Map<String, Integer> was = book().in(Survival.cell(k));
+			if (was != null) was.forEach((i, n) -> { Item it = BlueprintAccounting.item(i); if (it != null && it != Items.AIR) m.put(it, n); });
+			return m;
+		});
+	}
+	private void saw(BlockPos c, Map<Item, Integer> now) { seen.put(c, now); book().saw(Survival.cell(c), ids(now), System.currentTimeMillis()); }
+	private void lost(BlockPos c, String why) { trouble.put(c, why); seen.remove(c); before.remove(c); if (why.contains("gone") || why.contains("taken away")) { book().gone(Survival.cell(c)); before.put(c, Map.of()); } }
+	private static Map<String, Integer> ids(Map<Item, Integer> m) { Map<String, Integer> r = new LinkedHashMap<>(); m.forEach((i, n) -> r.put(BlueprintAccounting.id(i), n)); return r; }
 	private boolean mayHave(Set<Item> ask) { if (unseen()) return true; for (Item i : ask) if (stock(i) > 0) return true; return false; }
 	private static String name(Item i) { return new ItemStack(i).getHoverName().getString(); }
 
@@ -84,7 +105,7 @@ final class Supply {
 	private long turn(BlockPos p) { return (Steps.source(j.want.get(p)) && Steps.bucket(j.want.get(p)) == Items.LAVA_BUCKET ? 1L << 62 : j.things == null || !j.things.of.containsKey(p) ? 0 : (long) j.things.of.get(p).number << 32) + p.getY() - (Printer.Job.upward(j.want.get(p)) ? 1 : 0); }
 	/** Everything still missing, in the order it gets built. Water counts as one water bucket. */
 	private void needs(Need f) {
-		if (order == null) { order = new ArrayList<>(j.want.keySet()); order.removeIf(p -> Steps.unsupported(j.want.get(p)) && !Steps.source(j.want.get(p))); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
+		if (order == null || orderFor != j.things) { orderFor = j.things; order = new ArrayList<>(j.want.keySet()); order.removeIf(p -> Steps.unsupported(j.want.get(p)) && !Steps.source(j.want.get(p))); order.sort(Comparator.comparingLong(this::turn)); } int k = 0;
 		for (BlockPos p : order) {
 			if ((++k & 255) == 0) j.breathe(); BlockState w = j.want.get(p), s = j.level.getBlockState(p); if (Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w) || j.sent.containsKey(p) || j.tries.getOrDefault(p, 0) >= 12) continue;
 			boolean grow = Steps.canGrow(s, w);
@@ -94,31 +115,40 @@ final class Supply {
 		}
 	}
 
-	/** Slots handed out to items, one per stack. */
-	private final class Load {
-		final LinkedHashMap<Item, Integer> goal = new LinkedHashMap<>(); final Map<Item, Integer> cover = counts(), left = new HashMap<>(), need = new HashMap<>(); int room = free(); final boolean unknown = unseen();
-		void to(Item i, int want, int keep) {
-			while (cover.getOrDefault(i, 0) < want) { int have = left.computeIfAbsent(i, Supply.this::stock); if (room <= keep || have <= 0 && !unknown) return; room--; cover.merge(i, max(i), Integer::sum); left.put(i, have - max(i)); }
-			goal.merge(i, want, Math::max);
-		}
+	/** Everything the build still needs, together; water as the buckets that are carried for it. */
+	Map<Item, Integer> stillNeeded() {
+		Map<Item, Integer> m = new LinkedHashMap<>();
+		needs((p, i, n) -> m.merge(i, n, Integer::sum));
+		if (m.computeIfPresent(Items.WATER_BUCKET, (i, n) -> Math.min(n, Tasks.WATER_BUCKETS)) != null) m.merge(Items.BUCKET, Tasks.WATER_BUCKETS, Math::max);
+		return m;
 	}
+	/** Asked for by bringAll, on top of what the build needs. */ private final LinkedHashMap<Item, Integer> extra = new LinkedHashMap<>();
+	/** The part of the build this block belongs to: the thing, or the layer when there are no things. */
+	private int section(BlockPos p) { return j.things == null || !j.things.of.containsKey(p) ? p.getY() : j.things.of.get(p).number; }
+
 	/** What to bring, most urgent first, as the number to have afterwards. Each stack taken is a slot; two stay free (one when there is little room), and more where buckets will be filled. */
 	private LinkedHashMap<Item, Integer> plan(Set<Item> ask, int least) {
-		Load l = new Load(); final int keep = l.room > 8 ? 2 : 1; long[] dry = {0, Long.MAX_VALUE}; needs((p, i, n) -> { if (i == Items.WATER_BUCKET) { long y = turn(p); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
-		if (!has(ask) || least > 1) for (Item i : ask) if (stock(i) > 0 || l.unknown && ask.size() == 1) { l.to(i, Math.max(least, 1), 0); break; }
-		Item dirt = Printer.HELPER.asItem(); if (j.count(dirt) < 24) l.to(dirt, 40, keep);
+		boolean unknown = unseen(), build = !j.want.isEmpty(); Delivery<Item> l = new Delivery<>(counts(), free(), this::stock, unknown, Supply::max); final int keep = l.room() > 8 ? 2 : 1; long[] dry = {0, Long.MAX_VALUE}; int[] rest = {0};
+		needs((p, i, n) -> { rest[0] += n; if (i == Items.WATER_BUCKET) { long y = turn(p); if (y < dry[1]) { dry[1] = y; dry[0] = 0; } if (y == dry[1]) dry[0]++; } });
+		if (!has(ask) || least > 1) for (Item i : ask) if (stock(i) > 0 || unknown && ask.size() == 1) { l.to(i, Math.max(least, 1), 0); break; }
+		extra.forEach((i, n) -> l.to(i, n, 1));
+		Item dirt = Printer.HELPER.asItem(); if (build && j.count(dirt) < 24) l.to(dirt, 40, keep);
 		int full = j.count(Items.WATER_BUCKET), many = (int) Math.min(dry[0], 20); if (j.count(Items.BUCKET) + full < Math.min(dry[0], 8)) l.to(Items.BUCKET, many - full, keep);
-		if (sum(Printer.Job.FOOD) < 8) for (Item i : Printer.Job.FOOD) if (stock(i) > 0) { l.to(i, 32, keep); break; }
+		if (build && sum(Printer.Job.FOOD) < 8) for (Item i : Printer.Job.FOOD) if (stock(i) > 0) { l.to(i, meals(i, rest[0]), keep); break; }
 		boolean[] past = {false};
 		needs((p, i, n) -> {
 			if (i == Items.WATER_BUCKET) return;
 			if (!past[0] && turn(p) > dry[1]) { // what is still in the backpack when the buckets get filled
-				past[0] = true; int held = 0; for (var e : l.cover.entrySet()) if (e.getKey() != Items.WATER_BUCKET) held += Mth.positiveCeilDiv(Math.max(0, e.getValue() - l.need.getOrDefault(e.getKey(), 0)), max(e.getKey())); l.room = Math.min(l.room, Math.max(2, 36 - held - Math.min(many, 18)));
+				past[0] = true; int held = 0; for (var e : l.cover().entrySet()) if (e.getKey() != Items.WATER_BUCKET) held += Mth.positiveCeilDiv(Math.max(0, e.getValue() - l.needed(e.getKey())), max(e.getKey())); l.room(Math.min(l.room(), Math.max(2, 36 - held - Math.min(many, 18))));
 			}
-			l.to(i, l.need.merge(i, n, Integer::sum), keep);
+			l.next(section(p), i, n, keep);
 		});
-		return l.goal;
+		whole = l.whole();
+		return l.goal();
 	}
+	/** The last thing (or layer) that can be finished with what the last plan brings. */ private int whole = Integer.MIN_VALUE;
+	/** Pieces of this food for the blocks that are left, eight at least and a stack at most. */
+	private int meals(Item food, int blocks) { double points = Rations.need(Rations.Work.BUILD, j.survival.buildSeconds(blocks), 60, 0); return Math.clamp((int) Math.ceil(points / Math.max(1, Survival.food(food, 1).worth())), Math.min(8, max(food)), max(food)); }
 
 	// ---- the trip ----
 	/** For the build loop, which set shortOf: true when there is some now. */
@@ -135,41 +165,65 @@ final class Supply {
 	/** For other parts of the Printer (a totem, armour, better food): walk to a marked chest and come back with at least "amount" of it in the backpack. Worker thread, between two blocks, not on a pillar. False at once when no marked chest can have it. It is never put back as surplus. */
 	boolean bring(Item i, int amount) { if (j.count(i) >= amount) return true; Set<Item> one = Set.of(i); if (!any() || !mayHave(one)) return false; keep.add(i); trip(one, amount, false); return j.count(i) >= amount; }
 	/** What was seen in the marked chests that can still be reached. */
-	Set<Item> known() { Set<Item> r = new LinkedHashSet<>(); for (var e : seen.entrySet()) if (usable(e.getKey()) && marks.contains(e.getKey())) r.addAll(e.getValue().keySet()); return r; }
+	Set<Item> known() { Set<Item> r = new LinkedHashSet<>(); for (BlockPos c : marks) if (usable(c)) r.addAll(holds(c).keySet()); return r; }
 	boolean knows(Item i) { return stock(i) > 0; }
 	/** Opens the chests nobody looked into yet, to see whether there is one more of it. */
 	void look(Item i) { if (any() && unseen()) bring(i, j.count(i) + 1); }
 	private final Set<Item> keep = new HashSet<>();
+	/** Several things in as few trips as possible, each up to this many in the backpack. True when all of them are there. */
+	boolean bringAll(Map<Item, Integer> want) {
+		Set<Item> gaveUp = new HashSet<>(); extra.clear(); extra.putAll(want); keep.addAll(want.keySet());
+		try {
+			while (any()) {
+				Item first = null;
+				for (var e : want.entrySet()) if (j.count(e.getKey()) < e.getValue() && !gaveUp.contains(e.getKey()) && mayHave(Set.of(e.getKey()))) { first = e.getKey(); break; }
+				if (first == null) break;
+				int had = j.count(first); trip(Set.of(first), want.get(first), false); if (j.count(first) <= had) gaveUp.add(first); // a second trip only for what did not fit into the first
+			}
+		} finally { extra.clear(); }
+		for (var e : want.entrySet()) if (j.count(e.getKey()) < e.getValue()) return false;
+		return true;
+	}
 
 	private boolean trip(Set<Item> ask, int least, boolean must) {
-		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
+		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Mind.Run run = Mind.begin("fetch", "", j.age); Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
 		if (j.deck != null) { BlueprintMod.LOG.info("Printer supply: down from the platform at {}", j.feet().toShortString()); j.decked.remove(j.deck); j.comeDown(); } // up on a platform: down first, and up again later
 		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.moved(5);
 		for (int n = 0; n <= marks.size(); n++) { BlockPos c = choose(ask, least, must, was); if (c == null) break; j.say("fetch", what + " and what comes next, from the chest at " + c.toShortString()); looked.add(c); visit(c, ask, least); }
-		boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
+		onTheWay(); boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
+		run.end(sum(ask) > was, got.values().stream().mapToInt(n -> Math.max(0, n)).sum(), 0, j.age); if (whole != Integer.MIN_VALUE && j.things != null) BlueprintMod.LOG.info("Printer supply: enough on board up to thing {} of {}", whole + 1, j.things.order.size());
 		printer.supplyTicks += j.age - began; BlueprintMod.LOG.info("Printer supply: trip {} for {}, {} chests opened, {} s, brought {}{}{}", printer.supplyTrips, what, printer.chestsOpened - opened, (j.age - began) / 20.0, got, trouble.isEmpty() ? "" : ", trouble " + trouble, back ? "" : ", no way back");
 		if (!back) printer.problems.add("no way back from the chests to the build");
 		return back && sum(ask) > was;
 	}
-	/** The next chest worth opening on this trip: one known to have it, then one never seen, then, rather than stop, the others again. */
+	/** The next chest worth opening on this trip: the first stop of the shortest round that brings what is missing, then one never seen, then, rather than stop, the others again. */
 	private BlockPos choose(Set<Item> ask, int least, boolean must, int was) {
 		boolean still = sum(ask) <= was; if (full && still) return null;
-		Set<BlockPos> all = new LinkedHashSet<>(marks); all.removeAll(looked); all.removeIf(c -> !usable(c)); if (all.isEmpty()) return null; List<Set<BlockPos>> tiers = new ArrayList<>();
-		if (still) { tiers.add(holding(all, ask)); tiers.add(fresh(all)); if (must) { Set<BlockPos> old = new LinkedHashSet<>(all); old.removeIf(c -> j.age - when.getOrDefault(c, -999L) < 200); tiers.add(old); } }
-		else {
-			Set<Item> more = new HashSet<>(); boolean unknown = false;
-			for (var e : plan(ask, least).entrySet()) { int lack = e.getValue() - j.count(e.getKey()); if (lack <= 0) continue; more.add(e.getKey()); for (BlockPos c : all) lack -= seen.getOrDefault(c, Map.of()).getOrDefault(e.getKey(), 0); unknown |= lack > 0; }
-			tiers.add(holding(all, more)); if (unknown) tiers.add(fresh(all));
+		Set<BlockPos> all = new LinkedHashSet<>(marks); all.removeAll(looked); all.removeIf(c -> !usable(c)); if (all.isEmpty()) return null;
+		Map<String, Integer> lack = new LinkedHashMap<>(); Map<String, Item> of = new HashMap<>();
+		for (var e : plan(ask, least).entrySet()) { int n = e.getValue() - j.count(e.getKey()); if (n > 0) { String i = BlueprintAccounting.id(e.getKey()); lack.put(i, n); of.put(i, e.getKey()); } }
+		List<ChestRoute.Chest> chests = new ArrayList<>(); boolean known = false; Cell at = Survival.cell(j.feet());
+		for (BlockPos c : all) {
+			Map<Item, Integer> has = holds(c); Map<String, Integer> m = null;
+			if (seen.containsKey(c) || book().in(Survival.cell(c)) != null) { m = new HashMap<>(); for (var e : of.entrySet()) if (has.getOrDefault(e.getValue(), 0) > 0) m.put(e.getKey(), has.get(e.getValue())); }
+			for (Item i : ask) known |= has.getOrDefault(i, 0) > 0;
+			chests.add(new ChestRoute.Chest(Survival.cell(c), m));
 		}
-		for (Set<BlockPos> t : tiers) { BlockPos best = null; for (BlockPos c : t) if (best == null || c.distSqr(j.feet()) < best.distSqr(j.feet())) best = c; if (best != null) return best; }
-		return null;
+		ChestRoute.Route r = ChestRoute.plan(at, j.home == null ? null : Survival.cell(j.home), chests, lack);
+		if (!r.stops().isEmpty() && (known || !still)) return Survival.pos(r.stops().getFirst().at());
+		if (still || !r.missing().isEmpty()) { // nobody knows of any more: into the ones never opened, then those not opened in this run, where somebody may have put some since
+			if (!r.unknown().isEmpty()) return Survival.pos(r.unknown().getFirst());
+			BlockPos c = nearest(fresh(all)); if (c != null) return c;
+		}
+		if (!still || !must) return null;
+		all.removeIf(c -> j.age - when.getOrDefault(c, -999L) < 200); return nearest(all);
 	}
-	private Set<BlockPos> holding(Set<BlockPos> all, Set<Item> ask) { Set<BlockPos> r = new LinkedHashSet<>(); for (BlockPos c : all) for (Item i : ask) if (seen.getOrDefault(c, Map.of()).getOrDefault(i, 0) > 0) r.add(c); return r; }
+	private BlockPos nearest(Collection<BlockPos> l) { BlockPos f = j.feet(), best = null; for (BlockPos c : l) if (best == null || c.distSqr(f) < best.distSqr(f)) best = c; return best; }
 	private Set<BlockPos> fresh(Set<BlockPos> all) { Set<BlockPos> r = new LinkedHashSet<>(all); r.removeAll(seen.keySet()); return r; }
 
 	private void visit(BlockPos c, Set<Item> ask, int least) {
-		String bad = goOpen(c); if (bad != null) { trouble.put(c, bad); seen.remove(c); return; }
-		printer.chestsOpened++; when.put(c, j.age); j.say("chest", "take what the coming layers need"); ChestMenu menu = open.getMenu(); int size = rows * 9; seen.put(c, contents(menu, size)); int pace = Math.max(3, printer.feel.bag()); j.ticks(pace);
+		String bad = goOpen(c); if (bad != null) { lost(c, bad); return; }
+		printer.chestsOpened++; when.put(c, j.age); j.say("chest", "take what the coming layers need"); ChestMenu menu = open.getMenu(); int size = rows * 9; saw(c, contents(menu, size)); int pace = Math.max(3, printer.feel.bag()); j.ticks(pace);
 		boolean lacking = !has(ask); tidy(menu, size, ask, pace);
 		for (var e : plan(ask, least).entrySet()) {
 			Item i = e.getKey(); int stuck = 0;
@@ -178,33 +232,99 @@ final class Supply {
 				int had = j.count(i); shift(menu, slot); j.ticks(pace); j.countChanged(i, had, 6); int got = j.count(i) - had; if (got > 0) taken.merge(i, got, Integer::sum); else if (free() == 0) break; else stuck++;
 			}
 		}
+		stash(menu, size, ask, pace);
 		int id = menu.getStateId(); j.until(() -> menu.getStateId() != id, 3); // the server corrects anything it saw differently: its next answer, or three ticks
-		if (open != null) { var now = contents(menu, size); seen.put(c, now); if (lacking && !has(ask) && free() == 0) for (Item i : ask) full |= now.containsKey(i); close(); }
-		if (vanished) { vanished = false; trouble.put(c, "was taken away"); seen.remove(c); }
+		if (open != null) { var now = contents(menu, size); saw(c, now); if (lacking && !has(ask) && free() == 0) for (Item i : ask) full |= now.containsKey(i); close(); }
+		if (vanished) { vanished = false; lost(c, "was taken away"); }
 	}
 	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty()) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
-	/** The same request the game sends for a shift-click. */
+	/** What this marked chest holds, or null when it could not be looked into. */
 	Map<Item,Integer> inspectStock(BlockPos c){
         if(!marks.contains(c)||goOpen(c)!=null)return null;
         try{
             if(open==null||vanished||open.getMenu().getStateId()==0)return null;
-            return contents(open.getMenu(),rows*9);
+            Map<Item,Integer> now=contents(open.getMenu(),rows*9);
+            saw(c,now);
+            return now;
         }finally{if(open!=null)close();}
     }
-    boolean deposit(BlockPos c,Item i){
-  if(!marks.contains(c)||goOpen(c)!=null)return false;
-  try{
-   var m=open.getMenu();
-   for(int slot=rows*9;slot<m.slots.size()&&open!=null;slot++){
-    var stack=m.getSlot(slot).getItem();
-    if(!stack.is(i)||!ItemStack.isSameItemSameComponents(stack,new ItemStack(i)))continue;
-    int had=j.count(i);shift(m,slot);j.countChanged(i,had,6);
-   }
-   seen.remove(c);
-   return j.count(i)==0;
-  }finally{if(open!=null)close();}
- }
- private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
+	/** items: all these chests together, a double chest once. unread: could not be looked into, so items may be too little. */
+	record Stores(Map<String, Integer> items, List<BlockPos> unread) {}
+	/** Opens every one of these marked chests, the nearest first, and counts. */
+	Stores reconcile(Collection<BlockPos> chests) {
+		Map<String, Integer> items = new LinkedHashMap<>(); List<BlockPos> unread = new ArrayList<>(); Set<BlockPos> left = new LinkedHashSet<>(chests), done = new HashSet<>();
+		while (!left.isEmpty()) {
+			BlockPos c = nearest(left); left.remove(c); if (done.contains(c)) continue;
+			if (!j.level.hasChunkAt(c)) { unread.add(c); continue; }
+			done.add(c); done.add(half(c, j.level.getBlockState(c)));
+			Map<Item, Integer> now = inspectStock(c); if (now == null) unread.add(c); else ids(now).forEach((i, n) -> items.merge(i, n, Integer::sum));
+		}
+		return new Stores(items, unread);
+	}
+	boolean deposit(BlockPos c, Item i) { put(c, Map.of(i, 0)); return j.count(i) == 0; }
+	/** Puts whole ordinary stacks away until the backpack holds no more of each than this. All in the nearest chest, the next one only when it is full. Returns the number of pieces. */
+	int store(Map<Item, Integer> stays) { return store(stays, marks); }
+	int store(Map<Item, Integer> stays, Collection<BlockPos> chests) {
+		Mind.Run run = Mind.begin("deposit", "", j.age); Set<BlockPos> left = new LinkedHashSet<>(chests); left.retainAll(marks); int moved = 0;
+		while (!left.isEmpty() && over(stays)) { BlockPos c = nearest(left); left.remove(c); moved += put(c, stays); }
+		if (moved > 0 || !over(stays)) run.end(true, moved, 0, j.age); else run.end(false, 0, 0, j.age);
+		return moved;
+	}
+	/** Is there a stack that may go? */
+	private boolean over(Map<Item, Integer> stays) { for (ItemStack s : j.bag()) if (goes(s, stays)) return true; return false; }
+	private boolean goes(ItemStack s, Map<Item, Integer> stays) { return !s.isEmpty() && stays.containsKey(s.getItem()) && ItemStack.isSameItemSameComponents(s, new ItemStack(s.getItem())) && j.count(s.getItem()) - s.getCount() >= stays.get(s.getItem()); }
+	private int put(BlockPos c, Map<Item, Integer> stays) {
+		if (!marks.contains(c)) return 0; String bad = goOpen(c); if (bad != null) { lost(c, bad); return 0; } int moved = 0;
+		try {
+			ChestMenu m = open.getMenu(); int size = rows * 9; Set<Item> no = new HashSet<>();
+			// the smaller stacks first: of 64 and 36 with 64 to stay it is the 36 that go
+			List<Integer> slots = new ArrayList<>(); for (int k = size; k < m.slots.size(); k++) slots.add(k); slots.sort(Comparator.comparingInt(k -> m.getSlot(k).getItem().getCount()));
+			for (int slot : slots) {
+				if (open == null) break; ItemStack s = m.getSlot(slot).getItem(); if (!goes(s, stays) || no.contains(s.getItem())) continue;
+				Item i = s.getItem(); int had = j.count(i); shift(m, slot); j.countChanged(i, had, 6); int n = had - j.count(i); if (n <= 0) no.add(i); else moved += n;
+			}
+			if (open != null) saw(c, contents(m, size));
+		} finally { if (open != null) close(); }
+		return moved;
+	}
+	/** Never put away as surplus below this: what crafts and holes on the way need. */
+	private static int basic(ItemStack s) { Item i = s.getItem(); return Pick.PLUGS.contains(i) || i == Items.STICK || i == Items.COAL || i == Items.CHARCOAL || s.is(net.minecraft.tags.ItemTags.PLANKS) || s.is(net.minecraft.tags.ItemTags.LOGS) ? 64 : 0; }
+	/** What was gathered in this run and nobody needs: not the player's own, not what the build or any plan wants, no tools and no food. */
+	private Map<Item, Integer> surplus(Set<Item> ask) {
+		Map<Item, Integer> bag = new LinkedHashMap<>(), r = new LinkedHashMap<>(); Map<String, Integer> need = ids(stillNeeded());
+		for (ItemStack s : j.bag()) if (!s.isEmpty() && !Care.keeps(s) && !ask.contains(s.getItem()) && !keep.contains(s.getItem()) && !extra.containsKey(s.getItem()) && taken.getOrDefault(s.getItem(), 0) <= 0) { bag.merge(s.getItem(), s.getCount(), Integer::sum); need.merge(BlueprintAccounting.id(s.getItem()), basic(s), Math::max); }
+		Map<String, Integer> over = Haul.surplus(ids(bag), need, ids(own), Mind.reserve);
+		for (Item i : bag.keySet()) { int n = over.getOrDefault(BlueprintAccounting.id(i), 0); if (n > 0) r.put(i, n); }
+		return r;
+	}
+	/** At a chest anyway, in a run that gathers for itself: the surplus stays here. */
+	private void stash(ChestMenu m, int size, Set<Item> ask, int pace) {
+		if (!j.survival.active || open == null) return; Map<Item, Integer> over = surplus(ask);
+		for (int q = size; q < size + 36 && open != null && !over.isEmpty(); q++) {
+			ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || Care.keeps(s) || over.getOrDefault(i, 0) < s.getCount()) continue;
+			int had = j.count(i); shift(m, q); j.ticks(pace); j.countChanged(i, had, 6); int n = had - j.count(i); if (n <= 0) return; // the chest is full
+			over.merge(i, -n, Integer::sum);
+		}
+	}
+	/** On the way back from gathering: the surplus goes into the nearest marked chest when that is no more than this many blocks away. True when something was put away. Does not walk back. */
+	boolean dropOff(int most) {
+		Map<Item, Integer> stays = new LinkedHashMap<>(); surplus(Set.of()).forEach((i, n) -> stays.put(i, j.count(i) - n)); if (stays.isEmpty() || !over(stays)) return false;
+		List<BlockPos> near = new ArrayList<>(marks); near.removeIf(c -> !usable(c) || c.distManhattan(j.feet()) > most); return !near.isEmpty() && store(stays, near) > 0;
+	}
+	/** Drops beside the way back that the build or a plan can use are picked up. */
+	private void onTheWay() {
+		if (!j.survival.active || j.home == null || free() == 0) return; Map<Item, Integer> need = stillNeeded(); List<Haul.Drop> l = new ArrayList<>(); Map<String, Integer> room = new HashMap<>();
+		for (var e : j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, mc.player.getBoundingBox().inflate(16))) {
+			ItemStack s = e.getItem(); if (!e.isAlive() || s.isEmpty()) continue; Item i = s.getItem(); String id = BlueprintAccounting.id(i);
+			if (need.getOrDefault(i, 0) <= j.count(i) && Mind.reserve.byOthers(null, id) <= j.count(i)) continue;
+			l.add(new Haul.Drop(Survival.cell(e.blockPosition()), id, s.getCount())); room.computeIfAbsent(id, k -> room(i));
+		}
+		if (l.isEmpty()) return;
+		for (Haul.Drop d : Haul.along(Survival.cell(j.feet()), Survival.cell(j.home), l, room, 16, .25)) { j.say("pick up", d.item() + " on the way back"); j.gather.collect(Survival.pos(d.at())); }
+	}
+	private int room(Item i) { int n = free() * max(i); for (ItemStack s : j.bag()) if (s.is(i)) n += Math.max(0, max(i) - s.getCount()); return n; }
+	/** The same request the game sends for a shift-click. */
+	private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
 	private void close() { Screen was = open; j.later(() -> { Screen s = open; open = null; if (s != null && mc.gui.screen() == s) mc.player.closeContainer(); }); j.until(() -> was == null || mc.gui.screen() != was, 2); }
 
 	/** Short of room: only what the Printer itself brought goes back, first what is not needed any more, then what is needed last. Never the player's own things. */

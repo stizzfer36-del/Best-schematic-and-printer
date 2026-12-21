@@ -193,35 +193,44 @@ public final class WorkflowStorage {
 		if (n > 0) BlueprintMod.saveWork(); return n;
 	}
 
-	/** Errand body: deposit plain inventory stacks into marked chests. Keeps tools, armor, food, buckets and skip ids on the player. */
+	/** Errand body: deposit plain inventory stacks into marked chests. Keeps tools, armor, food, buckets and skip ids on the player, and one stack of each of the things that crafting and smelting need. */
 	public static String depositAll(Job j, List<BlockPos> chests, Set<String> skip, Map<String, Integer> stored) {
-		List<Item> items = new ArrayList<>();
-		for (ItemStack s : j.mc.player.getInventory().getNonEquipmentItems()) {
-			if (s.isEmpty() || !ItemStack.isSameItemSameComponents(s,new ItemStack(s.getItem()))) continue; Item it = s.getItem(); String id = BlueprintAccounting.id(it);
-			if (items.contains(it) || skip.contains(id) || new ItemStack(it).isDamageableItem() || it == Items.TOTEM_OF_UNDYING || s.has(net.minecraft.core.component.DataComponents.FOOD)) continue;
-			// keep basic crafting stock on the player so later crafting/smelting errands do not need a chest trip
-			if (s.is(net.minecraft.tags.ItemTags.PLANKS) || s.is(net.minecraft.tags.ItemTags.LOGS) || it == Items.STICK || it == Items.COBBLESTONE || it == Items.REDSTONE || it == Items.COAL || it == Items.CHARCOAL) continue;
-			items.add(it);
+		Map<Item, Integer> stays = new LinkedHashMap<>(), before = new LinkedHashMap<>();
+		for (ItemStack s : j.bag()) {
+			if (s.isEmpty() || Care.keeps(s) || skip.contains(BlueprintAccounting.id(s.getItem()))) continue;
+			stays.put(s.getItem(), basic(s) ? 64 : 0);
+			before.put(s.getItem(), j.count(s.getItem()));
 		}
+		j.supply.store(stays, chests);
 		StringBuilder out = new StringBuilder("deposit:");
-		for (Item it : items) {
-			int before = j.count(it); if (before <= 0) continue;
-			for (BlockPos c : chests) {
-				if (j.count(it) <= 0) break;
-				j.supply.deposit(c, it);
-			}
-			int moved = before - j.count(it); if (moved > 0) { stored.merge(BlueprintAccounting.id(it), moved, Integer::sum); out.append(' ').append(BlueprintAccounting.id(it).replace("minecraft:", "")).append('x').append(moved); }
+		for (Item it : stays.keySet()) {
+			int moved = before.get(it) - j.count(it);
+			if (moved <= 0) continue;
+			String id = BlueprintAccounting.id(it);
+			stored.merge(id, moved, Integer::sum);
+			out.append(' ').append(id.replace("minecraft:", "")).append('x').append(moved);
 		}
 		return out.toString();
 	}
+	/** So that a later craft does not need a trip to a chest first. */
+	private static boolean basic(ItemStack s) {
+		Item it = s.getItem();
+		return s.is(net.minecraft.tags.ItemTags.PLANKS) || s.is(net.minecraft.tags.ItemTags.LOGS) || it == Items.STICK || it == Items.COBBLESTONE || it == Items.REDSTONE || it == Items.COAL || it == Items.CHARCOAL;
+	}
 
-	/** Errand body: bring wanted items from marked chests into the bag (withdraw for crafting/building). */
+	/** Errand body: bring wanted items from marked chests into the bag (withdraw for crafting/building). wanted: how many of each there should be in the bag. All in as few trips as possible. */
 	public static String withdraw(Job j, Map<String, Integer> wanted, Map<String, Integer> stored) {
 		StringBuilder out = new StringBuilder("withdraw:");
-		for (var e : wanted.entrySet()) {
-			Item it = BlueprintAccounting.item(e.getKey()); int before = j.count(it);
-			j.supply.bring(it, e.getValue());
-			int got = j.count(it) - before; if (got > 0) { int left = Math.max(0, stored.getOrDefault(e.getKey(), 0) - got); if (left == 0) stored.remove(e.getKey()); else stored.put(e.getKey(), left); out.append(' ').append(e.getKey().replace("minecraft:", "")).append('x').append(got); }
+		Map<Item, Integer> want = new LinkedHashMap<>(), before = new LinkedHashMap<>();
+		wanted.forEach((id, n) -> { Item it = BlueprintAccounting.item(id); if (it != null && it != Items.AIR) { want.put(it, n); before.put(it, j.count(it)); } });
+		j.supply.bringAll(want);
+		for (Item it : want.keySet()) {
+			int got = j.count(it) - before.get(it);
+			if (got <= 0) continue;
+			String id = BlueprintAccounting.id(it);
+			int left = Math.max(0, stored.getOrDefault(id, 0) - got);
+			if (left == 0) stored.remove(id); else stored.put(id, left);
+			out.append(' ').append(id.replace("minecraft:", "")).append('x').append(got);
 		}
 		return out.toString();
 	}
