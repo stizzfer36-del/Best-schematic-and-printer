@@ -1,0 +1,254 @@
+package blueprint.mod.core.project;
+
+import blueprint.mod.core.project.Work.State;
+import java.util.*;
+
+/**
+ * Jobs that depend on each other, with their progress. Saved as it is. Every job ends: it has a number of tries, and a reason when they are used up.
+ * After a restart nothing in the file is taken as true that the world can answer: see resume().
+ */
+public final class Project {
+	/** A job may be split up this often before it has to give up, however much progress it reports. */
+	public static final int SPLITS = 40;
+	public String id = "", template = "", name = "";
+	public List<Work> works = new ArrayList<>();
+	/** The blueprints it builds. A job names one by its number here. */
+	public List<Spot> spots = new ArrayList<>();
+	/** What it may spend of the player's own money, what its sales brought in, what it spent. */
+	public double budget, earned, spent;
+	/** A purchase of up to this much was begun and nobody saw how it ended; and the balance before it. Settled from the next balance, before anything else is paid. */
+	public double pending, before;
+	/** What was asked for the goods put up for sale and not seen to be sold yet, and the balance before that. */
+	public double asked, had;
+	/** What it cannot get by itself, as counted the last time supplies were planned. */
+	public Map<String, Integer> shortage = new LinkedHashMap<>();
+	public long created;
+	/** One job of the player's own queue: kept strictly in the queue's order. */
+	public boolean plain;
+
+	public Project() {}
+	public Project(String id, String template, String name) {
+		this.id = id;
+		this.template = template;
+		this.name = name;
+	}
+	public static Project single(String id, Work w) {
+		Project p = new Project(id, "", w.toString());
+		p.plain = true;
+		p.works.add(w);
+		return p;
+	}
+
+	public Work add(Work w) {
+		if (get(w.id) != null) throw new IllegalArgumentException("two jobs called " + w.id);
+		works.add(w);
+		return w;
+	}
+	public Work add(String id, String kind, String what, int amount) { return add(new Work(id, kind, what, amount)); }
+	public Work get(String id) {
+		for (Work w : works) if (w.id.equals(id)) return w;
+		return null;
+	}
+
+	// ---- how it stands ----
+	public boolean over() { return works.stream().allMatch(Work::over); }
+	public boolean ok() { return works.stream().allMatch(w -> w.state == State.DONE || w.state == State.SKIPPED); }
+	public int done() { return (int) works.stream().filter(Work::over).count(); }
+	/** Seconds of work left as far as is known. */
+	public double left() { return works.stream().filter(w -> !w.over()).mapToDouble(w -> Math.max(0, w.seconds)).sum(); }
+	/** The first failure, for the player. */
+	public String trouble() {
+		for (Work w : works) if (w.state == State.FAILED && !w.reason.startsWith(NEEDS)) return w + ": " + w.reason;
+		for (Work w : works) if (w.state == State.FAILED) return w + ": " + w.reason;
+		return "";
+	}
+	static final String NEEDS = "needs ";
+	/** Money it may still use. */
+	public double room() { return Math.max(0, budget + earned - spent - pending); }
+	/** All jobs that cannot go on before this one, near and far. */
+	public Set<Work> behind(Work w) {
+		Set<Work> out = new LinkedHashSet<>();
+		Deque<Work> todo = new ArrayDeque<>(List.of(w));
+		while (!todo.isEmpty()) {
+			String at = todo.poll().id;
+			for (Work x : works) if (x != w && (x.after.contains(at) || x.ended.contains(at)) && out.add(x)) todo.add(x);
+		}
+		return out;
+	}
+	/** What is wrong with the plan itself; empty when it can be worked through. */
+	public List<String> problems() {
+		List<String> l = new ArrayList<>();
+		Set<String> ids = new HashSet<>();
+		for (Work w : works) if (!ids.add(w.id)) l.add("two jobs called " + w.id);
+		for (Work w : works) for (List<String> d : List.of(w.after, w.ended)) for (String s : d) if (!ids.contains(s)) l.add(w.id + " waits for " + s + ", which is not there");
+		for (Work w : works) if (behind(w).stream().anyMatch(x -> w.after.contains(x.id) || w.ended.contains(x.id))) l.add(w.id + " waits for itself");
+		return l;
+	}
+
+	// ---- how it went ----
+	public void begin(Work w, long at) {
+		w.state = State.RUNNING;
+		w.began = at;
+		w.passed = 0;
+		w.wait = null;
+	}
+	/** Its own part is started; it comes back when the wait is over. No try is used up. */
+	public void waits(Work w, Wait wait, long at) {
+		w.state = State.WAITING;
+		w.wait = wait;
+		w.finished = at;
+	}
+	public void done(Work w, String note, long at) {
+		w.state = State.DONE;
+		w.wait = null;
+		w.reason = note == null ? "" : note;
+		w.finished = at;
+	}
+	/** One try used up. True: it gets another one. */
+	public boolean failed(Work w, String why, long at) {
+		w.tries++;
+		w.reason = why == null || why.isBlank() ? "failed without a reason" : why;
+		if (w.tries < w.most) {
+			w.state = State.TODO;
+			w.wait = null;
+			return true;
+		}
+		give(w, w.reason, at);
+		return false;
+	}
+	/** No more tries: over, with this reason. */
+	public void give(Work w, String why, long at) {
+		w.state = w.optional ? State.SKIPPED : State.FAILED;
+		w.wait = null;
+		w.reason = why;
+		w.finished = at;
+	}
+	/** Stopped from outside (the Stop key): the try does not count. */
+	public void stopped(Work w) {
+		if (w.state == State.RUNNING) w.state = State.TODO;
+	}
+	/** This job is done by others first and then looked at again. What waits for it goes on waiting for it. False: it was split up too often. */
+	public boolean split(Work w, List<Work> into) {
+		drop(w);
+		if (w.phase >= SPLITS) return false;
+		w.phase++;
+		int n = 0;
+		Map<String, String> names = new HashMap<>();
+		for (Work x : into) names.put(x.id, w.id + "." + w.phase + "." + ++n);
+		int at = works.indexOf(w);
+		for (Work x : into) {
+			x.id = names.get(x.id);
+			x.after.replaceAll(s -> names.getOrDefault(s, s));
+			x.ended.replaceAll(s -> names.getOrDefault(s, s));
+			x.from = w.id;
+			works.add(at++, x);
+			w.ended.add(x.id);
+		}
+		w.state = State.TODO;
+		return true;
+	}
+	/** Forgets the jobs this one was split into. */
+	private void drop(Work w) {
+		Set<String> gone = new HashSet<>();
+		for (Work x : works) if (x.from.equals(w.id)) gone.add(x.id);
+		if (gone.isEmpty()) return;
+		works.removeIf(x -> gone.contains(x.id));
+		for (Work x : works) {
+			x.after.removeAll(gone);
+			x.ended.removeAll(gone);
+		}
+	}
+	/** Before this job is tried again, the jobs of this kind right before it look at the world once more. */
+	public void again(Work w, String kind) {
+		for (String s : w.after) {
+			Work x = get(s);
+			if (x != null && x.kind.equals(kind) && x.state == State.DONE) fresh(x);
+		}
+	}
+	private void fresh(Work w) {
+		drop(w);
+		w.state = State.TODO;
+		w.phase = 0;
+		w.tries = 0;
+		w.gained = 0;
+		w.wait = null;
+	}
+	/** After a restart or a death. Running jobs start again, split jobs are planned anew from what is really there, and what may have become untrue is looked at again when something still depends on it. */
+	public void resume() {
+		for (Work w : List.copyOf(works)) {
+			if (!works.contains(w)) continue;
+			boolean split = works.stream().anyMatch(x -> x.from.equals(w.id));
+			if (split && !w.over()) fresh(w);
+			else if (w.state == State.RUNNING) w.state = State.TODO;
+			else if (w.state == State.DONE && w.recheck && behind(w).stream().anyMatch(x -> !x.over())) fresh(w);
+		}
+	}
+	/** The player pressed Run again: what failed gets all its tries back. */
+	public void retry() {
+		for (Work w : List.copyOf(works)) if (works.contains(w) && w.state == State.FAILED) fresh(w);
+		for (Work w : works) if (!w.over()) w.tries = 0;
+		resume();
+	}
+
+	// ---- money ----
+	/** A purchase of at most this much starts now, with this balance (0: not known). */
+	public void paying(double cap, double balance) {
+		pending = cap;
+		before = balance;
+	}
+	/** The shop's own words tell what it cost. False: they do not, and it stays open until settle(). */
+	public boolean paid(List<String> answer) {
+		double v = bought(answer);
+		if (Double.isNaN(v)) return false;
+		spent += v;
+		pending = 0;
+		return true;
+	}
+	/** An open purchase is closed by the balance now. Where a balance is not known, all it was allowed to take counts as gone. */
+	public void settle(double now) {
+		if (pending <= 0) return;
+		spent += before > 0 && now >= 0 ? Math.clamp(before - now, 0, pending) : pending;
+		pending = 0;
+	}
+	/** Goods are up for sale: what comes in from now on, up to the price asked, is taken as theirs. */
+	public void sold(double now) {
+		if (asked <= 0 || !(now > had)) return;
+		double in = Math.min(asked, now - had);
+		earned += in;
+		asked -= in;
+		had = now;
+	}
+	/** The amount in "Bought for 1,234, ...". NaN: it does not say. */
+	static double bought(List<String> answer) {
+		for (String s : answer) {
+			var m = java.util.regex.Pattern.compile("^Bought for ([0-9,]+(?:\\.[0-9]+)?),? ").matcher(s + " ");
+			if (m.find()) return number(m.group(1));
+		}
+		return Double.NaN;
+	}
+	/** The amount in "Balance: 1,234". NaN: it was not seen. */
+	public static double balance(List<String> answer) {
+		for (String s : answer) {
+			var m = java.util.regex.Pattern.compile("^Balance: ([0-9,]+(?:\\.[0-9]+)?)").matcher(s);
+			if (m.find()) return number(m.group(1));
+		}
+		return Double.NaN;
+	}
+	private static double number(String s) { return Double.parseDouble(s.replaceAll(",+$", "").replace(",", "")); }
+
+	/** Fields that a damaged or older file left out. False: nothing in it can be used. */
+	public boolean mend() {
+		if (id == null) id = "";
+		if (template == null) template = "";
+		if (name == null) name = "";
+		if (works == null) works = new ArrayList<>();
+		if (spots == null) spots = new ArrayList<>();
+		if (shortage == null) shortage = new LinkedHashMap<>();
+		works.removeIf(Objects::isNull);
+		spots.removeIf(Objects::isNull);
+		works.forEach(Work::mend);
+		spots.forEach(Spot::mend);
+		return !works.isEmpty() && problems().isEmpty();
+	}
+	@Override public String toString() { return name.isEmpty() ? template : name; }
+}

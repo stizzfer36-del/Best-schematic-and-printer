@@ -1,0 +1,124 @@
+package blueprint.mod.core.project;
+
+import java.util.*;
+
+/** The ready-made projects, laid out for what the player has now. What is there already is left out; the supplies of each build are planned by its STAGE job when its turn comes. */
+public final class Templates {
+	/** pick: 0 none, 1 wood, 2 stone, 3 iron, 4 diamond or better. food: pieces of food in the bag. chests: marked ones. far: blocks to the site. */
+	public record Facts(int pick, boolean axe, int food, int chests, double far) {
+		boolean equipped(int need) { return pick >= need && axe; }
+	}
+	private Templates() {}
+
+	private static String equip(Project p, Facts f, int need) {
+		if (f.equipped(need)) return "";
+		return p.add("equip", "EQUIP", "", need).label("Tools and first food").outside().recheck().seconds(300).most(4).id;
+	}
+	private static String food(Project p, Facts f, int n, String... after) {
+		if (f.food >= n) return "";
+		return p.add("food", "FOOD", "", n).total().label("Food for the way").after(after).outside().optional().recheck().seconds(120).most(2).id;
+	}
+	private static String stage(Project p, int spot, String... after) {
+		return p.add("stage" + spot, "STAGE", "" + spot, 0).label("Supplies for " + p.spots.get(spot)).after(after).recheck().seconds(60).id;
+	}
+	private static String build(Project p, int spot, String... after) {
+		return p.add("build" + spot, "BUILD", "" + spot, 0).label("Build " + p.spots.get(spot)).after(after).outside().at(p.spots.get(spot).origin).recheck().id;
+	}
+
+	/** From where the player stands to a place with tools, food, a chest, a table, and the supplies for the build (when there is one). */
+	public static Project worksite(String id, Facts f, String site, Spot build) {
+		Project p = new Project(id, "WORKSITE", "Worksite" + (build == null ? "" : " for " + build));
+		String equip = equip(p, f, 2), food = food(p, f, 8, equip), chest = "", way = "";
+		if (f.chests == 0) chest = p.add("chest", "CRAFT", "minecraft:chest", 1).total().label("A chest to carry along").after(equip).seconds(60).id;
+		if (f.far > 12) way = p.add("travel", "TRAVEL", "", 0).label("To the site").after(equip, chest).ended(food).at(site).outside().recheck().seconds(f.far / 4).id;
+		String station = p.add("station", "STATION", "", 0).label("Chest and table at the site").after(equip, chest, way).ended(food).at(site).recheck().seconds(30).id;
+		p.add("store", "STORE", "", 0).label("Put away what is not needed").after(station).optional().seconds(20);
+		if (build != null) {
+			p.spots.add(build);
+			stage(p, 0, station);
+		}
+		return p;
+	}
+
+	/** Plants the field first; while the wheat grows, the builds are supplied and built. field: the area of the beds. beds: how many. */
+	public static Project farm(String id, Facts f, Spot field, String area, int beds, List<Spot> builds, double growSeconds) {
+		Project p = new Project(id, "FARM", "Wheat field" + (builds.isEmpty() ? "" : ", then " + builds.size() + (builds.size() == 1 ? " build" : " builds")));
+		p.spots.add(field);
+		p.spots.addAll(builds);
+		String sow = p.add("sow", "BUILD", "0", 0).label("Plant the field").after(equip(p, f, 1)).outside().at(field.origin).seconds(30 + beds * 4).id;
+		String cut = p.add("harvest", "HARVEST", "minecraft:wheat", beds).label("Harvest the field").after(sow).outside().at(area).optional().gives("minecraft:wheat", beds).seconds(beds * 3).alone(growSeconds).id;
+		if (beds >= 3) p.add("bread", "CRAFT", "minecraft:bread", beds / 3).label("Bread from it").after(cut).optional().gives("minecraft:bread", beds / 3).seconds(30).most(1);
+		String last = sow, staged = sow;
+		for (int i = 1; i <= builds.size(); i++) {
+			staged = stage(p, i, staged);
+			last = build(p, i, staged, last);
+		}
+		return p;
+	}
+
+	/** Digs out the slabs from the top, counts what came down, gets only the rest, and builds. recovered: what is expected to come down, by slab. */
+	public static Project rebuild(String id, Facts f, List<String> slabs, List<Map<String, Integer>> recovered, List<Integer> blocks, Spot build) {
+		Project p = new Project(id, "REBUILD", "Dig out, then build " + build);
+		p.spots.add(build);
+		String last = equip(p, f, 2);
+		for (int i = 0; i < slabs.size(); i++) {
+			Work dig = p.add("dig" + i, "EXCAVATE", "", 0).label("Dig out" + (slabs.size() == 1 ? "" : " part " + (i + 1) + " of " + slabs.size())).after(last).at(slabs.get(i)).outside().recheck().seconds(blocks.get(i) * .7);
+			recovered.get(i).forEach(dig::gives);
+			last = dig.id;
+			if (f.chests > 0) last = p.add("store" + i, "STORE", "", 0).label("Put away what came down").after(last).optional().seconds(20).id;
+		}
+		build(p, 0, stage(p, 0, last));
+		return p;
+	}
+
+	/** Mines, smelts when that is worth more, sells what no build needs, buys what is missing with it, and builds. product: what is sold. */
+	public static Project fund(String id, Facts f, String ore, int amount, String drop, String product, int pick, Spot build, double budget) {
+		Project p = new Project(id, "FUND", "Sell " + Chooser.plain(product) + (build == null ? "" : " for " + build));
+		p.budget = Math.max(0, budget);
+		String last = p.add("mine", "MINE", ore, amount).label("Mine " + amount + " " + Chooser.plain(drop)).after(equip(p, f, pick)).gives(drop, amount).seconds(amount * 20).id;
+		if (!product.equals(drop)) {
+			Work smelt = p.add("smelt", "SMELT", product, amount).label("Smelt " + Chooser.plain(product)).after(last).needs(Map.of(drop, 1)).gives(product, amount).seconds(60).alone(10.0 * Math.min(64, amount));
+			last = smelt.id;
+		}
+		String sell = p.add("sell", "SELL", product, amount).label("Sell " + Chooser.plain(product)).after(last).needs(Map.of(product, 1)).seconds(60).id;
+		if (build != null) {
+			p.spots.add(build);
+			build(p, 0, stage(p, 0, sell));
+		}
+		return p;
+	}
+
+	/** Compares, gets what the repair takes, puts it in, and compares again. */
+	public static Project restore(String id, Spot build) {
+		Project p = new Project(id, "RESTORE", "Restore " + build);
+		p.spots.add(build);
+		String look = p.add("look", "CHECK", "0", 0).label("See what is damaged").at(build.origin).outside().seconds(20).id;
+		String last = build(p, 0, stage(p, 0, look));
+		p.add("proof", "CHECK", "0", 1).label("Compare once more").after(last).at(build.origin).outside().seconds(10).most(2);
+		return p;
+	}
+
+	/** Only the supplies, for one build or for several on one bill. */
+	public static Project supplies(String id, List<Spot> builds) {
+		Project p = new Project(id, "STAGE", "Supplies for " + (builds.size() == 1 ? builds.getFirst().toString() : builds.size() + " builds"));
+		p.spots.addAll(builds);
+		StringJoiner all = new StringJoiner(",");
+		for (int i = 0; i < builds.size(); i++) all.add("" + i);
+		p.add("stage", "STAGE", all.toString(), 0).label(p.name).recheck().seconds(60);
+		return p;
+	}
+	/** Which blueprints a job is about: "0" or "0,2". */
+	public static List<Integer> spots(Work w) {
+		List<Integer> l = new ArrayList<>();
+		for (String s : w.what.split(",")) if (s.matches("\\d{1,4}")) l.add(Integer.parseInt(s));
+		return l;
+	}
+	/** Cuts a box into slabs from the top, each small enough that what comes down fits in the free slots. "x y z/x y z". */
+	public static List<String> slabs(blueprint.mod.core.Cell a, blueprint.mod.core.Cell b, int freeSlots, boolean chests) {
+		int x0 = Math.min(a.x(), b.x()), x1 = Math.max(a.x(), b.x()), y0 = Math.min(a.y(), b.y()), y1 = Math.max(a.y(), b.y()), z0 = Math.min(a.z(), b.z()), z1 = Math.max(a.z(), b.z());
+		int layer = (x1 - x0 + 1) * (z1 - z0 + 1), high = chests ? Math.max(1, Math.max(4, freeSlots - 6) * 64 / layer) : y1 - y0 + 1;
+		List<String> out = new ArrayList<>();
+		for (int top = y1; top >= y0; top -= high) out.add(new blueprint.mod.core.Cell(x0, Math.max(y0, top - high + 1), z0) + "/" + new blueprint.mod.core.Cell(x1, top, z1));
+		return out;
+	}
+}
