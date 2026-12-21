@@ -780,6 +780,7 @@ public final class Workflow {
 		if (!save()) { s.open = null; fail("the workflow file cannot be written, so nothing is bought"); return; } // money that may go must be on record first
 		jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0;
 		boolean ok = BlueprintMod.shop.remoteBuy(w, cap, o.id, true);
+		if (ok) Mind.reserve.expect(o.id, HELD, o.item, o.want, o.at + 3_600_000);
 		if (!ok) {
 			jobPending = false; s.open = null; log("buy did not start: " + String.join(" / ", BlueprintMod.shop.answer));
 			quotes.remove(actionItem); s.tries.unpaid(actionItem);
@@ -829,6 +830,7 @@ public final class Workflow {
 		if (!fresh && r.verdict() != Delivery.Verdict.ARRIVED && r.verdict() != Delivery.Verdict.PARTLY) { log("purchase of " + o.want + " " + o.item + " not clear (" + r.why() + "): asking for the balance"); s.sub = "settle"; waitTicks = 0; save(); return; }
 		Delivery.Next next = Delivery.next(o, r, mayLook, s.stoppedAt); log("purchase of " + o.want + " " + o.item + ": " + r.why() + " -> " + next);
 		double sure = booked(o), seconds = workTicks / 20.0;
+		if (next == Delivery.Next.BOOK || next == Delivery.Next.RETRY || next == Delivery.Next.LOST) Mind.reserve.over(o.id);
 		switch (next) {
 			case BOOK -> {
 				if (Double.isNaN(sure)) { Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BUY, o.item, r.got(), -r.paid(), o.id, o.id, seconds, "settled afterwards"); if (fresh) again(); }

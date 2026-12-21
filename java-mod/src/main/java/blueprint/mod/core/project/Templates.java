@@ -133,6 +133,23 @@ public final class Templates {
 		p.add("stage", "STAGE", all.toString(), 0).label(p.name).recheck().seconds(60);
 		return p;
 	}
+	/** The kind of project that only fills the stock up again. */
+	public static final String RESTOCK = "RESTOCK";
+	/** Fills the stock up again. equip: no good tools. food, coal: pieces to get, 0 for none. items: how many of each there should be in all. Nothing in it is worth stopping the queue for. */
+	public static Project restock(String id, Facts f, boolean equip, int food, int coal, Map<String, Integer> items) {
+		Project p = new Project(id, RESTOCK, "Restock");
+		String tools = equip ? equip(p, f, 2) : "";
+		if (food > 0) p.add("food", "FOOD", "", f.food + food).total().label("Food").after(tools).outside().recheck().seconds(120).most(2);
+		if (coal > 0) p.add("fuel", "MINE", "minecraft:coal", coal).label("Coal").after(tools).gives("minecraft:coal", coal).seconds(coal * 20).most(2);
+		if (!items.isEmpty()) {
+			Work w = p.add("items", "STAGE", "", 0).label(Supplies.list(items)).after(tools).recheck().seconds(60).most(1);
+			w.gives.putAll(items);
+		}
+		String[] all = p.works.stream().map(w -> w.id).toArray(String[]::new);
+		if (f.chests > 0 && all.length > 0) p.add("store", "STORE", "", 0).label("Put it away").ended(all).seconds(20);
+		for (Work w : p.works) w.optional = true;
+		return p;
+	}
 	/** Which blueprints a job is about: "0" or "0,2". */
 	public static List<Integer> spots(Work w) {
 		List<Integer> l = new ArrayList<>();

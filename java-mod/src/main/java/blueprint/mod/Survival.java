@@ -450,14 +450,17 @@ final class Survival {
 			cooking=furnace;cookingResult=result;cookingFor=n;cookingDone=j.age+need*200L;
 			j.say("smelt",need+" "+result+" cooking at "+furnace.toShortString()+": back in "+need*10+" s");
 			loading=j.age-loadedFrom;cookingFrom=j.feet();
+			Mind.reserve.expect(oven(cooking),Tasks.active==null?"craft":Projects.owner(Tasks.active.project),id(result),need,System.currentTimeMillis()+need*10_000L+600_000);
 		}finally{close();}
 		return true;
 	}
+	/** The name under which Mind.reserve knows what is in this furnace. */
+	static String oven(BlockPos p){return "furnace "+cell(p);}
 	/** Back at the loaded furnace: waits there only for what is still cooking (health and fire still stop the wait), then takes the result and any unsmelted rest. */
 	boolean take(){
 		if(cooking==null)return false;
 		Item result=cookingResult;int target=cookingFor;
-		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");cooking=null;return false;}
+		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");Mind.reserve.over(oven(cooking));cooking=null;return false;}
 		long from=j.age;int had=j.count(result);
 		if(cooking.distManhattan(j.feet())>16&&cookingFrom!=null)j.reach(cookingFrom); // gathering led away from it
 		if(!open(cooking,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+cooking.toShortString());return false;}
@@ -471,7 +474,7 @@ final class Survival {
 			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE); // what is left unsmelted goes back to the bag
 			Mind.events.fire(blueprint.mod.core.run.Events.Type.FURNACE_DONE,j.age,id(result),cell(cooking).toString(),j.count(result)-had);
-			cooking=null;
+			Mind.reserve.over(oven(cooking));cooking=null;
 		}finally{close();}
 		boolean ok=j.until(()->j.count(result)>=target,5);
 		new Mind.Run("smelt",id(result),from-loading).end(ok,j.count(result)-had,0,j.age); // only the time it was busy with the furnace, not what it did meanwhile

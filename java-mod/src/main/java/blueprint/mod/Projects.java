@@ -55,7 +55,7 @@ final class Projects {
   if(file==null)return;
   Saved s=new Saved();
   for(Task t:queue)s.queue.add(t.saved());
-  s.home=text(home);s.radius=radius;s.free=free;s.depth=depth;s.gap=gap;s.tools=tools;s.speed=speed.name();s.night=night.name();s.tryOut=tryOut;
+  s.home=text(home);s.radius=radius;s.free=free;s.depth=depth;s.gap=gap;s.tools=tools;s.speed=speed.name();s.night=night.name();s.tryOut=tryOut;s.restock=restock;s.keep.putAll(keep);
   try{s.write(file);}
   catch(java.io.IOException e){BlueprintMod.LOG.warn("task queue not saved: {}",e.getMessage());}
  }
@@ -70,6 +70,7 @@ final class Projects {
    try{queue.add(Task.of(e));}
    catch(RuntimeException x){lost++;BlueprintMod.LOG.warn("task left out: {}",x.getMessage());}
   home=pos(s.home);radius=Math.max(0,s.radius);free=Math.clamp(s.free,0,35);depth=s.depth;gap=Math.max(0,s.gap);tools=Math.clamp(s.tools,0,4);tryOut=s.tryOut;
+  restock=s.restock;keep.clear();keep.putAll(s.keep);
   try{if(!s.speed.isEmpty())speed=Feel.Profile.valueOf(s.speed);if(!s.night.isEmpty())night=Chooser.Night.valueOf(s.night);}
   catch(IllegalArgumentException e){BlueprintMod.LOG.warn("task queue: {}",e.getMessage());}
   if(!queue.isEmpty())status="Queue from last time. Press Run to go on"+(lost>0?" ("+lost+" could not be read)":"");
@@ -204,10 +205,19 @@ final class Projects {
  private static final String OWNER="build:";
  private static long read;
  static String owner(Project p){return OWNER+p.id;}
+ /** Owner of what is ordered for the build at this place, whoever builds it. */
+ static String site(Spot s){return "site:"+s.key();}
+ /** On its way to this project. */
+ private static int coming(Project p,String item){
+  Set<String> who=new HashSet<>();
+  who.add(owner(p));
+  p.spots.forEach(s->who.add(site(s)));
+  return Mind.reserve.coming(who,item,System.currentTimeMillis());
+ }
  static Map<String,Integer> stored(){
   return Supply.book().total(List.copyOf(printer.supplies).stream().map(Projects::cell).toList());
  }
- private static Map<String,Integer> all(Minecraft mc){
+ static Map<String,Integer> all(Minecraft mc){
   Map<String,Integer> m=stored();
   BlueprintAccounting.bag(mc).forEach((k,v)->m.merge(k,v,Integer::sum));
   return m;
@@ -346,6 +356,7 @@ final class Projects {
     BlockPos f=pos(w.place);int had=j.count(t.item);
     boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
     if(!gone&&!collect(j,f,t.item))return "cannot get at the furnace at "+f.toShortString();
+    if(f!=null)Mind.reserve.over(Survival.oven(f));
     j.until(()->j.count(t.item)>had,10);
     int got=j.count(t.item)-had;
     w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;
@@ -459,6 +470,7 @@ final class Projects {
   hold(j);
   List<Map<String,Integer>> bills=new ArrayList<>();
   for(int i:Templates.spots(w))if(i<p.spots.size())bills.add(toGet(j,p,p.spots.get(i)));
+  if(bills.isEmpty()&&!w.gives.isEmpty())bills.add(new LinkedHashMap<>(w.gives)); // no blueprint, but so much of each in all: a restock
   if(bills.isEmpty())return "no blueprint to stage for";
   var need=Supplies.merge(bills,TOOLS);
   if(j.find(s->s.is(ItemTags.HOES)&&!Care.worn(s))>=0)need.remove("minecraft:iron_hoe"); // any will do
@@ -536,7 +548,7 @@ final class Projects {
  }
 
  /** 0 none, 1 wood, 2 stone, 3 iron, 4 diamond or better. */
- private static int pick(List<ItemStack> bag){
+ static int pick(List<ItemStack> bag){
   int n=0;
   for(ItemStack s:bag){
    if(!s.is(ItemTags.PICKAXES)||Care.worn(s))continue;
@@ -544,7 +556,7 @@ final class Projects {
   }
   return n;
  }
- private static boolean axe(List<ItemStack> bag){return bag.stream().anyMatch(s->s.is(ItemTags.AXES)&&!Care.worn(s));}
+ static boolean axe(List<ItemStack> bag){return bag.stream().anyMatch(s->s.is(ItemTags.AXES)&&!Care.worn(s));}
  private static String equip(Printer.Job j,Task t){
   if(pick(j.bag())>=t.work.amount&&axe(j.bag()))return DONE;
   j.survival.active=true;
@@ -751,6 +763,9 @@ final class Projects {
   w.phase=0; // whatever happens now, the next step reads the balance first and settles this purchase
   Map<String,Integer> lack=lacks(mc,p,w.gives);
   if(lack.isEmpty())return "! it is all here already";
+  BlueprintMod.shop.tellOrders();
+  lack.replaceAll((k,n)->n-coming(p,k));lack.values().removeIf(n->n<=0);
+  if(lack.isEmpty())return "! the rest is ordered and on its way";
   double cap=Math.floor(Math.min(p.room(),balance-Economy.RESERVE));
   if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, balance "+Shopper.money(balance);
   List<Shopper.Wish> wishes=new ArrayList<>();
