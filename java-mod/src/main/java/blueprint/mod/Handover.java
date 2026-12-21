@@ -129,9 +129,9 @@ final class Handover {
 	}
 	/** Something of the queue cooks in it, or another build close by comes next. */
 	private static boolean busy(BlockPos b) {
+		if (Projects.fetches(b)) return true;
 		for (Tasks.Task t : Tasks.queue) for (Work w : t.project.works) {
 			if (w.over()) continue;
-			if (w.kind.equals("SMELT") && w.phase == 1 && w.place.equals(Projects.text(b))) return true;
 			if (!w.kind.equals("BUILD") || !w.from.isEmpty()) continue;
 			BlockPos at;
 			try { at = Projects.pos(t.project.plain && t.spot != null ? t.spot.origin : Projects.spotOf(t.project, w).origin); }

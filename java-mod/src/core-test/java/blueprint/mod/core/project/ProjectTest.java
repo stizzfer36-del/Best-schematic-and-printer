@@ -46,6 +46,7 @@ public final class ProjectTest {
 
 	public static void main(String[] a) throws Exception {
 		order();
+		deaths();
 		waiting();
 		ends();
 		night();
@@ -406,6 +407,38 @@ public final class ProjectTest {
 		Files.writeString(f, "{\"queue\":[");
 		same(0, Saved.read(f).queue.size(), "a cut file is an empty queue");
 		that(Files.exists(f.resolveSibling("queue.json.broken")), "and is kept");
+	}
+
+	static void parts(Project p) {
+		p.split(p.get("top"), new ArrayList<>(List.of(new Work("a", "STAGE", "0", 0).optional())));
+		p.split(p.get("top.1.1"), new ArrayList<>(List.of(new Work("log", "GATHER", "log", 5).optional())));
+	}
+	static void deaths() {
+		Project p = new Project("d", "", "d");
+		Work top = p.add("top", "STAGE", "0", 0);
+		p.add("next", "STORE", "", 0).after("top");
+		int n = 0;
+		for (; n < 20 && !top.over(); n++) {
+			parts(p);
+			Work w = p.get("top.1.1.1.1");
+			p.begin(w, 1);
+			same(n < 2, p.died(w, 1), "goes on after a death, number " + n);
+			that(p.problems().isEmpty(), "no job twice: " + p.problems());
+		}
+		same(3, n, "dying in a part of a job uses up the tries of the whole");
+		same(State.FAILED, top.state, "given up");
+		same(2, p.works.size(), "and none of its parts is still to be done");
+		p.retry();
+		same(0, top.tries, "Run gives them back");
+		same(List.of("top", "next"), p.works.stream().map(w -> w.id).toList(), "nothing of the parts of parts is left");
+		Project q = plain("GATHER", "log", 5);
+		for (int i = 0; i < 3; i++) same(i < 2, q.died(q.works.getFirst(), 1), "a plain task as before");
+		Project r = new Project("r", "", "");
+		Work self = r.add("top", "STAGE", "0", 0);
+		for (int i = 0; i < 3; i++) {
+			parts(r);
+			same(i < 2, r.died(self, 1), "the planning itself pays too");
+		}
 	}
 
 	static void money() {
