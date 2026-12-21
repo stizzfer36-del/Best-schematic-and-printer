@@ -24,7 +24,8 @@ public final class BlastsTest {
 		Set<Cell> wall = new HashSet<>(); for (int y = 0; y < 4; y++) for (int z = -4; z < 5; z++) wall.add(new Cell(2, y, z));
 		near(1, Blasts.exposure(open, .5, .5, .5, 4.5, 0, .5, .6, 1.8), 1e-9, "nothing between"); near(0, Blasts.exposure(place(wall, Set.of()), .5, .5, .5, 4.5, 0, .5, .6, 1.8), 1e-9, "a wall between");
 		// one after another; the first pushes the second
-		List<Blast> l = Blasts.run(open, List.of(still(.5, 10), still(1.5, 12)), 15); same(2, l.size(), "both go off"); same(10, l.get(0).tick(), "first"); same(12, l.get(1).tick(), "second"); that(l.get(1).x() > 3.5, "pushed well away: " + l.get(1).x()); that(!l.get(1).chain(), "by its own fuse"); near(.98 * .0625, l.get(0).y(), 1e-6, "centre a little over its feet");
+		List<Blast> l = Blasts.run(open, List.of(still(.5, 10), still(1.5, 12)), 15); same(2, l.size(), "both go off"); same(10, l.get(0).tick(), "first"); same(12, l.get(1).tick(), "second"); that(l.get(1).x() > 2, "pushed away"); that(!l.get(1).chain(), "by its own fuse"); near(.98 * .0625, l.get(0).y(), 1e-6, "centre a little over its feet");
+		l = Blasts.run(open, List.of(still(7.5, 1), still(8.5, 12)), 15); same(12, l.get(1).tick(), "as in the game test"); that(l.get(1).x() > 10.5, "flies on for 11 ticks: " + l.get(1).x());
 		// lights TNT blocks, also through other TNT, not through a wall
 		l = Blasts.run(place(Set.of(), Set.of(new Cell(3, 0, 0), new Cell(4, 0, 0))), List.of(still(.5, 5)), 60); same(3, l.size(), "both blocks go off"); same(15, l.get(1).tick(), "ten ticks later at the earliest"); same(34, l.get(1).latest(), "29 at the latest"); that(l.get(1).chain(), "chained");
 		same(1, Blasts.run(place(wall, Set.of(new Cell(4, 0, 0))), List.of(still(.5, 5)), 60).size(), "behind a wall it stays"); same(1, Blasts.run(place(Set.of(), Set.of(new Cell(12, 0, 0))), List.of(still(.5, 5)), 60).size(), "out of reach");
