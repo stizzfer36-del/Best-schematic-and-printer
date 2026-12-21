@@ -122,7 +122,7 @@ final class Miner {
 	/** Between two pieces of work: light, food, tool, bag. Says when it is time to go home. */
 	void chores() {
 		if (busy) return; busy = true; try {
-			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
+			if (!j.meal.soon()) j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
 			if (free() < 2 && !empty() && free()==0) throw new Home("inventory full after consolidation");
 			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 || ore != null && pick.tool(ore) < 0) newPick(); // from the bag, before it is asked whether the tools still do
 			String turn = turnBack(); if (turn != null) throw new Home(turn); // hungry with nothing left to eat goes home too: there is no hunting down here

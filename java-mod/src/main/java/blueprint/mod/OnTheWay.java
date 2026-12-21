@@ -1,6 +1,6 @@
 package blueprint.mod;
 
-import blueprint.mod.core.run.Together;
+import blueprint.mod.core.run.*;
 import java.util.*;
 import java.util.function.*;
 import net.minecraft.core.*;
@@ -23,8 +23,14 @@ final class OnTheWay {
 	private Set<BlockPos> floor;
 	private BlockPos now;
 	private BlockState was;
-	private int at, lost, fights, perils;
-	private long lookAt, began;
+	private int at, lost;
+	/** The view, the button and the place in the hotbar, for as long as it is at a block. */
+	private Inputs.Claim mine;
+	private final Inputs.Told told = new Inputs.Told() {
+		@Override public void lost(Set<Inputs.Channel> what, String by) { now = null; lost = 0; lostAt = j.age; j.release(j.mc.options.keyAttack); }
+		@Override public void back() { lookAt = 0; } // everything is looked at again, at once
+	};
+	private long lookAt, began, lostAt;
 	private boolean inside;
 	/** Blocks broken like this in this job. */
 	int broken;
@@ -52,8 +58,6 @@ final class OnTheWay {
 			if (x == 0 && z == 0 || f.contains(q)) floor.add(q.below());
 		}
 		at = lost = 0;
-		fights = j.fight.times;
-		perils = j.miner.perils.times;
 		lookAt = 0;
 		boolean ok = false;
 		try {
@@ -62,6 +66,7 @@ final class OnTheWay {
 		} finally {
 			BlockPos last = now;
 			targets = null;
+			end(); // a button that is still down belongs to the caller now
 			if (!j.dead && !(ok && last != null && j.gather.hit(last) && allowed.test(last))) { j.release(j.mc.options.keyAttack); now = null; }
 		}
 	}
@@ -71,18 +76,20 @@ final class OnTheWay {
 		if (targets == null || inside || j.dead) return;
 		var p = j.mc.player;
 		if (j.fight.busy() || j.miner.perils.acting() || j.inventory || j.mc.gui.screen() != null || p.isUsingItem() || j.held.contains(j.mc.options.keyUse)) { if (now != null) drop(); return; } // a button that somebody else holds down now stays his
-		if (fights != j.fight.times || perils != j.miner.perils.times) { fights = j.fight.times; perils = j.miner.perils.times; if (now != null) drop(); } // interrupted: everything is looked at again
+		if (mine != null && mine.open() && !mine.on()) { // somebody else has the view or the hands: it goes on when they are free again
+			if (j.actor != mine.under || j.age - lostAt < 3) return;
+			end(); // only the walk itself, which looks about: it does not wait for that
+		}
 		while (at + 1 < way.size() && near(way.get(at + 1)) <= near(way.get(at))) at++;
 		if (now != null && j.level.getBlockState(now).getBlock() != was.getBlock()) { finish(); if (j.dead || targets == null) return; }
 		if (now != null && !still(now)) drop();
 		if (now == null && j.age >= lookAt) { lookAt = j.age + 2; choose(); }
-		if (now == null) return;
+		if (now == null) { end(); return; }
 		Planner.Click c = Planner.line(j.level, p, now, j.feet(), p.getEyePosition());
-		if (c == null) { j.release(j.mc.options.keyAttack); if (++lost > 4) drop(); return; }
+		if (c == null) { j.as(mine, () -> j.release(j.mc.options.keyAttack)); if (++lost > 4) drop(); return; }
 		lost = 0;
-		j.look(c.yaw(), c.pitch());
 		j.rested = j.age; // the walk leaves the view alone for some ticks
-		j.set(j.mc.options.keyAttack, on(now));
+		j.as(mine, () -> { j.look(c.yaw(), c.pitch()); j.set(j.mc.options.keyAttack, on(now)); });
 		if (j.age - began > 900) drop();
 	}
 	private double near(BlockPos c) { return Math.hypot(c.getX() + .5 - j.mc.player.getX(), c.getZ() + .5 - j.mc.player.getZ()); }
@@ -108,8 +115,10 @@ final class OnTheWay {
 	private void drop() {
 		now = null;
 		lost = 0;
+		end();
 		j.release(j.mc.options.keyAttack);
 	}
+	private void end() { if (mine != null) mine.close(); mine = null; }
 
 	/** The block that can be begun first. */
 	private void choose() {
@@ -156,6 +165,11 @@ final class OnTheWay {
 			if (when >= 0 && when < soon) { soon = when; best = t; }
 		}
 		if (best == null) return;
+		if (mine == null || !mine.on()) {
+			end();
+			mine = j.beside("break on the way", told, Inputs.Channel.LOOK, Inputs.Channel.HAND_ATTACK, Inputs.Channel.SLOT);
+			if (mine == null) return;
+		}
 		now = best;
 		was = j.level.getBlockState(best);
 		lost = 0;
@@ -185,6 +199,6 @@ final class OnTheWay {
 			gone.accept(p, s);
 		} finally { inside = false; }
 		choose();
-		if (now == null) j.release(j.mc.options.keyAttack);
+		if (now == null) drop();
 	}
 }

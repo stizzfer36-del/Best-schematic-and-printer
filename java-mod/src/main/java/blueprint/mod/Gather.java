@@ -415,7 +415,9 @@ final class Gather {
  void ready(BlockPos p){
   int i=j.miner.pick.tool(j.level.getBlockState(p));if(i<0||!Tasks.allowed(j.bag().get(i)))return;
   ItemStack t=j.bag().get(i);if(!t.isDamageableItem()||t.getItem()==j.mc.player.getMainHandItem().getItem())return;
-  j.release(j.mc.options.keyAttack);if(j.select(t.getItem()))j.holds(t.getItem());
+  j.release(j.mc.options.keyAttack);
+  if(i<9){if(i!=j.mc.player.getInventory().getSelectedSlot())j.tap(j.mc.options.keyHotbarSlots[i]);return;} // with the first step, nobody waits for it
+  if(j.select(t.getItem()))j.holds(t.getItem());
  }
  boolean dig(BlockPos p,boolean quarry){
 		int floor=j.feet().getY()-1;
@@ -439,7 +441,10 @@ final class Gather {
 			if(at>=0){i=at;break;}
 		}
 		{int fast=j.miner.pick.tool(s);if(fast>=0&&j.bag().get(fast).isDamageableItem())i=fast;} // the fastest tool in the bag by the game's break time (Efficiency and Fortune counted), not only by its material
-		if(i>=0&&j.bag().get(i).getItem()!=j.mc.player.getMainHandItem().getItem())j.release(j.mc.options.keyAttack);
+		if(i>=0&&j.bag().get(i).getItem()!=j.mc.player.getMainHandItem().getItem()){
+			j.release(j.mc.options.keyAttack);
+			var there=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());if(there!=null)j.look(there.yaw(),there.pitch()); // the head turns while the tool changes
+		}
   Item tool=i>=0?j.bag().get(i).getItem():null;if(tool!=null&&!j.select(tool))return false;
 		if(tool==null)j.tick();else j.holds(tool);
 		if(!aim(p)||!safe(p)||!j.level.getBlockState(p).is(s.getBlock()))return false;
