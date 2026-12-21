@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.Cell;
 import blueprint.mod.core.run.*;
 import java.util.*;
 import net.minecraft.core.*;
@@ -75,6 +76,8 @@ final class Excavate {
 			String no = leave(p, s); if (no != null) { left.merge(no, 1, Integer::sum); continue; } todo.add(p);
 		}
 		scanned=true;
+		Set<BlockPos> refused=Dug.barred(j);
+		for(BlockPos p:todo)if(refused.contains(p))leaveOut(p,"refused by the server on earlier visits");
 		if (todo.isEmpty()) return "Excavate: nothing natural to dig in the box" + leftOver();
 		return dig("the box " + lo.toShortString() + " to " + hi.toShortString());
 	}
@@ -203,7 +206,13 @@ final class Excavate {
 
 	/** Band by band from the top: choose a stance, walk there, break what it reaches in the quickest order, pick up the drops now and then. */
 	String dig(String what) {
-		start = j.feet(); boolean was = j.gather.busy; j.gather.busy = true; lanes = new Lanes(Recall.cell(lo), Recall.cell(hi), Recall.cell(j.feet()), 6, 3, 8, (j.routes.seed & 1) == 1); next = Set.of(); Mind.Run timed = Mind.begin("dig", box ? "box" : "ground", j.age); int before = dug.size();
+		start = j.feet(); boolean was = j.gather.busy; j.gather.busy = true; Cell from = Recall.cell(j.feet()); boolean swap = (j.routes.seed & 1) == 1;
+		Strips book = Dug.book.get(); String in = Dug.where(j);
+		if (box) { // begun in an earlier session: on in the same order, not from another corner
+			var b = book.box(in, Recall.cell(lo), Recall.cell(hi), from, swap, todo.size(), System.currentTimeMillis()); from = b.from(); swap = b.swap;
+			if (b.all > todo.size()) j.say("box resumed", b.all - todo.size() + " of " + b.all + " blocks are out already");
+		}
+		lanes = new Lanes(Recall.cell(lo), Recall.cell(hi), from, 6, 3, 8, swap); next = Set.of(); Mind.Run timed = Mind.begin("dig", box ? "box" : "ground", j.age); int before = dug.size();
 		try {
 			plan0 = summary(); j.say("excavate plan", what + ": " + plan0); BlueprintMod.LOG.info("Excavate plan for {}: {}", what, plan0);
 			int idle = 0;
@@ -237,7 +246,7 @@ final class Excavate {
 				if (pending.size() >= 24 || !pending.isEmpty() && pending.getFirst().distSqr(j.feet())>100) flush();
 			}
 			flush(); return "Excavate: " + done();
-		} finally { timed.end(dug.size() > before, dug.size() - before, 0, j.age); j.gather.busy = was; if (!j.dead) { j.release(j.mc.options.keyAttack); j.aiming = false; } }
+		} finally { timed.end(dug.size() > before, dug.size() - before, 0, j.age); if (box) book.left(in, Recall.cell(lo), Recall.cell(hi), (int) todo.stream().filter(p -> !j.level.hasChunkAt(p) || !j.level.getBlockState(p).isAir()).count(), System.currentTimeMillis()); j.gather.busy = was; if (!j.dead) { j.release(j.mc.options.keyAttack); j.aiming = false; } }
 	}
 	/** Everything open within reach of this stance, a few at a time in the order that needs the least turning and tool changing (HarvestPlan), until nothing more shows. */
 	private int atStance(Planner.Flood home, BlockPos c) {
@@ -250,7 +259,7 @@ final class Excavate {
 			HarvestPlan.Batch b = plan.at(me, null, near, 5); if (b == null) break; int before = n;
 			for (BlockPos p : b.order()) {
 				if (j.mc.player.getHealth() <= 8 || j.mc.player.getFoodData().getFoodLevel() <= 6) return n;
-				if (cut(p)) n++; else if (tries.merge(p, 1, Integer::sum) >= 3) leaveOut(p, "would not break");
+				if (cut(p)) n++; else if (tries.merge(p, 1, Integer::sum) >= 3) { Dug.refuse(j, p); leaveOut(p, "would not break"); }
 			}
 			if (n == before) break; j.breathe();
 		}

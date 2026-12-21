@@ -36,12 +36,12 @@ final class Miner {
 	private static final class Hot extends RuntimeException { final BlockPos at; Hot(BlockPos p) { super("", null, false, false); at = p; } }
 	/** Ghost block could not be broken or routed around: stop and ask for a relog. */
 	private static final class Relog extends RuntimeException { Relog(String why) { super(why, null, false, false); } }
-	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>(), ghosts = new HashSet<>();
+	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>(), ghosts = new HashSet<>(); /** Refused on two earlier visits. */ private Set<BlockPos> barred = Set.of();
 	/** The latest trip. */ static Miner last;
 	boolean on, homing, busy; MinePlan plan; private int rowPitch; BlockPos home; long since; int caves, leaks, alarms, veins; double walked; final List<String> log = new ArrayList<>();
 	final Perils perils; /** Breaking while still walking, for everybody who digs. */ final OnTheWay onWay;
 	Miner(Printer.Job j) { this.j = j; s = j.sight; perils = new Perils(j); onWay = new OnTheWay(j); pick = new Pick(j); shaft = new Shaft(j, pick); shaft.avoid = this::keepOut; }
-	private void ghost(BlockPos p) { if (pick.ghostAt(p)) { ghosts.add(p.immutable()); pick.clearGhost(); j.say("ghost", "blocked at " + p.toShortString() + ": keeping away from it"); } }
+	private void ghost(BlockPos p) { if (pick.ghostAt(p)) { ghosts.add(p.immutable()); Dug.refuse(j, p); pick.clearGhost(); j.say("ghost", "blocked at " + p.toShortString() + ": keeping away from it"); } }
 
 	// ---- the whole trip ----
 	String runFor(Ore ore, int count) {
@@ -58,7 +58,7 @@ final class Miner {
     }
 
     String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ home = j.home = j.feet(); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ home = j.home = j.feet(); barred = Dug.barred(j); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
         String end; boolean relog = false, there = false; Mind.Run timed = null;
@@ -217,7 +217,7 @@ final class Miner {
 	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
 	private boolean keepOut(BlockPos p) {
 		if (ghosts.contains(p) || ghosts.contains(p.above())) return true;
-		if (homing) return false; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
+		if (homing) return false; if (barred.contains(p) || barred.contains(p.above())) return true; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
 		for (BlockPos q : sculk) if (q.distSqr(p) < 144) return true; return false;
 	}
 	private static final Set<Block> SCULK = Set.of(Blocks.SCULK, Blocks.SCULK_VEIN, Blocks.SCULK_SENSOR, Blocks.SCULK_SHRIEKER, Blocks.SCULK_CATALYST);
@@ -304,7 +304,7 @@ final class Miner {
 		int need = 0; for (BlockPos c : cells) if (!shaft.open(c)) need++;
 		boolean chain = need > 2; if (chain) pick.beginChain();
 		try {
-			while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; BlockState was = j.level.getBlockState(best); if (!pick.cut(best)) { ghost(best); if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (!j.level.getBlockState(best).isAir() && j.level.getBlockState(best).getBlock() == was.getBlock()) { ghosts.add(best.immutable()); pick.why = "ghost block at " + best.toShortString(); j.say("ghost", "blocked at " + best.toShortString() + ": keeping away from it"); continue; } if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
+			while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; BlockState was = j.level.getBlockState(best); if (!pick.cut(best)) { ghost(best); if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (!j.level.getBlockState(best).isAir() && j.level.getBlockState(best).getBlock() == was.getBlock()) { ghosts.add(best.immutable()); Dug.refuse(j, best); pick.why = "ghost block at " + best.toShortString(); j.say("ghost", "blocked at " + best.toShortString() + ": keeping away from it"); continue; } if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
 			for (BlockPos c : must) if (!shaft.open(c)) { ghosts.add(c.immutable()); pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
 		} finally { if (chain) pick.endChain(); }
 	}
@@ -466,7 +466,7 @@ final class Miner {
 			BlockPos mid = new BlockPos(c[0] * 16 + 8, y, c[1] * 16 + 8); double v = 0; int want = 0, lava = 0;
 			for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); if (chunk(p.getX()) != c[0] || chunk(p.getZ()) != c[1]) continue; Ore o = Ore.of(e.getValue()); if (o == null) continue; if (o == target) { want++; v += 400 - 4 * Math.abs(p.getY() - y); } else v += worth0(o) / 4.0; }
 			for (BlockPos q : BlockPos.betweenClosed(c[0] * 16, y - 2, c[1] * 16, c[0] * 16 + 15, y + 3, c[1] * 16 + 15)) if (s.lava(q)) lava++;
-			v -= 60 * lava; if (finished(new BlockPos(c[0] * 16, y, c[1] * 16))) v -= 1e9; v -= 2 * (Math.abs(mid.getX() - me.getX()) + Math.abs(mid.getZ() - me.getZ())); // the way across
+			v -= 60 * lava; if (finished(new BlockPos(c[0] * 16, y, c[1] * 16))) v -= 1e9; else if (begun(mid)) v += 150; /* on where it stopped, unless ore is seen elsewhere */ v -= 2 * (Math.abs(mid.getX() - me.getX()) + Math.abs(mid.getZ() - me.getZ())); // the way across
 			log.append(String.format(Locale.ROOT, " [%d,%d] %s %.0f (%d %s seen, %d lava)", c[0], c[1], finished(new BlockPos(c[0] * 16, y, c[1] * 16)) ? "done" : "", v, want, target.key(), lava));
 			if (v > top) { top = v; best = mid; }
 		}
@@ -511,6 +511,9 @@ final class Miner {
 		catch (java.io.IOException e) { BlueprintMod.LOG.warn("Could not save {}", doneFile, e); }
 	}
 	private boolean finished(BlockPos p) { readDone(); return done.contains(chunkKey(p)); }
+	/** Rows of this chunk are partly dug, in this session or an earlier one. */
+	private boolean begun(BlockPos p) { int x = chunk(p.getX()) * 16; return Dug.book.get().begun(Dug.where(j), p.getY(), x, x + 15, zs(chunk(p.getZ()) * 16, rowPitch)); }
+	private static List<Integer> zs(int z0, int gap) { List<Integer> l = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z, gap)) l.add(z); return l; }
 	private void finish(BlockPos p) { readDone(); if (done.add(chunkKey(p))) writeDone(); }
 
 	/** At most this many tunnels in one trip, as before the chunks came. Enough ore ends it sooner: chores() goes home then. */
@@ -522,7 +525,7 @@ final class Miner {
 	 */
 	private String rows(Direction d) {
 		int wide = Math.max(1, Math.round(plan.length() / 16f)), gap = rowPitch;
-		BlockPos start = finished(j.feet()) && aim != null ? aim : j.feet(); int sx = Math.floorDiv(chunk(start.getX()), wide) * wide, sz = chunk(start.getZ());
+		BlockPos here = new BlockPos(j.feet().getX(), plan.level(), j.feet().getZ()), start = aim != null && (finished(j.feet()) || begun(aim) && !begun(here)) ? aim : j.feet(); int sx = Math.floorDiv(chunk(start.getX()), wide) * wide, sz = chunk(start.getZ());
 		j.say("tunnels", (wide * 16) + " long (plan " + plan.length() + "), " + (gap-1) + " blocks of rock between, chunks in a spiral, level " + plan.level() + " (" + plan.from() + ")");
 		// Orient the spiral once at the first exit. Starting on the west
   // edge should not require traversing the entire strip again.
@@ -549,27 +552,45 @@ final class Miner {
 	private String strip(BlockPos corner, int wide, int gap) {
 		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ(), x1 = x0 + 16 * wide - 1, len = 16 * wide;
 		boolean crawl = trapdoor() >= 0;
-		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z, gap)) zs.add(z);
+		List<Integer> zs = zs(z0, gap);
 		if(zs.isEmpty())return "no rows";
         boolean north = me.getZ() <= z0 + 7, west = me.getX() <= (x0 + x1) / 2;
 		if (!north) java.util.Collections.reverse(zs);
 		j.say("chunk", corner.toShortString() + " (" + wide + " wide): " + zs.size() + " tunnels, " + (north ? "from the north" : "from the south") + ", " + (west ? "from the west" : "from the east") + ", I am at " + me.toShortString() + " spot " + spot(me.getX()) + "," + spot(me.getZ()));
-		boolean atWest=west;
+        // A strip begun earlier goes on at its nearest open end; a new one is snaked from the corner.
+        var book=Dug.book.get();
+        String in=Dug.where(j);
+        int y=plan.level();
+        Set<BlockPos> before=Set.copyOf(pick.dug);
+        boolean looked=!book.begun(in,y,x0,x1,zs);
+        int px=looked?(west?x0:x1):me.getX(),pz=looked?zs.getFirst():me.getZ();
+        if(!looked){
+            stands(x0,x1,zs,before);
+            j.say("strip resumed",book.open(in,y,x0,x1,zs,System.currentTimeMillis()).stream().mapToInt(Strips.Piece::length).sum()+" of "+zs.size()*len+" blocks still to dig");
+        }
         BlockPos edge=null;
-        for(int z:zs){
-            BlockPos from=new BlockPos(atWest?x0:x1,plan.level(),z);
+        while(true){
+            var piece=book.next(in,y,x0,x1,zs,px,pz,System.currentTimeMillis());
+            if(piece==null)break;
+            int z=piece.z();len=piece.length();
+            BlockPos from=new BlockPos(piece.from(),y,z);
             chores();
             // Resume at the previous endpoint after following a vein. Cut the connector
             // straight across the end, never diagonally through the next branch.
-            if(edge!=null){
+            if(edge!=null&&edge.getX()==from.getX()&&Math.abs(z-edge.getZ())==gap){
                 if(!j.feet().equals(edge)&&!go(edge::equals,Shaft.to(edge),1500))return "cannot resume at "+edge.toShortString();
                 int steps=Math.abs(z-edge.getZ());
                 int linked=tunnel(z>edge.getZ()?Direction.SOUTH:Direction.NORTH,steps);
                 length+=linked;
                 if(linked<steps){ if(!ghosts.isEmpty()) throw new Relog("relog needed: ghost block blocked the connector at "+j.feet().toShortString()); return "blocked connector at "+j.feet().toShortString(); }
             }
-            if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000))return "could not reach tunnel at "+from.toShortString();
-            Direction way=atWest?Direction.EAST:Direction.WEST;
+            if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000)){Dug.refuse(j,from);return "could not reach tunnel at "+from.toShortString();}
+            if(!looked){
+                looked=true;
+                if(stands(x0,x1,zs,before)>0){px=from.getX();pz=z;continue;} // filled since: what it had to dig on the way here shows it
+            }
+            Dug.mark(j,from,from);
+            Direction way=piece.to()>=piece.from()?Direction.EAST:Direction.WEST;
             int n=crawl&&trapdoor()>=0?crawlRow(way,len-1):-1;
             n=Math.max(0,n);
             if(n<len-1){
@@ -580,13 +601,19 @@ final class Miner {
             }
             length+=n;rows++;
             if(sculk())return "sculk seen: this is where the warden lives";
-            if(n<len-1){ if(!ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at "+ghosts.iterator().next().toShortString()+" (blocked row at "+j.feet().toShortString()+")"); return "blocked row at "+j.feet().toShortString(); }
-            edge=from.relative(way,len-1);
+            if(n<len-1){ Dug.refuse(j,from.relative(way,n+1)); if(!ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at "+ghosts.iterator().next().toShortString()+" (blocked row at "+j.feet().toShortString()+")"); return "blocked row at "+j.feet().toShortString(); }
+            edge=from.relative(way,len-1);px=edge.getX();pz=z;
+            Dug.mark(j,from,edge);
             veins();chores();
-            atWest=!atWest;
             if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
 		}
 		return "done";
+	}
+
+	/** Holds the marks of this strip against what was seen. before: what was broken before it came to this strip; the rest it had to break on the way there. How many blocks have to be dug again. */
+	private int stands(int x0, int x1, List<Integer> zs, Set<BlockPos> before) {
+		int n = Dug.book.get().check(Dug.where(j), plan.level(), x0, x1, zs, c -> { BlockPos p = Recall.pos(c); return pick.dug.contains(p) && !before.contains(p) ? Boolean.FALSE : s.knows(p) ? (Boolean) !s.solid(p) : null; });
+		if (n > 0) j.say("strip was filled", n + " blocks are dug again"); return n;
 	}
 
 	/** Rows of crawl tunnels: 2 blocks of rock between them, so every block between two rows is seen from one of them. */
@@ -610,7 +637,7 @@ final class Miner {
             while(done<len){
                 BlockPos at=f.relative(d,done-1);
                 if(!calmly(()->crawl1(d,at)) || !j.feet().equals(at.relative(d)))break;
-                done++;
+                done++;Dug.mark(j,f,at.relative(d));
             }
         } finally { if (!j.dead) standUp(d); }
 		return done;
@@ -651,9 +678,9 @@ final class Miner {
 		while (done < len) {
 			chores(); BlockPos at = from.relative(d, done); if (!j.feet().equals(at) && !go(at::equals, Shaft.to(at), 1500)) return done; heading = d; List<BlockPos> path = new ArrayList<>(List.of(at)); for (int k = 1; k <= 4 && done + k <= len; k++) { BlockPos a = path.getLast(), b = from.relative(d, done + k); if (shaft.cost(a, b, true) < 0) break; path.add(b); }
 			if (path.size() == 1) { // round it, back to the line behind it
-				Set<BlockPos> line = new HashSet<>(); for (int k = 2; k <= 12 && done + k <= len; k++) line.add(from.relative(d, done + k)); BlockPos end = from.relative(d, Math.min(len, done + 12)); if (++fails > 4 || line.isEmpty()) return done; List<BlockPos> round = shaft.find(at, line::contains, p -> 0, true, 6000, 900); if (round == null) return done; calmly(() -> follow(round)); BlockPos me = j.feet(); if (!line.contains(me)) { if (!go(at::equals, Shaft.to(at), 1500)) return done; continue; } done = me.distManhattan(from); fails=0; veins(); continue;
+				Set<BlockPos> line = new HashSet<>(); for (int k = 2; k <= 12 && done + k <= len; k++) line.add(from.relative(d, done + k)); BlockPos end = from.relative(d, Math.min(len, done + 12)); if (++fails > 4 || line.isEmpty()) return done; List<BlockPos> round = shaft.find(at, line::contains, p -> 0, true, 6000, 900); if (round == null) return done; calmly(() -> follow(round)); BlockPos me = j.feet(); if (!line.contains(me)) { if (!go(at::equals, Shaft.to(at), 1500)) return done; continue; } done = me.distManhattan(from); Dug.mark(j, from, me); fails=0; veins(); continue;
 			}
-			calmly(() -> follow(path)); int now = -1; for (int k = 0; k <= 4 && done + k <= len; k++) if (j.feet().equals(from.relative(d, done + k))) now = done + k; if (now > done) { done = now; fails=0; } else if (++fails > 6) return done; veins(); if (sculk()) return done; openings();
+			calmly(() -> follow(path)); int now = -1; for (int k = 0; k <= 4 && done + k <= len; k++) if (j.feet().equals(from.relative(d, done + k))) now = done + k; if (now > done) { done = now; Dug.mark(j, from, from.relative(d, done)); fails=0; } else if (++fails > 6) return done; veins(); if (sculk()) return done; openings();
 		}
 		return done;
 	}
