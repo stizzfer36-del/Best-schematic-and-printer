@@ -387,7 +387,7 @@ final class Gather {
 	/** Something the build needs is in no chest and not in the bag. In survival it is got by itself, when the character is ready for the trip; otherwise it says what is missing and stops. */
 	boolean fetch(){
 		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers()){j.say("fetch","no: busy "+busy+", short "+(j.shortOf==null?"none":j.shortOf)+", creative "+j.mc.player.getAbilities().instabuild+", gathers "+j.pr().gathers());return false;}
-		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf);
+		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf,ore==null); // an ore means a mining trip, and mining needs no totem
 		if(!miss.isEmpty()){Ready.tell(j,"Needs "+Math.max(1,j.shortBy)+" more "+new ItemStack(j.shortOf).getHoverName().getString()+". To get it "+(trip==Ready.Trip.SURFACE?"near home":"under ground")+" it is missing: "+String.join(", ",miss));return false;}
 		if(ore!=null)return mine(ore);
 		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;roam=true;

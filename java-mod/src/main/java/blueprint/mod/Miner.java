@@ -229,8 +229,8 @@ final class Miner {
 	static int chunk(int v) { return Math.floorDiv(v, 16); }
 	/** The spot inside the chunk (0 to 15). */
 	static int spot(int v) { return v & 15; }
-	/** A tunnel row every third world Z: a 1-wide tunnel covers its own row and one wall block on each side, so nothing is missed and no row is seen twice. */
-	static boolean tunnelRow(int z) { return Math.floorMod(z, 3) == 0; }
+	/** A tunnel row on every world Z that is a multiple of the plan's spacing (rock between plus one), so the rows of neighbouring chunks line up. */
+	static boolean tunnelRow(int z, int gap) { return Math.floorMod(z, Math.max(1, gap)) == 0; }
 	/** Chunk offsets of a spiral: legs of 1, 1, 2, 2, 3, 3..., turning east, south, west, north. Each lands on a chunk that touches the last. */
 	static List<int[]> spiral(int rings) {
 		List<int[]> out = new ArrayList<>(List.of(new int[]{0, 0}));
@@ -260,32 +260,44 @@ final class Miner {
 	private boolean finished(BlockPos p) { readDone(); return done.contains(chunkKey(p)); }
 	private void finish(BlockPos p) { readDone(); if (done.add(chunkKey(p))) writeDone(); }
 
-	/** Chunk by chunk in a spiral: in each one the tunnels every third row, snaked from the corner nearest to the character. */
+	/** At most this many tunnels in one trip, as before the chunks came. Enough ore ends it sooner: chores() goes home then. */
+	static final int MOST_ROWS = 400;
+	/**
+	 * Strips of whole chunks in a spiral round the start. The plan sets the shape: its tunnel length, rounded to whole chunks, is the width of a strip
+	 * (each tunnel runs the full width), and its rock between tunnels sets the row spacing. Rows are snaked from the corner nearest to the character.
+	 * It goes on ring after ring until it has the ore it came for (chores() says so), the tunnels run out, or something sends it home.
+	 */
 	private String rows(Direction d) {
-		BlockPos start = j.feet(); j.say("tunnels", "chunks in a spiral of 2 rings, every third row, level " + plan.level() + " (" + plan.from() + ")");
-		for (int[] off : spiral(2)) {
-			BlockPos corner = new BlockPos((chunk(start.getX()) + off[0]) * 16, plan.level(), (chunk(start.getZ()) + off[1]) * 16);
-			if (finished(corner)) { j.say("chunk done before", corner.toShortString()); continue; }
-			String end = chunk(corner);
+		int wide = Math.max(1, Math.round(plan.length() / 16f)), gap = plan.between() + 1;
+		BlockPos start = j.feet(); int sx = Math.floorDiv(chunk(start.getX()), wide) * wide, sz = chunk(start.getZ());
+		j.say("tunnels", (wide * 16) + " long (plan " + plan.length() + "), " + plan.between() + " blocks of rock between, chunks in a spiral, level " + plan.level() + " (" + plan.from() + ")");
+		for (int[] off : spiral(RINGS)) {
+			BlockPos corner = new BlockPos((sx + off[0] * wide) * 16, plan.level(), (sz + off[1]) * 16);
+			if (finished(corner, wide)) { j.say("chunks done before", corner.toShortString()); continue; }
+			String end = strip(corner, wide, gap);
 			if (!end.equals("done")) return end;
-			finish(corner);
+			for (int k = 0; k < wide; k++) finish(corner.east(16 * k));
 		}
-		return "done";
+		return "every chunk near here is mined at this level";
 	}
-	/** One chunk at this level: rows every third Z, snaked, starting at the corner nearest to the character. */
-	private String chunk(BlockPos corner) {
-		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ();
-		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z)) zs.add(z);
-		boolean north = me.getZ() <= z0 + 7, west = me.getX() <= x0 + 7;
+	/** Rings of the spiral: far more than one trip needs, so the ore asked for or the row limit ends it first. */
+	static final int RINGS = 12;
+	private boolean finished(BlockPos corner, int wide) { for (int k = 0; k < wide; k++) if (!finished(corner.east(16 * k))) return false; return true; }
+	/** One strip of chunks at this level: a row on every gap-th Z, each the full width of the strip, snaked, from the corner nearest to the character. */
+	private String strip(BlockPos corner, int wide, int gap) {
+		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ(), x1 = x0 + 16 * wide - 1, len = 16 * wide;
+		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z, gap)) zs.add(z);
+		boolean north = me.getZ() <= z0 + 7, west = me.getX() <= (x0 + x1) / 2;
 		if (!north) java.util.Collections.reverse(zs);
-		j.say("chunk", corner.toShortString() + ": " + zs.size() + " tunnels, " + (north ? "from the north" : "from the south") + ", " + (west ? "from the west" : "from the east") + ", I am at " + me.toShortString() + " spot " + spot(me.getX()) + "," + spot(me.getZ()));
+		j.say("chunk", corner.toShortString() + " (" + wide + " wide): " + zs.size() + " tunnels, " + (north ? "from the north" : "from the south") + ", " + (west ? "from the west" : "from the east") + ", I am at " + me.toShortString() + " spot " + spot(me.getX()) + "," + spot(me.getZ()));
 		int bad = 0; boolean atWest = west;
-		for (int i = 0; i < zs.size(); i++) {
-			int z = zs.get(i); BlockPos from = new BlockPos(atWest ? x0 : x0 + 15, plan.level(), z);
-			if (!j.feet().equals(from) && !go(from::equals, Shaft.to(from), 6000)) return "could not reach the tunnel at " + from.toShortString();
-			chores(); int n = tunnel(atWest ? Direction.EAST : Direction.WEST, 16); length += n; rows++;
+		for (int z : zs) {
+			BlockPos from = new BlockPos(atWest ? x0 : x1, plan.level(), z);
+			chores(); if (!j.feet().equals(from) && !go(from::equals, Shaft.to(from), 6000)) return "could not reach the tunnel at " + from.toShortString();
+			chores(); int n = tunnel(atWest ? Direction.EAST : Direction.WEST, len - 1); length += n; rows++;
 			bad = n < 8 ? bad + 1 : 0; if (bad > 3) return "no room for more tunnels here"; if (sculk()) return "sculk seen: this is where the warden lives";
-			veins(); atWest = !atWest;
+			veins(); chores(); atWest = !atWest;
+			if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
 		}
 		return "done";
 	}

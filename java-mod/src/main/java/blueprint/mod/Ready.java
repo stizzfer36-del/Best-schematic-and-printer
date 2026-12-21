@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Is the character ready to go and get something by itself? One place for the answer, as a list of what is missing; empty means it may go.
- * Near home in daylight for dirt, sand, gravel or wood: a tool, food and health. Underground: a pickaxe for the ore with enough use left, full armour, a totem, food, health, free slots and torches.
+ * Near home in daylight for dirt, sand, gravel or wood: a tool, food and health. Underground: a pickaxe for the ore with enough use left, full armour, a totem (not for a mining trip, ore for a build included), food, health, free slots and torches.
  */
 final class Ready {
 	enum Trip { SURFACE, UNDERGROUND }

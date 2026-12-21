@@ -6,6 +6,10 @@
 - A planner picks each group, the standing place that reaches the most blocks, and the order inside the group.
 - Looking around while gathering turns towards what is being looked for (wood, seeds, ores) instead of a fixed sweep.
 - Run Coach: F9 builds a recorded pattern, F10 repeats it.
+- Mining goes chunk by chunk in a spiral round the start and remembers finished chunks per world, dimension and level. The mining plan still sets the shape: its tunnel length (rounded to whole chunks) and the rock between tunnels. It goes on until it has the ore asked for, up to 400 tunnels.
+- Mining needs no totem of undying, also when the Printer goes mining for ore a build needs. Other trips under ground still ask for one.
+- Crafting uses the game's recipe book in single-player.
+- Survival walks to the crafting table or furnace before opening it, burns planks when there is no coal, and waits for a slow server before calling a craft failed.
 
 ## 0.8.4 (2026-12-20) for Minecraft 26.4.1, 26.4, 26.3 and 26.2
 
