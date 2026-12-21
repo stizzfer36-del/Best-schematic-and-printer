@@ -23,8 +23,12 @@ public final class Shopper {
 	/** The auction house sort for the open search was confirmed cheapest first. */
 	boolean cheapest;
 
-	final Hands h; final Known k; final Purse purse; private final Map<String, String> names;
+	final Hands h; final Known k; Purse purse; private final Map<String, String> names;
 	public int steps, looks, bought; public final List<String> problems = new ArrayList<>(), told = new ArrayList<>(); public final Map<String, Integer> got = new TreeMap<>();
+	/** New spending cap for another buy from the same scan. */
+	public void purse(Purse p) { this.purse = p; }
+	/** Clear the report of the last run so one Shopper can be reused for later buys from the same scan. */
+	public void freshReport() { got.clear(); problems.clear(); told.clear(); bought = 0; }
 	private final Set<String> dead = new HashSet<>(); private Map<String, List<Lot>> found = new LinkedHashMap<>(); /** The dearest price for one that the player saw on the list: a hard bound, also when the shop changed since. */ private final Map<String, Double> bound = new HashMap<>(); public int surprises, changed; /** For the tests: hears the price of every click that pays, as planned. */ public java.util.function.DoubleConsumer planned = x -> {};
 	/** For the tests: hears the score of every place on every page, before anything is clicked. */
 	public interface Watcher { void page(View v, Map<Integer, Danger.Score> scores, double left); } public Watcher watcher;

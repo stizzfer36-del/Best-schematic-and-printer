@@ -41,22 +41,22 @@ public final class BlueprintMod implements ClientModInitializer {
 		demoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.demo", InputConstants.KEY_F9, cat));
   repeatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.repeat", InputConstants.KEY_F10, cat));
   stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
-		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market")); CommandInbox.register();
+		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market")); CommandInbox.register(); Workflow.register(); WorkflowPlugins.register(); MarketActions.register();
 		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
-		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { WorkflowPlugins.stop("disconnected"); printer.stop("disconnected"); });
+		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> { WorkflowPlugins.worldChanged(); printer.stop("joined a server"); });
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
-			if (mc.level != level) { level = mc.level; Tasks.reset(); printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); printer.digFirst=false; Sight.forget(); Miner.lastHome = null; arrive(mc); }
+			if (mc.level != level) { level = mc.level; WorkflowPlugins.worldChanged(); Tasks.reset(); printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); printer.digFirst=false; Sight.forget(); Miner.lastHome = null; arrive(mc); }
 			while (demoKey.consumeClick()) Demonstration.request(mc,false);
    while (repeatKey.consumeClick()) Demonstration.request(mc,true);
-   while (stopKey.consumeClick()) {if(Tasks.running)Tasks.pause();respawn=survive=false;printer.stop("Stop key");}
+   while (stopKey.consumeClick()) {if(Tasks.running)Tasks.pause();respawn=survive=false;WorkflowPlugins.stop("Stop key");printer.stop("Stop key");}
 			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null){respawn=false;survive=true;}
 			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (mine) { mine = false; if (mc.gui.screen() == null) printer.mine(); } if (mineHome) { mineHome = false; if (mc.gui.screen() == null) printer.mineHome(); }
-			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
-			Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
+			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null) WorkflowPlugins.startOrResume(); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
+			WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); CommandInbox.tick(mc); });

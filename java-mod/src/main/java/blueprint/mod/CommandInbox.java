@@ -9,12 +9,19 @@ import java.util.*;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -45,6 +52,8 @@ public final class CommandInbox {
 		if (registered) return; registered = true;
 		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (Minecraft.getInstance().level != null) reply(m.getString()); });
 	}
+
+	static void log(String s) { reply(s); }
 
 	private static void reply(String text) {
 		if (text == null || text.isBlank()) return;
@@ -96,18 +105,80 @@ public final class CommandInbox {
 		try {
 			switch (cmd) {
 				case "status" -> reply(status(mc));
-				case "screen" -> reply(screen(mc));
+				case "screen" -> reply(ScreenControl.dump(mc));
+				case "set" -> {
+					int sp = line.indexOf(' '); String val = sp < 0 ? "" : line.substring(sp + 1);
+					boolean ok = ScreenControl.setText(mc.gui.screen(), val); reply(ok ? ("set text field to \"" + val + "\"") : "! no text field on " + ScreenControl.dump(mc));
+				}
 				case "bag" -> reply(bag(mc, a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : ""));
 				case "around" -> { int r = 8; if (a.length > 1) try { r = Integer.parseInt(a[1]); } catch (NumberFormatException e) { reply("! around radius must be a whole number"); return; } reply(around(mc, r)); }
+				case "blocks" -> {
+					int r = 5; if (a.length > 1) try { r = Integer.parseInt(a[1]); } catch (NumberFormatException e) { reply("! blocks radius must be a whole number"); return; }
+					if (mc.player == null || mc.level == null) { reply("blocks: no world"); return; }
+					r = Math.clamp(r, 1, 12); BlockPos c = mc.player.blockPosition(); StringBuilder sb = new StringBuilder("blocks r=" + r + " at " + c.toShortString() + ":");
+					int n = 0;
+					for (BlockPos p : BlockPos.betweenClosed(c.offset(-r, -3, -r), c.offset(r, 4, r))) {
+						var st = mc.level.getBlockState(p); if (st.isAir() || !st.getFluidState().isEmpty()) continue;
+						if (n++ >= 100) { sb.append(" ..."); break; }
+						sb.append(" | ").append(p.getX()).append(',').append(p.getY()).append(',').append(p.getZ()).append(' ').append(st.getBlock().getName().getString());
+					}
+					reply(sb.toString());
+				}
 				case "close" -> {
 					Screen s = mc.gui.screen();
 					if (s != null) { if (s instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer(); else mc.gui.setScreen(null); }
-					reply("screen closed");
+					reply("screen closed -> " + (mc.gui.screen() == null ? "none" : mc.gui.screen().getTitle().getString()));
+				}
+				case "closeall" -> {
+					Screen s = mc.gui.screen(); int n = 0;
+					while (s != null && n++ < 8) { if (s instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer(); else mc.gui.setScreen(null); s = mc.gui.screen(); }
+					reply("closed screens, now " + (mc.gui.screen() == null ? "none" : mc.gui.screen().getTitle().getString()));
 				}
 				case "balance" -> { boolean ok = BlueprintMod.shop.remoteBalance(); reply(ok ? "shop balance started" : "shop balance failed: " + status(mc)); }
 				case "shop" -> shop(mc, a);
+				case "click" -> click(mc, a, ContainerInput.PICKUP);
+				case "quick" -> click(mc, a, ContainerInput.QUICK_MOVE);
+				case "btn" -> btn(mc, line.substring(Math.min(line.length(), line.indexOf(' ') + 1)).trim());
+				case "order" -> {
+					// @order <amount> <price> <item name...>
+					if (a.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
+					int amt; double pr;
+					try { amt = Integer.parseInt(a[1]); pr = Double.parseDouble(a[2]); } catch (NumberFormatException e) { reply("! order amount/price must be numbers"); return; }
+					if (amt <= 0 || pr <= 0) { reply("! order amount/price must be positive"); return; }
+					String[] p4 = line.substring(1).trim().split("\\s+", 4);
+					if (p4.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
+					String nm = p4[3].trim();
+					MarketActions.order(nm, amt, pr); reply("order dialog workflow started: " + nm + " x" + amt + " @" + pr);
+				}
+				case "ahlist" -> {
+					// @ahlist <price> <item_id_or_name>
+					if (a.length < 3) { reply("! usage @ahlist <price> <item_id_or_name>"); return; }
+					double pr; try { pr = Double.parseDouble(a[1]); } catch (NumberFormatException e) { reply("! price must be a number"); return; }
+					if (pr <= 0) { reply("! price must be positive"); return; }
+					String raw = a[2].toLowerCase(Locale.ROOT), id = raw.contains(":") ? raw : "minecraft:" + raw;
+					Identifier key = Identifier.tryParse(id); if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) { reply("! unknown item: " + a[2]); return; }
+					MarketActions.ahList(id, pr); reply("AH GUI listing workflow started: " + id + " @" + pr);
+				}
+				case "commands" -> reply(commandTree());
+				case "diag" -> reply(WorkflowPlugins.diagnose(mc) + (Workflow.active() ? " | " + Workflow.diagnose(mc) : ""));
+				case "site" -> { SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, mc.player == null ? 0 : mc.player.blockPosition().getY()); reply("site ok=" + r.ok() + " why=" + r.why() + " originDy=" + r.originDy() + " standable=" + r.standable() + " loaded=" + r.loaded()); }
+				case "workflow" -> {
+					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
+					if (sub.equals("start") || sub.equals("resume")) reply(WorkflowPlugins.startOrResume() ? "workflow started: " + WorkflowPlugins.statusLine() : "workflow did not start: " + WorkflowPlugins.statusLine());
+					else if (sub.equals("stop")) { WorkflowPlugins.stop("console stop"); BlueprintMod.printer.stop("console stop"); reply("workflow stopped: " + WorkflowPlugins.statusLine()); }
+					else if (sub.equals("plugins") || sub.equals("list")) reply(WorkflowPlugins.pluginList());
+					else if (sub.equals("reload")) reply(WorkflowPlugins.reload());
+					else if (sub.equals("use")) {
+						if (a.length < 3) { reply("! usage @workflow use <plugin id>"); return; }
+						if (WorkflowPlugins.active()) { reply("! stop the active workflow first"); return; }
+						reply(WorkflowPlugins.selectById(a[2]) ? "selected workflow plugin " + a[2] + " (next Start uses it)" : "! no such plugin: " + a[2] + " | " + WorkflowPlugins.pluginList());
+					}
+					else reply(WorkflowPlugins.statusLine() + " | " + WorkflowPlugins.statusText());
+				}
 				case "printer" -> {
-					if (a.length > 1 && a[1].equalsIgnoreCase("stop")) { BlueprintMod.printer.stop("remote stop"); reply("printer stopped: " + BlueprintMod.printer.status); }
+					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
+					if (sub.equals("stop")) { BlueprintMod.printer.stop("remote stop"); reply("printer stopped: " + BlueprintMod.printer.status); }
+					else if (sub.equals("status")) reply("printer=" + BlueprintMod.printer.status);
 					else reply("printer=" + BlueprintMod.printer.status);
 				}
 				default -> reply("! unknown @ action: " + cmd);
@@ -133,14 +204,63 @@ public final class CommandInbox {
 		reply(ok ? ("shop " + what + " started: " + name + " x" + need + ", cap " + Shopper.money(cap)) : ("shop " + what + " failed: " + status(mc)));
 	}
 
+	private static void click(Minecraft mc, String[] a, ContainerInput mode) {
+		if (mc.player == null) { reply("click: no player"); return; }
+		if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> c)) { reply("click: no container screen open (" + screen(mc) + ")"); return; }
+		if (a.length < 2) { reply("! usage @click <slot> [button] | @quick <slot>"); return; }
+		int slot; try { slot = Integer.parseInt(a[1]); } catch (NumberFormatException e) { reply("! slot must be a number"); return; }
+		int button = 0; if (a.length > 2) try { button = Integer.parseInt(a[2]); } catch (NumberFormatException ignored) { }
+		if (slot < 0 || slot >= c.getMenu().slots.size()) { reply("! slot out of range 0.." + (c.getMenu().slots.size() - 1)); return; }
+		int id = c.getMenu().containerId, b = button;
+		mc.gameMode.handleContainerInput(id, slot, b, mode, mc.player);
+		reply("click " + mode + " slot " + slot + (mode == ContainerInput.PICKUP ? " button " + button : ""));
+	}
+
+	private static void collectWidgets(Collection<? extends GuiEventListener> in, List<AbstractWidget> out) {
+		for (GuiEventListener g : in) {
+			if (g instanceof ContainerEventHandler c && !(g instanceof net.minecraft.client.gui.components.AbstractSelectionList<?>)) collectWidgets(c.children(), out);
+			else if (g instanceof AbstractWidget w) out.add(w);
+		}
+	}
+	private static void widgetMouse(AbstractWidget w, double across) {
+		var e = new MouseButtonEvent(w.getX() + across, w.getY() + w.getHeight() / 2.0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+		w.mouseClicked(e, false); w.mouseReleased(e);
+	}
+	private static void btn(Minecraft mc, String labelNeedle) {
+		Screen s = mc.gui.screen(); if (s == null) { reply("btn: no screen"); return; }
+		List<AbstractWidget> all = new ArrayList<>(); collectWidgets(s.children(), all);
+		String needle = labelNeedle.toLowerCase(Locale.ROOT);
+		for (AbstractWidget w : all) {
+			String txt = w.getMessage().getString().trim();
+			if (needle.isEmpty() || txt.toLowerCase(Locale.ROOT).contains(needle)) { widgetMouse(w, Math.min(10, w.getWidth() / 2.0)); reply("clicked button \"" + txt + "\""); return; }
+		}
+		reply("! no button matching \"" + labelNeedle + "\" on " + screen(mc));
+	}
+
 	private static String screen(Minecraft mc) {
 		Screen s = mc.gui.screen(); if (s == null) return "screen: none";
 		StringBuilder b = new StringBuilder("screen: ").append(s.getClass().getSimpleName()).append(" \"").append(s.getTitle().getString()).append("\"");
 		if (s instanceof AbstractContainerScreen<?> c) {
 			int n = 0;
-			for (var sl : c.getMenu().slots) { if (sl.getItem().isEmpty()) continue; b.append(" | ").append(sl.index).append(": ").append(sl.getItem().getHoverName().getString()).append(" x").append(sl.getItem().getCount()); if (++n >= 24) break; }
+			for (var sl : c.getMenu().slots) { if (sl.getItem().isEmpty()) continue; b.append(" | ").append(sl.index).append(": ").append(sl.getItem().getHoverName().getString()).append(" x").append(sl.getItem().getCount()); if (++n >= 80) break; }
+			b.append(" | cursor=").append(c.getMenu().getCarried().isEmpty() ? "empty" : c.getMenu().getCarried().getHoverName().getString() + " x" + c.getMenu().getCarried().getCount());
 		}
 		return b.toString();
+	}
+
+	private static String commandTree() {
+		try {
+			var root = McShop.commands().getRoot(); List<String> out = new ArrayList<>();
+			for (var n : root.getChildren()) {
+				StringBuilder b = new StringBuilder(n.getName());
+				List<String> args = new ArrayList<>();
+				for (var c : n.getChildren()) if (c instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>) args.add(c.getName()); else args.add("<" + c.getName() + ">");
+				if (!args.isEmpty()) b.append(" [").append(String.join(", ", args.stream().limit(24).toList())).append(args.size() > 24 ? ", ..." : "").append("]");
+				out.add(b.toString());
+			}
+			Collections.sort(out);
+			return "commands (" + out.size() + "): " + String.join(" | ", out);
+		} catch (Throwable t) { return "! commands failed: " + t; }
 	}
 
 	private static String bag(Minecraft mc, String filter) {

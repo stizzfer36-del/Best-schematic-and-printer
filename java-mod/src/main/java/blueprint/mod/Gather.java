@@ -31,7 +31,7 @@ final class Gather {
 	static boolean ready(){return volume()>0&&volume()<=4096;}
 	final Printer.Job j;
 	Gather(Printer.Job job){j=job;}
-	boolean busy;
+	boolean busy,bulk;
  BlockPos approaching;
  boolean searching;
  boolean travel(BlockPos cell,Planner.Flood f,BlockPos focus){
@@ -419,7 +419,7 @@ final class Gather {
 		return null;
 	}
 	boolean obtain(Item need,int amount,int depth){
-		if(depth>4||amount>(depth==0&&Tasks.active!=null?4096:64))return false;
+		if(depth>4||!bulk&&amount>(depth==0&&Tasks.active!=null?4096:64))return false;
 		if(depth==0)failed.clear();
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;

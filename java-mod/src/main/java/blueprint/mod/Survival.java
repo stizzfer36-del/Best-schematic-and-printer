@@ -424,11 +424,13 @@ final class Survival {
 	}
 	/** The grids found so far, for the session (the level), and how many each makes; items with none, with the size of the book when that was asked. */
 	private final Map<Item,Item[]> grids=new HashMap<>();private final Map<Item,Integer> yields=new HashMap<>(),noGrid=new HashMap<>();private Object gridsFor;
+	/** Recipes whose ingredient tag offered several items (e.g. any planks/logs): resolved again from the current bag, never cached stale. */
+	private final Set<Item> dynamic=new HashSet<>();
 	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. Looked up once per item, not on every call;
 	 *  on a server a missing recipe is asked again only once the player's book has learned more recipes. */
 	Item[] book(Item want){
-		if(gridsFor!=j.level){grids.clear();yields.clear();noGrid.clear();gridsFor=j.level;}
-		Item[] had=grids.get(want);if(had!=null)return had;
+		if(gridsFor!=j.level){grids.clear();yields.clear();noGrid.clear();dynamic.clear();gridsFor=j.level;}
+		Item[] had=grids.get(want);if(had!=null&&!dynamic.contains(want))return had;
 		int stamp=j.mc.getSingleplayerServer()!=null?-1:known().size();Integer was=noGrid.get(want);
 		if(was!=null&&was==stamp)return null;
 		Item[] grid=lookUp(want);
@@ -436,7 +438,35 @@ final class Survival {
 		return grid;
 	}
 	/** A craft with this grid failed: the next time the book is asked again. */
-	void forget(Item it){grids.remove(it);yields.remove(it);noGrid.remove(it);}
+	void forget(Item it){grids.remove(it);yields.remove(it);noGrid.remove(it);dynamic.remove(it);}
+	/** Item chosen for one recipe slot: if the slot is a tag (any planks/logs) prefer a type the player already carries, then one whose log is carried, then oak/default order. */
+	private static Item byPath(String path){return BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.fromNamespaceAndPath("minecraft",path));}
+	private static Item logForPlanks(Item it){
+		String p=BuiltInRegistries.ITEM.getKey(it).getPath();if(!p.endsWith("_planks"))return null;
+		String wood=p.substring(0,p.length()-7);Item l=byPath(wood+"_log");if(l!=Items.AIR)return l;l=byPath(wood+"_stem");return l==Items.AIR?null:l;
+	}
+	private static double woodPreference(Item it){
+		String p=BuiltInRegistries.ITEM.getKey(it).getPath();
+		if(p.equals("oak_planks")||p.equals("oak_log"))return 10;
+		if(p.equals("spruce_planks")||p.equals("spruce_log"))return 8;
+		if(p.equals("birch_planks")||p.equals("birch_log"))return 7;
+		if(p.endsWith("_planks")||p.endsWith("_log")||p.endsWith("_stem")||p.endsWith("_wood"))return 5;
+		return 0;
+	}
+	private Item chooseIngredient(List<ItemStack> stacks,boolean[] multi){
+		Set<Item> opts=new LinkedHashSet<>();
+		for(ItemStack st:stacks)if(!st.isEmpty())opts.add(st.getItem());
+		if(opts.isEmpty())return null;if(opts.size()==1)return opts.iterator().next();
+		if(multi!=null)multi[0]=true;
+		Item best=null;double top=Double.NEGATIVE_INFINITY;
+		for(Item it:opts){
+			double s=woodPreference(it);int have=j.count(it);if(have>0)s+=10000+Math.min(64,have);
+			Item log=logForPlanks(it);if(log!=null){int l=j.count(log);if(l>0)s+=5000+Math.min(64,l);}
+			String id=BuiltInRegistries.ITEM.getKey(it).toString();
+			if(s>top||(s==top&&(best==null||id.compareTo(BuiltInRegistries.ITEM.getKey(best).toString())<0))){top=s;best=it;}
+		}
+		return best;
+	}
 	private Item[] lookUp(Item want){
 		var server=j.mc.getSingleplayerServer();
 		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);
@@ -448,21 +478,23 @@ final class Survival {
 				if(display.result().resolveForStacks(context).stream().noneMatch(s->s.is(want)))continue;
 				var made=display.result().resolveForFirstStack(context);yields.put(want,made.is(want)?Math.max(1,made.getCount()):1);
 				if(display instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay d){
-					Item[] grid=new Item[9];
+					Item[] grid=new Item[9];boolean[] multi={false};
 					for(int y=0;y<d.height();y++)for(int x=0;x<d.width();x++){
-						var stack=d.ingredients().get(y*d.width()+x).resolveForFirstStack(context);
-						if(!stack.isEmpty())grid[y*3+x]=stack.getItem();
+						Item pick=chooseIngredient(d.ingredients().get(y*d.width()+x).resolveForStacks(context),multi);
+						if(pick!=null)grid[y*3+x]=pick;
 					}
+					if(multi[0])dynamic.add(want);else dynamic.remove(want);
 					return grid;
 				}
 				if(display instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay d){
-					Item[] grid=new Item[9];int at=0;
-					for(var slot:d.ingredients()){var stack=slot.resolveForFirstStack(context);if(!stack.isEmpty())grid[at++]=stack.getItem();}
+					Item[] grid=new Item[9];int at=0;boolean[] multi={false};
+					for(var slot:d.ingredients()){Item pick=chooseIngredient(slot.resolveForStacks(context),multi);if(pick!=null)grid[at++]=pick;}
+					if(multi[0])dynamic.add(want);else dynamic.remove(want);
 					return grid;
 				}
 			}
 		}
-		j.say("book","no recipe for "+want);
+		dynamic.remove(want);j.say("book","no recipe for "+want);
 		return null;
 	}
 	static final java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay>

@@ -142,6 +142,32 @@ public final class Shop {
 		});
 		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
 	}
+	/** Buys from the lots of the last remote price scan, without browsing the market again unless a listing changed. */
+	public boolean remoteBuy(List<Shopper.Wish> wishes, double cap) {
+		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
+		if (wishes.isEmpty()) { answer = List.of("No item to buy"); return false; }
+		answer = List.of();
+		Shopper cached = shopper; boolean reuse = cached != null && shopperFor.equals("remote:" + server);
+		boolean ok = printer.errand(null, j -> {
+			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0);
+			try {
+				Shopper s;
+				if (reuse) { s = cached; s.purse(p); s.freshReport(); }
+				else { s = new Shopper(hands, known, p); shopper = s; s.highest = Double.NaN; s.list(wishes); }
+				s.gate = this::why; s.ordering = false;
+				Map<String, Integer> left = s.buy(wishes);
+				l.add("Bought for " + Shopper.money(p.spent()) + ", " + Shopper.money(Math.max(0, cap - p.spent())) + " of the cap left");
+				s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
+				left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing"));
+				s.problems.forEach(pb -> l.add("! " + pb));
+				if (s.before != null) l.add("Balance: " + Shopper.money(s.before) + " before" + (s.after != null ? ", " + Shopper.money(s.after) + " after" : ""));
+				answer = List.copyOf(l); return l.getFirst().toLowerCase(Locale.ROOT);
+			} catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); answer = List.copyOf(l); return "shop: " + e.getMessage(); }
+			finally { end(); }
+		});
+		if (!ok) answer = List.of("Cannot start: " + printer.status);
+		return ok;
+	}
 	/** While building: something ran out. Only inside the same limit. True when some came. */
 	boolean fetch(Printer.Job j) {
 		Item i = j.shortOf; if (i == null) return false; if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; String id = BuiltInRegistries.ITEM.getKey(i).toString(); int had = j.count(i); j.settleSent(); j.releaseAll(); boolean cared = j.caring; begin(j); j.caring = j.shopping = true;
