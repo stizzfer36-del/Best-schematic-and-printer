@@ -9,7 +9,7 @@ import java.util.*;
 record MinePlan(int level, int between, int length, boolean joined, double perHour, String from, int followTicks) {
 	MinePlan(int level, int between, int length, boolean joined, double perHour, String from) { this(level, between, length, joined, perHour, from, 800); }
 	/** First results of the lab on 12,736 chunks: the yield is the same from -59 to -50, but there is hardly any lava from -53 up. Its height is for diamond and redstone: for other ores without a lab plan, Miner takes the height from Game.level. */
-	static final MinePlan FIRST = new MinePlan(-53, 5, 48, true, 0, "built-in numbers");
+	static final MinePlan FIRST = new MinePlan(-53, 2, 48, true, 0, "built-in numbers");
 	/** The same plan at another tunnel height. */
 	MinePlan at(int y, String why) { return new MinePlan(y, between, length, joined, perHour, why, followTicks); }
 	private static JsonObject file;
