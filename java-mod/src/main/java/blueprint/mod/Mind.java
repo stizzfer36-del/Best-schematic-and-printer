@@ -58,7 +58,7 @@ final class Mind {
 		if (id == null || id.equals(place)) return; save(); place = id; here = ROOT.resolve(id.replaceAll("[^A-Za-z0-9._-]", "_")); ledger = new Ledger(here.resolve("ledger.jsonl")); reserve = new Reserve();
 		if (!ledger.trouble.isEmpty()) BlueprintMod.LOG.warn("ledger: {}", ledger.trouble);
 	}
-	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } try { stay.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("stay.json not saved: {}", e.getMessage()); } Recall.save(); for (Local<?> l : List.copyOf(locals)) l.keep(); }
+	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } Recall.save(); for (Local<?> l : List.copyOf(locals)) l.keep(); }
 	private static volatile int ticks;
 	/** The clock of all events: client ticks since the game started. */
 	static long now() { return ticks; }
