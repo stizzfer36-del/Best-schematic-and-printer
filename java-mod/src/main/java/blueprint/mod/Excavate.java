@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.Salvage;
 import blueprint.mod.core.run.*;
 import java.util.*;
 import net.minecraft.core.*;
@@ -212,9 +213,10 @@ final class Excavate {
 				List<BlockPos> work = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p)) top = Math.max(top, p.getY());
 				if (top == Integer.MIN_VALUE) break;
 				boolean creative = j.mc.player.getAbilities().instabuild;
-				for (BlockPos p : todo) if (!skip.contains(p) && p.getY() >= top - 2 && open(p)) { BlockState b = j.level.getBlockState(p); String h = hazard(p); if (h == null && !creative && b.requiresCorrectToolForDrops() && j.miner.pick.tool(b) < 0) h = "no tool that gives its drop"; if (h != null) leaveOut(p, h); else work.add(p); }
+				for (BlockPos p : todo) if (!skip.contains(p) && p.getY() >= top - 2 && open(p)) { BlockState b = j.level.getBlockState(p); String h = hazard(p); if (h == null && !creative && b.requiresCorrectToolForDrops() && j.miner.pick.tool(b) < 0 && !j.miner.pick.mend(b)) h = "no tool that gives its drop"; if (h != null) leaveOut(p, h); else work.add(p); }
 				if (work.isEmpty()) continue;
 				if (j.mc.player.getFoodData().getFoodLevel() <= 6 || j.mc.player.getHealth() <= 8) return stop("Excavate paused: rest and eat");
+				if (!creative && !shut && crowded(work) && unload()) continue; // the chests before the bag is full
 				if (j.bag().stream().noneMatch(ItemStack::isEmpty)) return stop("Excavate paused: empty the inventory");
 				Planner.Flood home = flood(start), here = flood(j.feet());
 				if (!home.contains(j.feet()) && !here.contains(start)) return stop("Excavate stopped: no safe way back to where it started, take control");
@@ -238,6 +240,21 @@ final class Excavate {
 			}
 			flush(); return "Excavate: " + done();
 		} finally { timed.end(dug.size() > before, dug.size() - before, 0, j.age); j.gather.busy = was; if (!j.dead) { j.release(j.mc.options.keyAttack); j.aiming = false; } }
+	}
+	/** The marked chests by the start did not take anything: not asked again. */ private boolean shut;
+	/** Will what the next blocks give still fit? By what each kind of block drops. */
+	private boolean crowded(List<BlockPos> work) {
+		Map<String, Double> gives = new HashMap<>();
+		work.stream().sorted(Comparator.comparingDouble(p -> p.distSqr(j.feet()))).limit(32).forEach(p -> { Salvage.Drop d = Salvage.of(Recall.id(j.level.getBlockState(p))); if (d.item() != null) gives.merge(d.item(), d.each(), Double::sum); });
+		return !j.filling.fits(gives);
+	}
+	/** Back to where it started and what was dug into the marked chests there. False when that gives no room. */
+	private boolean unload() {
+		if (!j.supply.takes(start, 24, Set.of())) return false;
+		flush(); j.say("excavate", "the bag is nearly full: to the chests first");
+		boolean put = j.reach(start) && j.supply.dropOff(24);
+		if (!j.feet().equals(start)) j.reach(start);
+		shut = !put; return put;
 	}
 	/** Everything open within reach of this stance, a few at a time in the order that needs the least turning and tool changing (HarvestPlan), until nothing more shows. */
 	private int atStance(Planner.Flood home, BlockPos c) {

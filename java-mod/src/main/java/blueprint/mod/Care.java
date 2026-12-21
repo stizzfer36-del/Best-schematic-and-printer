@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.core.plan.Loadout.Use;
+import blueprint.mod.core.plan.Upkeep;
 import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
@@ -57,7 +58,7 @@ public final class Care {
 
 	static boolean saves(ItemStack s) { return s.has(DataComponents.DEATH_PROTECTION); }
 	/** Close to breaking. */
-	static boolean worn(ItemStack s) { return s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() <= Math.max(8, s.getMaxDamage() / 20); }
+	static boolean worn(ItemStack s) { return s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() <= Upkeep.worn(s.getMaxDamage()); }
 	/** Protection points of a piece for this place on the body, 0 for anything else. */
 	static double guard(ItemStack s, EquipmentSlot at) { var e = s.get(DataComponents.EQUIPPABLE); if (e == null || e.slot() != at) return 0; double[] v = {0}; s.forEachModifier(at, (a, m) -> { if (a.equals(Attributes.ARMOR)) v[0] += m.amount(); else if (a.equals(Attributes.ARMOR_TOUGHNESS)) v[0] += m.amount() * .5; }); return v[0]; }
 

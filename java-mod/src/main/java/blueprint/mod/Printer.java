@@ -260,7 +260,7 @@ public final class Printer {
 	// ---- worker ----
 	final class Job implements Runnable {
 		boolean repair, extras;
-		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this); final Miner miner;
+		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this); final Filling filling = new Filling(this); final Miner miner;
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
 		final Thread thread = new Thread(this, "blueprint-printer");

@@ -345,7 +345,26 @@ final class Survival {
 		return j.until(()->j.count(result)>before,20);
 	}
 	/** One of these that is not worn out; a worn one does not count. */
-	boolean fresh(Item it){return j.find(i->i.is(it)&&!Care.worn(i))>=0||supply(it,j.count(it)+1);}
+	boolean fresh(Item it){return fresh(it,1);}
+	/** Of this tool with so many uses in all: joins worn ones first when that is cheaper than one more. */
+	boolean fresh(Item it,int uses){
+		int left=0;
+		for(ItemStack x:j.bag())if(x.is(it)&&!Care.worn(x))left+=x.isDamageableItem()?x.getMaxDamage()-x.getDamageValue():uses;
+		if(left>=uses)return true;
+		if(j.count(it)>1&&Mend.instead(j,x->x.is(it),uses,it,price(it)))return true;
+		return supply(it,j.count(it)+1);
+	}
+	/** Seconds until one more of it is in the bag, material included; infinite when it cannot be had. */
+	private double price(Item it){
+		if(j.home!=null&&stored(it)>0)return 3;
+		seenLogs=null;
+		GameBook book=GameBook.of(j);
+		Kitchen.Plan p=Kitchen.plan(Map.of(id(it),j.count(it)+1),bag(),share(who).free(ordinary()),book,this::effort,j::breathe);
+		double s=0;
+		for(var e:p.raw().entrySet())s+=e.getValue()*effort(e.getKey());
+		for(var e:p.steps())s+=Mind.meter.seconds("craft",e.out(),e.makes(),3);
+		return s;
+	}
 	// Pick up each source stack once. Split only the final stack when the request is smaller.
     private boolean loadFurnace(AbstractContainerMenu menu,Item item,int slot,int amount){
         if(amount<0||!menu.getCarried().isEmpty())return false;
@@ -994,12 +1013,12 @@ final class Survival {
 		for(ItemStack x:j.bag()){
 			if(x.isEmpty()){empty++;continue;}
 			Loadout.Use u=Care.use(x);
-			if(u==Loadout.Use.SAFE){keep.merge(id(x.getItem()),x.getCount(),Integer::sum);continue;}
+			if(u==Loadout.Use.SAFE||Care.worn(x)){keep.merge(id(x.getItem()),x.getCount(),Integer::sum);continue;}
 			kinds.putIfAbsent(x.getItem(),u);
 		}
 		for(var e:kinds.entrySet()){
 			String i=id(e.getKey());
-			bag.add(new Loadout.Thing(i,e.getValue(),j.count(e.getKey()),new ItemStack(e.getKey()).getMaxStackSize()));
+			bag.add(new Loadout.Thing(i,e.getValue(),j.bag().stream().filter(x->x.is(e.getKey())&&!Care.worn(x)).mapToInt(ItemStack::getCount).sum(),new ItemStack(e.getKey()).getMaxStackSize()));
 			keep.merge(i,byOthers(BUILD,i)+(trip==Loadout.Trip.BUILD?building.getOrDefault(i,0):0),Integer::sum); // the build's material may wait in a chest while something else is done
 		}
 		if(j.supply.any())for(Item it:j.supply.known())stored.add(new Loadout.Thing(id(it),Care.use(new ItemStack(it)),j.supply.stock(it),new ItemStack(it).getMaxStackSize()));

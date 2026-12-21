@@ -186,7 +186,10 @@ final class Gather {
 		if(home==null||settling||Ready.off)return null;
 		int far=j.feet().distManhattan(home);
 		if(need!=null&&far<=48&&(need==Items.WHEAT||Care.plain(new ItemStack(need))))return null;
-		if(far>HOME)return Ready.turnBack(j,home,next,Rations.Work.GATHER);
+		if(far>HOME){
+			String why=Ready.turnBack(j,home,next,Rations.Work.GATHER);
+			return why!=null||need==null?why:j.filling.goHome(home,next,Set.of(need)); // and before the drops do not fit any more
+		}
 		if(lacks!=null)lacks=Ready.turnBack(j,10,0,0,next,Rations.Work.GATHER);
 		return lacks;
 	}
@@ -198,7 +201,7 @@ final class Gather {
 		if(lacks!=null&&j.age-lackedAt<1200)return false; // tried a moment ago
 		lacks=why;settling=true;
 		try{
-			if(j.bag().stream().noneMatch(ItemStack::isEmpty)&&j.supply.dropOff(24))j.reach(home);
+			if(j.bag().stream().noneMatch(ItemStack::isEmpty)?j.supply.dropOff(24):j.filling.unload(need==null?Set.of():Set.of(need)))j.reach(home);
 			daylight();
 			j.survival.packFood(Rations.Work.GATHER,180,30,true);
 			if(j.feet().distManhattan(home)>HOME)j.reach(home);
@@ -430,7 +433,7 @@ final class Gather {
 		var s=j.level.getBlockState(p);
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
 		int i=j.find(x->Tasks.allowed(x)&&x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
-		if(i<0&&s.requiresCorrectToolForDrops())return false;
+		if(i<0&&s.requiresCorrectToolForDrops()){if(!j.miner.pick.mend(s))return false;i=j.miner.pick.tool(s);}
 		if(tag==ItemTags.AXES)for(Item axe:List.of(Items.NETHERITE_AXE,Items.DIAMOND_AXE,Items.IRON_AXE,Items.STONE_AXE,Items.GOLDEN_AXE,Items.WOODEN_AXE)){
 			int at=j.find(x->Tasks.allowed(x)&&x.is(axe)&&!Care.worn(x));if(at>=0){i=at;break;}
 		}
