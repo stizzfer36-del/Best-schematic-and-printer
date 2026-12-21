@@ -1,0 +1,893 @@
+package blueprint.mod;
+
+import blueprint.mod.core.Cell;
+import blueprint.mod.core.project.*;
+import blueprint.mod.shop.Shopper;
+import java.nio.file.*;
+import java.util.*;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.*;
+import net.minecraft.tags.*;
+import net.minecraft.world.inventory.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import static blueprint.mod.BlueprintMod.printer;
+import static blueprint.mod.Tasks.*;
+
+/**
+ * The game side of core.project: what the queue's projects need to know of the world, the jobs that only projects have, the ready-made projects, and the
+ * file of the queue. Methods with a Printer.Job run on the job's thread, all others on the client's.
+ * Where another part has or will have its own routine, the call sits in one method here, marked with "seam".
+ */
+final class Projects {
+ private Projects(){}
+
+ // ---- the file: one queue for each world and dimension ----
+ private static Path file;
+ private static Object level;
+ private static boolean dirty;
+ private static long wrote;
+ private static int number;
+ static void changed(){
+  dirty=true;
+  Set<String> ids=new HashSet<>();
+  for(Task t:queue)ids.add(owner(t.project));
+  for(String s:Mind.reserve.all().keySet())if(s.startsWith(OWNER)&&!ids.contains(s))Mind.reserve.drop(s);
+ }
+ /** Every client tick. */
+ static void tick(Minecraft mc){
+  if(mc.level==null||mc.player==null||BlueprintMod.permission.here()==null||Mind.here==null)return;
+  if(level!=mc.level){level=mc.level;load(mc);}
+  if(dirty&&System.currentTimeMillis()-wrote>2000)saveNow();
+ }
+ /** The queue at hand belongs to the world the player is in. */
+ static boolean same(){return level!=null&&level==Minecraft.getInstance().level;}
+ /** The world is left: what is not in the file yet goes there. */
+ static void leave(){if(dirty)saveNow();file=null;level=null;dirty=false;chests.clear();placements.clear();billed.clear();held="";balance=Double.NaN;read=0;}
+ static void saveNow(){
+  dirty=false;wrote=System.currentTimeMillis();
+  if(file==null)return;
+  Saved s=new Saved();
+  for(Task t:queue)s.queue.add(t.saved());
+  s.home=text(home);s.radius=radius;s.free=free;s.depth=depth;s.gap=gap;s.tools=tools;s.speed=speed.name();s.night=night.name();
+  try{s.write(file);}
+  catch(java.io.IOException e){BlueprintMod.LOG.warn("task queue not saved: {}",e.getMessage());}
+ }
+ /** The queue comes back as it stood, but does nothing before Run is pressed. */
+ private static void load(Minecraft mc){
+  String dim=mc.level.dimension().identifier().toString().replaceAll("[^A-Za-z0-9._-]","_");
+  file=Mind.here.resolve("queue-"+dim+".json");
+  Saved s=Saved.read(file);
+  int lost=s.lost;
+  queue.clear();
+  for(var e:s.queue)
+   try{queue.add(Task.of(e));}
+   catch(RuntimeException x){lost++;BlueprintMod.LOG.warn("task left out: {}",x.getMessage());}
+  home=pos(s.home);radius=Math.max(0,s.radius);free=Math.clamp(s.free,0,35);depth=s.depth;gap=Math.max(0,s.gap);tools=Math.clamp(s.tools,0,4);
+  try{if(!s.speed.isEmpty())speed=Feel.Profile.valueOf(s.speed);if(!s.night.isEmpty())night=Chooser.Night.valueOf(s.night);}
+  catch(IllegalArgumentException e){BlueprintMod.LOG.warn("task queue: {}",e.getMessage());}
+  if(!queue.isEmpty())status="Queue from last time. Press Run to go on"+(lost>0?" ("+lost+" could not be read)":"");
+ }
+
+ // ---- small conversions ----
+ static String text(BlockPos p){return p==null?"":cell(p).toString();}
+ static Cell cell(BlockPos p){return new Cell(p.getX(),p.getY(),p.getZ());}
+ static BlockPos pos(String s){
+  if(s==null||s.isBlank())return null;
+  try{Cell c=Cell.of(s);return new BlockPos(c.x(),c.y(),c.z());}
+  catch(RuntimeException e){return null;}
+ }
+ static BlockPos[] corners(String place){
+  String[] s=place.split("/");BlockPos a=pos(s[0]),b=pos(s[s.length-1]);
+  if(a==null||b==null)throw new IllegalArgumentException("No such place: "+place);
+  return new BlockPos[]{a,b};
+ }
+ static String area(BlockPos a,BlockPos b){return text(BlockPos.min(a,b))+"/"+text(BlockPos.max(a,b));}
+ static String id(){return "p"+Long.toString(System.currentTimeMillis(),36)+"-"+number++;}
+ static String about(Task t){return t.item!=null?BlueprintAccounting.id(t.item):t.spot!=null?t.spot.name:"";}
+
+ // ---- blueprints ----
+ private static final Map<String,Placement> placements=new HashMap<>();
+ static Placement copy(Placement src){
+  var p=new Placement(src.bp,src.file,src.origin);
+  p.rotation=src.rotation;p.mirror=src.mirror;p.layer=src.layer;p.layers=src.layers;
+  p.partA=src.partA;p.partB=src.partB;p.hidden.addAll(src.hidden);p.update();
+  return p;
+ }
+ static Spot spot(Placement p){
+  Spot s=new Spot();
+  Path dir=BlueprintMod.dir.toAbsolutePath().normalize(),f=p.file==null?null:p.file.toAbsolutePath().normalize();
+  s.file=f==null?"":f.startsWith(dir)?dir.relativize(f).toString():f.toString();
+  s.name=p.bp.name;s.origin=text(p.origin);s.rotation=p.rotation.name();s.mirror=p.mirror.name();
+  s.layers=p.layers.name();s.layer=p.layer;s.partA=text(p.partA);s.partB=text(p.partB);s.hidden.addAll(p.hidden);
+  return s;
+ }
+ static Spot spotOf(Project p,Work w){
+  var l=Templates.spots(w);
+  if(l.isEmpty()||l.getFirst()>=p.spots.size())throw new IllegalArgumentException("No blueprint for "+w);
+  return p.spots.get(l.getFirst());
+ }
+ /** Read from its file once a session. */
+ static Placement placement(Spot s){
+  Placement had=placements.get(s.key());
+  if(had!=null)return had;
+  Path f=BlueprintMod.dir.resolve(s.file).normalize();
+  if(s.file.isEmpty()||!Files.exists(f))throw new IllegalArgumentException("The blueprint file "+s.file+" is gone");
+  BlockPos o=pos(s.origin);
+  if(o==null)throw new IllegalArgumentException("No place for "+s);
+  try{
+   var p=new Placement(Formats.read(f),f,o);
+   p.rotation=Rotation.valueOf(s.rotation);p.mirror=Mirror.valueOf(s.mirror);p.layers=Placement.Layers.valueOf(s.layers);p.layer=s.layer;
+   p.partA=pos(s.partA);p.partB=pos(s.partB);p.hidden.addAll(s.hidden);p.update();
+   placements.put(s.key(),p);
+   return p;
+  }catch(Exception e){throw new IllegalArgumentException("The blueprint file "+s.file+" cannot be read: "+e.getMessage());}
+ }
+
+ // ---- the queue as projects ----
+ static List<Project> queue(){return Tasks.queue.stream().map(t->t.project).toList();}
+ /** A task of the player's own: one job, with what it uses and gives as far as that tells whether another job may go ahead of it. */
+ static Project single(Task t){
+  Work w=new Work("job",t.kind.name(),t.item==null?"":BlueprintAccounting.id(t.item),t.amount);
+  w.exposed=Set.of(Kind.GATHER,Kind.FOOD,Kind.EXCAVATE,Kind.EXPLORE,Kind.BUILD).contains(t.kind);
+  if(t.item!=null)w.gives(w.what,t.amount);
+  if(t.kind==Kind.SMELT)w.needs.put(BlueprintAccounting.id(raw.get(t.item)),t.amount);
+  if(t.kind==Kind.CRAFT||t.kind==Kind.UPGRADE)parts(t.item,w.needs,0);
+  if(t.kind==Kind.FOOD)w.needs.put("minecraft:wheat",1);
+  Project p=Project.single(id(),w);
+  p.name=t.label();
+  return p;
+ }
+ /** Everything that may go into it, down to what is dug. */
+ private static void parts(Item it,Map<String,Integer> into,int deep){
+  var r=Recipes.book.get(it);
+  if(r==null||deep>6)return;
+  for(var e:r.ingredients().entrySet())if(into.putIfAbsent(BlueprintAccounting.id(e.getKey()),e.getValue())==null){
+   Item from=raw.get(e.getKey());
+   if(from!=null)into.putIfAbsent(BlueprintAccounting.id(from),1);
+   parts(e.getKey(),into,deep+1);
+  }
+ }
+ /** A job that takes far longer than it should is stopped. Builds and digs may take hours, and the player's own tasks run as they always did. */
+ static long limit(Task t){
+  if(t.project.plain||t.kind==Kind.BUILD||t.kind==Kind.EXCAVATE)return 0;
+  return (long)(Math.max(1800,8*t.work.seconds)*1e9);
+ }
+ private static double balance=Double.NaN;
+ static World world(Minecraft mc){
+  Map<String,Integer> all=all(mc);
+  return new World(){
+   @Override public long at(){return System.currentTimeMillis();}
+   @Override public boolean dark(){return mc.level.isDarkOutside();}
+   @Override public Cell feet(){return cell(mc.player.blockPosition());}
+   @Override public int stock(Project p,String item){return Math.max(0,all.getOrDefault(item,0)-others(p,item));}
+   @Override public Boolean ripe(String area){return Projects.ripe(mc,area);}
+   @Override public double balance(){return balance;}
+  };
+ }
+ /** Half of the crops in the area. Null when part of it is too far away to see. */
+ private static Boolean ripe(Minecraft mc,String area){
+  BlockPos[] c=corners(area);int all=0,ripe=0;
+  for(BlockPos p:BlockPos.betweenClosed(c[0],c[1])){
+   if(!mc.level.hasChunkAt(p))return null;
+   BlockState s=mc.level.getBlockState(p);
+   if(!(s.getBlock() instanceof CropBlock crop))continue;
+   all++;if(crop.isMaxAge(s))ripe++;
+  }
+  return 2*ripe>=all;
+ }
+
+ // ---- stock: the bag, what was seen in the marked chests, and who holds what of it ----
+ private static final String OWNER="build:";
+ private static final Map<BlockPos,Map<String,Integer>> chests=new HashMap<>();
+ private static long read;
+ static String owner(Project p){return OWNER+p.id;}
+ static Map<String,Integer> stored(){
+  Map<String,Integer> m=new HashMap<>();
+  chests.values().forEach(c->c.forEach((k,v)->m.merge(k,v,Integer::sum)));
+  return m;
+ }
+ private static Map<String,Integer> all(Minecraft mc){
+  Map<String,Integer> m=stored();
+  BlueprintAccounting.bag(mc).forEach((k,v)->m.merge(k,v,Integer::sum));
+  return m;
+ }
+ /** What this project may use of it. */
+ private static Map<String,Integer> mine(Minecraft mc,Project p){
+  Map<String,Integer> m=new HashMap<>();
+  all(mc).forEach((k,v)->{int n=v-others(p,k);if(n>0)m.put(k,n);});
+  return m;
+ }
+ /** Held by others: not by this project, nor by a queue entry that builds the same blueprint at the same place. */
+ static int others(Project p,String item){
+  Set<String> mine=new HashSet<>();
+  if(p!=null){
+   mine.add(owner(p));
+   Set<String> spots=new HashSet<>();
+   p.spots.forEach(s->spots.add(s.key()));
+   for(Task t:Tasks.queue)if(t.spot!=null&&spots.contains(t.spot.key()))mine.add(owner(t.project));
+  }
+  int n=0;
+  for(var e:Mind.reserve.all().entrySet())if(!mine.contains(e.getKey()))n+=e.getValue().getOrDefault(item,0);
+  return n;
+ }
+ /** Every queued build holds what it still needs, so that nothing else crafts it away or sells it. Counts every block of every queued blueprint: once for each change of the queued builds, on the job's thread. */
+ static void holdOnce(Minecraft mc){
+  StringBuilder b=new StringBuilder();
+  for(Task t:Tasks.queue)for(Work w:t.project.works)if((w.kind.equals("BUILD")||w.kind.equals("EXCAVATE"))&&!w.over())b.append(t.project.id).append(w.id).append(' ');
+  if(!b.toString().equals(held))hold(mc);
+  held=b.toString();
+ }
+ /** The unfinished builds and digs of the queue when they were counted last. */
+ private static String held="";
+ static void hold(Minecraft mc){
+  eachBuild(mc).forEach((k,v)->{
+   var m=new LinkedHashMap<>(v);
+   m.computeIfPresent("minecraft:water_bucket",(i,n)->Math.min(n,WATER_BUCKETS));
+   Mind.reserve.hold(OWNER+k,m);
+  });
+ }
+ private static List<BlockPos> marks(Printer.Job j){
+  List<BlockPos> l=new ArrayList<>(printer.supplies);
+  l.removeIf(c->!j.level.hasChunkAt(c)||c.distSqr(j.feet())>96*96);
+  l.sort(Comparator.comparingDouble(c->c.distSqr(j.feet())));
+  return l;
+ }
+ /** Seam (stock part, chest routes): looks into the marked chests near enough, the nearest first. What was seen in others before is kept. */
+ private static void survey(Printer.Job j){
+  Set<BlockPos> visited=new HashSet<>();
+  chests.keySet().retainAll(printer.supplies);
+  for(BlockPos c:marks(j)){
+   if(!visited.add(c))continue;
+   BlockState s=j.level.getBlockState(c);
+   var items=Supply.chest(s)?j.supply.inspectStock(c):null;
+   if(Supply.chest(s))visited.add(Supply.half(c,s));
+   if(items==null){chests.remove(c);continue;}
+   Map<String,Integer> m=new LinkedHashMap<>();
+   items.forEach((k,v)->m.put(BlueprintAccounting.id(k),v));
+   chests.put(c.immutable(),m);
+  }
+  read=System.currentTimeMillis();
+ }
+ /** Seam (stock part, chest routes): brings the parts of a job from the chests. */
+ private static void bring(Printer.Job j,Map<String,Integer> parts){
+  var seen=Planner.seen;Planner.seen=null;
+  try{
+   for(var e:parts.entrySet()){
+    Item it=BlueprintAccounting.item(e.getKey());
+    int had=j.count(it),there=stored().getOrDefault(e.getKey(),0);
+    if(had>=e.getValue()||there<=0)continue;
+    j.supply.bring(it,Math.min(e.getValue(),had+there));
+    int got=j.count(it)-had;
+    for(var c:chests.values()){ // from whichever chest it came
+     int n=Math.min(Math.max(0,got),c.getOrDefault(e.getKey(),0));
+     if(n<=0)continue;
+     got-=n;c.merge(e.getKey(),-n,Integer::sum);c.values().removeIf(v->v<=0);
+    }
+   }
+  }finally{Planner.seen=seen;}
+ }
+ /** Seam (stock part, chest routes): puts away what is not carried for tools, food or the next craft, and large heaps of anything. */
+ private static int store(Printer.Job j){
+  var list=marks(j);
+  if(list.isEmpty())return 0;
+  var seen=Planner.seen;Planner.seen=null;
+  try{
+   var before=BlueprintAccounting.bag(j.mc);
+   WorkflowStorage.depositAll(j,list,Set.of("minecraft:dirt","minecraft:bucket","minecraft:water_bucket"),new LinkedHashMap<>());
+   for(var e:BlueprintAccounting.bag(j.mc).entrySet()){
+    Item it=BlueprintAccounting.item(e.getKey());
+    if(e.getValue()<=128||new ItemStack(it).isDamageableItem())continue;
+    for(BlockPos c:list)if(j.count(it)>0)j.supply.deposit(c,it);
+   }
+   int moved=0;var after=BlueprintAccounting.bag(j.mc);
+   for(var e:before.entrySet()){
+    int n=e.getValue()-after.getOrDefault(e.getKey(),0);
+    if(n<=0)continue;
+    moved+=n;chests.computeIfAbsent(list.getFirst(),k->new LinkedHashMap<>()).merge(e.getKey(),n,Integer::sum);
+   }
+   return moved;
+  }finally{Planner.seen=seen;}
+ }
+
+ // ---- before and after every job of a project ----
+ /** Goes to where the job is and brings its parts from the chests. Null: go on, otherwise why not. */
+ static String prepare(Printer.Job j,Task t){
+  Work w=t.work;
+  if(w.phase==0&&!w.needs.isEmpty()&&t.kind!=Kind.SELL&&t.kind!=Kind.SHOP)bring(j,w.needs);
+  if(t.kind!=Kind.BUILD&&t.kind!=Kind.EXCAVATE)return null;
+  BlockPos to=pos(Chooser.centre(w.place).toString());
+  int near=20;
+  if(t.kind==Kind.EXCAVATE)near+=Math.max(Math.abs(t.a.getX()-t.b.getX()),Math.abs(t.a.getZ()-t.b.getZ()))/2;
+  if(t.plan!=null&&j.supply.near(j.feet())||dist(j.feet(),to)<=near)return null;
+  if(!travel(j,to,near))return "no way to the site at "+to.toShortString();
+  j.home=j.feet(); // the work starts from here
+  return null;
+ }
+ /** Keeps room in the bag while supplies are got together. */
+ static void tidy(Printer.Job j,Task t){
+  if(t.kind!=Kind.BUILD&&j.supply.any()&&j.supply.free()<8)store(j);
+ }
+ /** A box counts as dug when only what is left alone on purpose still stands: the build works round it. */
+ static boolean dugOut(Printer.Job j,Excavate x,String end){
+  if(end.startsWith("Excavate: ")&&(end.contains("too large")||end.contains("not loaded")||end.contains("not started")))return false;
+  return x.todo.stream().noneMatch(p->!x.skip.contains(p)&&j.level.hasChunkAt(p)&&!j.level.getBlockState(p).isAir());
+ }
+
+ // ---- the furnace, left alone while something else is done ----
+ /** The furnace the last load went into: its own, or one it put down earlier. */
+ private static BlockPos furnace(Printer.Job j){
+  BlockPos at=j.feet(),best=null;
+  for(var p:BlockPos.betweenClosed(at.offset(-5,-3,-5),at.offset(5,3,5)))
+   if(j.level.getBlockState(p).is(Blocks.FURNACE)&&(j.survival.stations.contains(p)||Gather.ours.contains(p))&&(best==null||p.distSqr(at)<best.distSqr(at)))best=p.immutable();
+  return best;
+ }
+ /** Seam (stock part, furnaces): takes out what is done, and what is not. False: it could not be opened. */
+ private static boolean collect(Printer.Job j,BlockPos f,Item result){
+  if(dist(j.feet(),f)>16&&!travel(j,f,12))return false;
+  if(!j.level.getBlockState(f).is(Blocks.FURNACE)||!j.survival.open(f,FurnaceMenu.class))return false;
+  try{
+   var m=j.mc.player.containerMenu;
+   for(int i=0,same=0,left=-1;i<64*210&&!m.getSlot(0).getItem().isEmpty()&&same<230;i++){ // the last ones are waited for, as long as it burns
+    if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
+    int n=m.getSlot(0).getItem().getCount();
+    same=n==left?same+1:0;left=n;
+    j.tick();
+   }
+   if(m.getSlot(2).getItem().is(result))j.survival.click(2,0,ContainerInput.QUICK_MOVE);
+   if(!m.getSlot(0).getItem().isEmpty())j.survival.click(0,0,ContainerInput.QUICK_MOVE);
+  }finally{j.survival.close();}
+  return true;
+ }
+ static String smelt(Printer.Job j,Task t){
+  Work w=t.work;Item from=raw.get(t.item);boolean job=!t.project.plain;
+  j.survival.active=true;j.gather.busy=true;
+  try{
+   if(w.phase==1){
+    BlockPos f=pos(w.place);int had=j.count(t.item);
+    boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
+    if(!gone&&!collect(j,f,t.item))return "cannot get at the furnace at "+f.toShortString();
+    j.until(()->j.count(t.item)>had,10);
+    int got=j.count(t.item)-had;
+    w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;
+    if(w.rounds>2){w.rounds=0;return "the furnace gave nothing three times";}
+   }
+   int want=job?t.amount-w.gained:t.goal-j.count(t.item);
+   if(want<=0)return DONE;
+   if(t.split){
+    int n=Math.min(64,want);
+    if(j.survival.startSmelt(from,t.item,j.count(t.item)+n)){
+     BlockPos f=furnace(j);
+     if(f!=null){
+      w.phase=1;w.place=text(f);
+      t.wait=Wait.time(System.currentTimeMillis()+n*10_000L+1500,"the furnace ("+n+" "+BlueprintAccounting.name(t.item)+")");
+      return WAITS;
+     }
+    }
+   }
+   int before=j.count(t.item),target=before+want;
+   for(int i=0;i<256&&j.count(t.item)<target;i++){
+    int had=j.count(t.item);
+    j.survival.smelt(from,t.item,Math.min(target,had+64));
+    if(j.count(t.item)<=had)break;
+   }
+   if(job)w.gained+=Math.max(0,j.count(t.item)-before);
+   return j.count(t.item)>=target?DONE:"Could not finish "+t.label();
+  }finally{j.gather.busy=false;}
+ }
+
+ // ---- the jobs that only projects have ----
+ static String run(Printer.Job j,Task t){
+  return switch(t.kind){
+   case STAGE -> stage(j,t);
+   case STORE -> {
+    if(!j.supply.any()){t.note="no marked chest";yield DONE;}
+    t.note=store(j)+" items put away";yield DONE;
+   }
+   case EQUIP -> equip(j,t);
+   case TRAVEL -> {
+    BlockPos to=pos(t.work.place);
+    yield to!=null&&travel(j,to,6)?DONE:"no way to "+t.work.place+", stopped at "+j.feet().toShortString();
+   }
+   case STATION -> station(j,t);
+   case HARVEST -> harvest(j,t);
+   case CHECK -> check(j,t);
+   default -> "Not a job: "+t.kind;
+  };
+ }
+
+ /** How an item is made with what the mod can do. Null: it has to be bought or brought. */
+ private static Supplies.Book book(Printer.Job j){
+  String wood=wood(j);
+  return id->{
+   Item it=BlueprintAccounting.item(id);
+   if(it==null||it==Items.AIR)return null;
+   Item from=raw.get(it);
+   if(from!=null)return new Supplies.Recipe(Supplies.Way.SMELT,1,Map.of(BlueprintAccounting.id(from),1));
+   if(Ore.of(it)!=null)return new Supplies.Recipe(Supplies.Way.MINE,1,Map.of());
+   if(id.endsWith("_log")||it==Items.WHEAT_SEEDS||ground(it))return new Supplies.Recipe(Supplies.Way.GATHER,1,Map.of());
+   if(id.endsWith("_planks")){
+    String log=id.substring(0,id.length()-7)+"_log";
+    return BlueprintAccounting.item(log)==Items.AIR?null:new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(log,1));
+   }
+   if(it==Items.STICK)return new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(wood,2));
+   // seam (stock part, recipes): the mod's own list first, then the game's recipe book
+   var own=Recipes.book.get(it);
+   Item[] grid=own!=null?own.grid():j.survival.book(it);
+   if(grid==null)return null;
+   Map<String,Integer> per=new LinkedHashMap<>();
+   for(Item in:grid)if(in!=null){
+    String part=BlueprintAccounting.id(in);
+    if(in==Items.OAK_PLANKS&&!id.contains("oak"))part=wood; // any planks will do
+    per.merge(part,1,Integer::sum);
+   }
+   return per.isEmpty()?null:new Supplies.Recipe(Supplies.Way.CRAFT,own!=null?own.yield():Supplies.yields(id),per);
+  };
+ }
+ /** Lies about and drops itself. */
+ private static boolean ground(Item it){
+  return it instanceof BlockItem b&&(Gather.stone.contains(it)||Gather.soil.contains(it))&&Gather.drop(b.getBlock().defaultBlockState())==it;
+ }
+ /** The planks there are most of: carried, stored, or growing here. */
+ private static String wood(Printer.Job j){
+  Map<String,Integer> m=new HashMap<>();
+  all(j.mc).forEach((k,v)->{
+   if(k.endsWith("_planks"))m.merge(k,v,Integer::sum);
+   if(k.endsWith("_log"))m.merge(k.substring(0,k.length()-4)+"_planks",4*v,Integer::sum);
+  });
+  var most=m.entrySet().stream().max(Map.Entry.comparingByValue());
+  if(most.isPresent()&&most.get().getValue()>=8)return most.get().getKey();
+  j.survival.active=true;
+  for(BlockPos p:j.gather.candidates(null,true)){
+   Item planks=j.gather.planks(Gather.drop(j.level.getBlockState(p)));
+   if(planks!=null)return BlueprintAccounting.id(planks);
+  }
+  return BlueprintAccounting.id(Items.OAK_PLANKS);
+ }
+ private static double pace(Supplies.Way way,String item,int n){
+  double guess=switch(way){
+   case SMELT -> 60+n/4.0;
+   case MINE -> n*20;
+   case GATHER -> 20+Economy.estimateSeconds(item,n);
+   case CRAFT -> 15+n/4.0;
+  };
+  return Mind.meter.seconds("task."+way.name().toLowerCase(Locale.ROOT),item,n,guess);
+ }
+
+ /** The supplies of the next build, or of several on one bill: counts the bag and the chests, and splits itself into the jobs that get the rest. Comes back after them and counts again. */
+ private static String stage(Printer.Job j,Task t){
+  Project p=t.project;Work w=t.work;
+  boolean kept=j.supply.any();
+  if(kept&&(w.phase==0||System.currentTimeMillis()-read>600_000))survey(j);
+  hold(j.mc);
+  List<Map<String,Integer>> bills=new ArrayList<>();
+  for(int i:Templates.spots(w))if(i<p.spots.size())bills.add(bill(j.mc,placement(p.spots.get(i))));
+  if(bills.isEmpty())return "no blueprint to stage for";
+  var need=Supplies.merge(bills,TOOLS);
+  if(j.find(s->s.is(ItemTags.HOES)&&!Care.worn(s))>=0)need.remove("minecraft:iron_hoe"); // any will do
+  if(j.find(s->s.is(ItemTags.SHOVELS)&&!Care.worn(s))>=0)need.remove("minecraft:iron_shovel");
+  Map<String,Integer> stock=mine(j.mc,p);
+  need=Supplies.buckets(need,stock,WATER_BUCKETS);
+  int whole=need.size();
+  if(!kept){ // nowhere to put it: only what the bag holds
+   int room=Math.max(0,j.supply.free()-4);
+   for(var e:BlueprintAccounting.bag(j.mc).entrySet())if(need.containsKey(e.getKey()))room+=(e.getValue()+63)/64;
+   need=Supplies.fit(need,room,k->new ItemStack(BlueprintAccounting.item(k)).getMaxStackSize());
+  }
+  var plan=Supplies.plan(need,stock,book(j));
+  p.shortage=new LinkedHashMap<>(plan.shortage());
+  j.say("supplies","missing "+plan.missing()+", to make "+plan.makes().size()+" kinds, short of "+plan.shortage());
+  if(plan.ready()){
+   t.note=need.isEmpty()?"nothing is missing":kept||need.size()==whole?"all there":"the bag is full: mark a chest to get the rest together too";
+   return DONE;
+  }
+  int missing=plan.missing();
+  if(w.phase>0&&missing>=w.gained)w.rounds++;else w.rounds=0;
+  w.gained=missing;
+  boolean buy=!plan.shortage().isEmpty()&&p.room()>0&&BlueprintMod.shop.why()==null;
+  if(w.rounds>=2||plan.makes().isEmpty()&&!buy)
+   return "short of "+Supplies.list(plan.shortage().isEmpty()?lacking(plan):plan.shortage())+(plan.shortage().isEmpty()?", could not get it here":": buy it or bring it, then press Run");
+  List<Work> jobs=Supplies.works(plan,Projects::pace);
+  if(buy){
+   Work shop=new Work("shop","SHOP","",0).label("Buy "+Supplies.list(plan.shortage())).optional().seconds(90);
+   plan.shortage().forEach(shop::gives);
+   jobs.add(shop);
+  }
+  return p.split(w,jobs)?AGAIN:"supplies were planned "+Project.SPLITS+" times and are still short of "+Supplies.list(lacking(plan));
+ }
+ private static Map<String,Integer> lacking(Supplies.Plan p){
+  Map<String,Integer> m=new LinkedHashMap<>();
+  p.need().forEach((k,v)->{int n=v-p.have().getOrDefault(k,0);if(n>0)m.put(k,n);});
+  return m;
+ }
+ /** Seam (build part, repair bill): what this blueprint still takes, by item. Whole and damaged buildings alike. */
+ private static Map<String,Integer> bill(Minecraft mc,Placement pl){
+  boolean seen=pl.visible.keySet().stream().allMatch(mc.level::hasChunkAt);
+  if(!seen&&billed.containsKey(pl))return billed.get(pl); // too far away now: nothing was built there since it was counted
+  Map<String,Integer> m=new LinkedHashMap<>();
+  pl.materials(mc.level).forEach((k,v)->{if(v>0)m.put(BlueprintAccounting.id(k),v);});
+  if(seen)billed.put(pl,m);
+  return m;
+ }
+ private static final Map<Placement,Map<String,Integer>> billed=new IdentityHashMap<>();
+
+ /** 0 none, 1 wood, 2 stone, 3 iron, 4 diamond or better. */
+ private static int pick(List<ItemStack> bag){
+  int n=0;
+  for(ItemStack s:bag){
+   if(!s.is(ItemTags.PICKAXES)||Care.worn(s))continue;
+   n=Math.max(n,s.is(Items.DIAMOND_PICKAXE)||s.is(Items.NETHERITE_PICKAXE)?4:s.is(Items.IRON_PICKAXE)?3:s.is(Items.STONE_PICKAXE)?2:1);
+  }
+  return n;
+ }
+ private static boolean axe(List<ItemStack> bag){return bag.stream().anyMatch(s->s.is(ItemTags.AXES)&&!Care.worn(s));}
+ private static String equip(Printer.Job j,Task t){
+  if(pick(j.bag())>=t.work.amount&&axe(j.bag()))return DONE;
+  j.survival.active=true;
+  String end=j.survival.run();
+  return pick(j.bag())>=t.work.amount&&axe(j.bag())?DONE:"not equipped yet: "+end;
+ }
+
+ /** Over open country in short legs, each to the known ground that lies nearest to the goal. True: within that many blocks of it. */
+ static boolean travel(Printer.Job j,BlockPos to,int within){
+  var seen=Planner.seen;Planner.seen=j.sight::knows;
+  try{
+   int bad=0;
+   for(int leg=0;leg<400&&bad<4;leg++){
+    BlockPos at=j.feet();double d=Math.sqrt(at.distSqr(to));
+    if(dist(at,to)<=within&&Math.abs(at.getY()-to.getY())<=within+4)return true;
+    if(j.mc.player.getFoodData().getFoodLevel()<=14)j.eat();
+    if(j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=6)return false;
+    var f=Planner.flood(j.level,at,at,24,null,1,j::breathe);
+    BlockPos best=null;double top=d-1.5;
+    for(var q:f.prev.keySet()){
+     double v=Math.sqrt(q.distSqr(to))+.02*f.cost.get(q);
+     if(v>=top||!j.gather.ground(q))continue;
+     var path=f.path(q);
+     if(path==null||!path.stream().allMatch(j.gather::routeSafe))continue;
+     best=q;top=v;
+    }
+    if(best!=null&&j.gather.travel(best.immutable(),f,null)){bad=0;continue;}
+    bad++;
+    if(j.gather.lookAround(null,false))continue;
+    BlockPos ahead=ahead(j,at,to);
+    if(ahead!=null&&j.reach(ahead))bad=0; // a jump, a climb or a swim
+   }
+   return false;
+  }finally{if(!j.dead)Planner.seen=seen;}
+ }
+ /** A place to stand some blocks further along the straight line. */
+ private static BlockPos ahead(Printer.Job j,BlockPos at,BlockPos to){
+  double d=Math.max(1,dist(at,to));
+  for(int far:new int[]{8,5,12}){
+   int x=(int)Math.round(at.getX()+(to.getX()-at.getX())/d*Math.min(d,far)),z=(int)Math.round(at.getZ()+(to.getZ()-at.getZ())/d*Math.min(d,far));
+   for(int dy:new int[]{0,1,-1,2,-2,3,-3,4}){
+    BlockPos p=new BlockPos(x,at.getY()+dy,z);
+    if(j.gather.ground(p))return p;
+   }
+  }
+  return null;
+ }
+
+ /** A marked chest at the site, with a crafting table beside it. */
+ private static String station(Printer.Job j,Task t){
+  BlockPos to=pos(t.work.place);
+  if(to!=null&&dist(j.feet(),to)>12&&!travel(j,to,6))return "no way to the site";
+  for(BlockPos c:marks(j))if(c.distSqr(j.feet())<=24*24&&Supply.chest(j.level.getBlockState(c))){j.survival.active=true;j.survival.bench();return DONE;}
+  j.survival.active=true;j.gather.busy=true;
+  try{
+   if(j.count(Items.CHEST)==0&&!j.survival.supply(Items.CHEST,1))return "no chest and nothing to make it from";
+   j.survival.bench();
+  }finally{j.gather.busy=false;}
+  BlockPos at=j.feet();
+  for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,3,1})for(Direction d:Direction.Plane.HORIZONTAL){
+   BlockPos p=at.relative(d,far).above(dy).immutable();
+   if(!j.gather.ground(p)||!j.level.getBlockState(p).isAir()||!j.level.getBlockState(p.above()).isAir()||reserved(p))continue;
+   if(!j.place(p,Blocks.CHEST.defaultBlockState(),false))continue;
+   j.later(()->{printer.supplies.add(p);BlueprintMod.saveWork();});j.tick();
+   chests.put(p,new LinkedHashMap<>());
+   return DONE;
+  }
+  return "no free spot for a chest near "+at.toShortString();
+ }
+ /** Where a queued blueprint wants a block or air. */
+ private static boolean reserved(BlockPos p){
+  for(Task t:Tasks.queue)for(Spot s:t.spot!=null?List.of(t.spot):t.project.spots){
+   Placement pl;
+   try{pl=placement(s);}catch(IllegalArgumentException e){continue;}
+   if(pl.visible.containsKey(p)||pl.air.contains(p))return true;
+  }
+  return false;
+ }
+
+ /** Reaps and sows the field. What is not ripe yet is waited for, elsewhere. */
+ private static String harvest(Printer.Job j,Task t){
+  Work w=t.work;BlockPos[] c=corners(w.place);
+  BlockPos middle=pos(Chooser.centre(w.place).toString());
+  if(dist(j.feet(),middle)>24&&!travel(j,middle,12))return "no way to the field";
+  List<BlockPos> ripe=new ArrayList<>();int all=0;
+  for(BlockPos p:BlockPos.betweenClosed(c[0],c[1])){
+   BlockState s=j.level.getBlockState(p);
+   if(!(s.getBlock() instanceof CropBlock crop))continue;
+   all++;if(crop.isMaxAge(s))ripe.add(p.immutable());
+  }
+  if(all==0)return "nothing grows in the field";
+  long at=System.currentTimeMillis();
+  if(w.phase==0){w.phase=1;w.planted=at;}
+  if(2*ripe.size()<all){
+   if(++w.rounds>24)return "the field did not ripen";
+   double grow=Mind.meter.seconds("grow","minecraft:wheat",1,Math.max(300,w.alone)),left=w.rounds==1?grow:300;
+   t.wait=Wait.of(Wait.Type.RIPE,w.place,0,at+(long)(left*1000),at+4*3_600_000L,"the wheat");
+   return WAITS;
+  }
+  if(w.rounds>0)Mind.meter.add("grow","minecraft:wheat",true,1,(at-w.planted)/1000.0,0,at);
+  BlockPos a=Gather.a,b=Gather.b;int n=0,bad=0;
+  j.survival.active=true;j.gather.busy=true;
+  try{
+   while(!ripe.isEmpty()&&bad<6){
+    BlockPos p=Collections.min(ripe,Comparator.comparingDouble(q->q.distSqr(j.feet())));ripe.remove(p);
+    Gather.a=Gather.b=p; // the harvest only touches what is marked: this one crop
+    if(j.survival.harvestAndReplant(p))n++;else bad++;
+   }
+   j.gather.sweep(Items.WHEAT);
+  }finally{Gather.a=a;Gather.b=b;j.gather.busy=false;}
+  t.note=n+" of "+all+" cut and sown again";
+  return n>0?DONE:"could not cut the wheat";
+ }
+
+ /** Seam (build part, repair bill): compares the world with the blueprint. amount 1: nothing may be missing any more. */
+ private static String check(Printer.Job j,Task t){
+  Placement pl=placement(spotOf(t.project,t.work));
+  BlockPos to=pl.origin;
+  if(dist(j.feet(),to)>48&&!travel(j,to,24))return "no way to the building";
+  var d=pl.verify(j.level);
+  int gone=d.get(Placement.Diff.MISSING).size(),turned=d.get(Placement.Diff.STATE).size(),wrong=d.get(Placement.Diff.WRONG).size(),far=d.get(Placement.Diff.UNVERIFIED).size();
+  t.project.shortage=lacks(j.mc,t.project,bill(j.mc,pl));
+  t.note=gone+" missing, "+turned+" not as they should be, "+wrong+" other blocks in the way"+(far>0?", "+far+" too far away to see":"")+(gone+turned>0?". Takes "+Supplies.list(bill(j.mc,pl)):"");
+  if(t.work.amount==0||gone+turned+wrong+far==0)return DONE;
+  return "still "+t.note;
+ }
+ private static Map<String,Integer> lacks(Minecraft mc,Project p,Map<String,Integer> bill){return new LinkedHashMap<>(Supplies.share(List.of(bill),mine(mc,p),TOOLS).getFirst());}
+
+ // ---- money: runs on the client, through the shop's and the market's own gates ----
+ /** Seam (money part): starts one step of a sale or a purchase. Null: it runs. "! ...": why it did not start. */
+ static String trade(Minecraft mc,Task t){
+  Project p=t.project;Work w=t.work;
+  if(BlueprintMod.shop.why()!=null)return "! "+BlueprintMod.shop.why();
+  if(t.kind==Kind.SELL&&w.phase==1){
+   if(BlueprintAccounting.count(mc,BlueprintAccounting.item(w.what))==0&&stored().getOrDefault(w.what,0)>0){
+    t.fetched=true;
+    return printer.errand(null,j->{j.shopping=j.caring=false;j.home=j.feet();bring(j,Map.of(w.what,Math.max(1,t.amount-w.gained)));return "from the chest";})?null:"! "+printer.status;
+   }
+   String no=list(mc,t);
+   if(no==null||w.gained==0)return no;
+   w.phase=2;w.rounds=0; // nothing more to put up: see what the rest brought
+  }
+  if(t.kind==Kind.SHOP&&w.phase==1)return buy(mc,t);
+  return BlueprintMod.shop.remoteBalance()?null:"! "+String.join(" ",BlueprintMod.shop.answer);
+ }
+ private static String list(Minecraft mc,Task t){
+  Work w=t.work;
+  int spare=Math.min(t.amount-w.gained,all(mc).getOrDefault(w.what,0)-others(null,w.what));
+  if(!Economy.sellable(w.what))return "! "+w.what+" is never sold";
+  Item it=BlueprintAccounting.item(w.what);ItemStack first=null;
+  var bag=mc.player.getInventory();
+  for(int i=0;i<36&&first==null;i++){ // the order in which the market's own page shows the bag: the listing takes the first plain stack
+   ItemStack s=bag.getItem((i+9)%36);
+   if(s.is(it)&&ItemStack.isSameItemSameComponents(s,new ItemStack(it)))first=s;
+  }
+  if(first==null)return "! no "+BlueprintAccounting.name(it)+" in the bag";
+  if(first.getCount()>spare)return "! the rest of the "+BlueprintAccounting.name(it)+" is needed here";
+  double each=price(w.what);
+  if(!(each>0))return "! no price seen for "+BlueprintAccounting.name(it)+" yet: look at it in the auction house once";
+  t.lot=first.getCount();t.price=Math.max(1,Math.floor(each*first.getCount()));
+  MarketActions.ahList(w.what,t.price);
+  return MarketActions.busy()?null:"! the market is busy";
+ }
+ /** The lowest price seen for one, from what the player's own looks at the market recorded. */
+ private static double price(String item){
+  try{
+   var row=MarketStats.of(Market.load(),BlueprintMod.permission.here().id()).rows.get(item);
+   return row==null||row.listings==0?0:row.low;
+  }catch(java.io.IOException e){BlueprintMod.LOG.warn("market records: {}",e.getMessage());return 0;}
+ }
+ private static String buy(Minecraft mc,Task t){
+  Project p=t.project;Work w=t.work;
+  w.phase=0; // whatever happens now, the next step reads the balance first and settles this purchase
+  Map<String,Integer> lack=lacks(mc,p,w.gives);
+  if(lack.isEmpty())return "! it is all here already";
+  double cap=Math.floor(Math.min(p.room(),balance-Economy.RESERVE));
+  if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, balance "+Shopper.money(balance);
+  List<Shopper.Wish> wishes=new ArrayList<>();
+  lack.forEach((k,v)->wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),v)));
+  p.paying(cap,balance);saveNow(); // written down before anything can be paid
+  t.paid=true;
+  if(BlueprintMod.shop.remote(wishes,true,cap))return null;
+  p.pending=0;
+  return "! "+String.join(" ",BlueprintMod.shop.answer);
+ }
+ /** Seam (money part): what came of the step. */
+ static String traded(Task t){
+  Project p=t.project;Work w=t.work;long at=System.currentTimeMillis();
+  if(t.fetched)return BlueprintAccounting.count(Minecraft.getInstance(),BlueprintAccounting.item(w.what))>0?AGAIN:"could not bring it from the chest";
+  if(t.kind==Kind.SELL&&w.phase==1){
+   if(MarketActions.status().startsWith("OK ")){
+    p.asked+=t.price;w.gained+=t.lot;
+    if(w.gained<t.amount&&++w.rounds<5)return AGAIN;
+   }else if(w.gained==0)return "not put up for sale: "+MarketActions.status();
+   w.phase=2;w.rounds=0;
+   t.wait=Wait.time(at+180_000,"buyers");
+   return WAITS;
+  }
+  if(t.kind==Kind.SHOP&&t.paid){
+   if(!p.paid(BlueprintMod.shop.answer))return "the purchase was not confirmed, the balance will tell";
+   t.note=BlueprintMod.shop.answer.stream().filter(s->s.startsWith("Bought for")).findFirst().orElse("");
+   return DONE;
+  }
+  balance=Project.balance(BlueprintMod.shop.answer);
+  if(t.kind==Kind.SHOP){
+   p.settle(balance);
+   if(Double.isNaN(balance))return "the balance cannot be read, so nothing is bought";
+   w.phase=1;return AGAIN;
+  }
+  if(Double.isNaN(balance))return "the balance cannot be read, so a sale could not be seen";
+  if(w.phase==0){p.had=balance;p.asked=0;w.phase=1;w.rounds=0;return AGAIN;}
+  double was=p.asked;
+  p.sold(balance);
+  t.note="sold for "+Shopper.money(p.earned)+(p.asked>1?", "+Shopper.money(p.asked)+" still up for sale":"");
+  if(p.asked<=1||p.earned>0&&p.asked==was&&w.rounds>=3)return DONE;
+  if(++w.rounds>15)return p.earned>0?DONE:"nobody bought it in 45 min. It is still up for sale";
+  t.wait=Wait.time(at+180_000,"buyers");
+  return WAITS;
+ }
+
+ // ---- ready-made projects ----
+ enum Preset {
+  WORKSITE("Worksite","Tools, food, the way to the loaded blueprint, chest and table there, and its supplies"),
+  SUPPLIES("Supplies","Gets everything together for the queued builds, or for the loaded blueprint"),
+  FARM("Wheat, then build","Plants the box between dig points 1 and 2, builds the queued builds while it grows, and harvests"),
+  REBUILD("Dig, then build","Digs out the box between dig points 1 and 2 and puts the loaded blueprint there with what came down"),
+  FUND("Mine to pay","Mines, smelts, sells what no build needs, and buys what the loaded blueprint lacks"),
+  RESTORE("Repair","Compares the loaded blueprint with the world and puts back what is missing");
+  final String title,what;
+  Preset(String title,String what){this.title=title;this.what=what;}
+ }
+ /** ore, amount and budget only matter for FUND; budget is the player's own money that may be spent besides what is earned, for every project that buys. */
+ record Ask(int priority,String ore,int amount,double budget){}
+ /** Why this cannot be added now, or null. */
+ static String lacks(Preset x){
+  Placement pl=BlueprintMod.placement;boolean box=Gather.a!=null&&Gather.b!=null,shape=pl!=null&&!pl.visible.isEmpty();
+  if(shape&&pl.file==null&&x!=Preset.FARM&&x!=Preset.WORKSITE)return "This blueprint has no file";
+  return switch(x){
+   case WORKSITE -> null;
+   case SUPPLIES -> shape||!builds().isEmpty()?null:"Load a blueprint or queue a build first";
+   case FARM -> box?null:"Mark the field with dig points 1 and 2 first";
+   case REBUILD -> !box?"Mark the box with dig points 1 and 2 first":shape?null:"Load and position a blueprint first";
+   case FUND -> BlueprintMod.shop.why()==null?null:"Selling needs the shop: "+BlueprintMod.shop.why();
+   case RESTORE -> shape?null:"Load and position the blueprint first";
+  };
+ }
+ private static List<Task> builds(){return Tasks.queue.stream().filter(t->t.kind==Kind.BUILD&&t.spot!=null&&!t.spot.file.isEmpty()).toList();}
+ /** Adds a ready-made project to the queue. Null: added. Otherwise why not. It starts nothing. */
+ static String add(Minecraft mc,Preset x,Ask ask){
+  if(mc.level==null||mc.player==null)return "No world";
+  String no=lacks(x);
+  if(no!=null)return no;
+  Placement pl=BlueprintMod.placement;
+  Spot spot=pl!=null&&pl.file!=null&&!pl.visible.isEmpty()?spot(pl):null;
+  var bag=mc.player.getInventory().getNonEquipmentItems();
+  int food=0;
+  for(ItemStack s:bag)if(!s.isEmpty()&&Care.plain(s)&&Care.worth(s,16,0)>0)food+=s.getCount();
+  BlockPos at=mc.player.blockPosition(),site=spot==null?at:beside(pl);
+  var facts=new Templates.Facts(pick(bag),axe(bag),food,printer.supplies.size(),dist(at,site));
+  if(x==Preset.REBUILD&&Math.max(Math.abs(Gather.a.getX()-Gather.b.getX()),Math.abs(Gather.a.getZ()-Gather.b.getZ()))>=Excavate.SIDE)return "The box may be "+Excavate.SIDE+" blocks wide at most";
+  Project p;int index=-1,priority=Math.clamp(ask.priority,0,2);
+  try{
+   switch(x){
+    case WORKSITE -> p=Templates.worksite(id(),facts,text(site),spot);
+    case RESTORE -> p=Templates.restore(id(),spot);
+    case SUPPLIES -> {
+     List<Task> b=builds();
+     p=Templates.supplies(id(),b.isEmpty()?List.of(spot):b.stream().map(t->t.spot).toList());
+     if(!b.isEmpty()){index=Tasks.queue.indexOf(b.getFirst());priority=b.getFirst().priority;} // before the first of them
+    }
+    case FARM -> {
+     List<Task> b=builds();List<Spot> then=new ArrayList<>(b.stream().map(t->t.spot).toList());
+     if(then.isEmpty()&&spot!=null)then.add(spot);
+     Placement field=field(mc);
+     BlockPos lo=null,hi=null;int beds=0;
+     for(var e:field.visible.entrySet())if(e.getValue().is(Blocks.WHEAT)){lo=lo==null?e.getKey():BlockPos.min(lo,e.getKey());hi=hi==null?e.getKey():BlockPos.max(hi,e.getKey());beds++;}
+     p=Templates.farm(id(),facts,spot(field),area(lo,hi),beds,then,watered(mc,lo,hi)?1800:4200);
+     Tasks.queue.removeAll(b); // they are steps of this project now
+    }
+    case REBUILD -> {
+     List<String> slabs=Templates.slabs(cell(Gather.a),cell(Gather.b),(int)bag.stream().filter(ItemStack::isEmpty).count(),!printer.supplies.isEmpty());
+     List<Map<String,Integer>> down=new ArrayList<>();List<Integer> blocks=new ArrayList<>();
+     for(String s:slabs){Map<String,Integer> m=recovered(mc,s);down.add(m);blocks.add(m.values().stream().mapToInt(Integer::intValue).sum());}
+     p=Templates.rebuild(id(),facts,slabs,down,blocks,spot);
+    }
+    default -> {
+     Ore ore=null;
+     for(Ore o:Ore.values())if(o.key().equals(ask.ore.trim().toLowerCase(Locale.ROOT)))ore=o;
+     if(ore==null)return "Use an ore name like iron or gold";
+     if(ask.amount<1||ask.amount>4096)return "Amount 1–4096";
+     Item product=ore.drop;
+     for(var e:raw.entrySet())if(e.getValue()==ore.drop)product=e.getKey();
+     int pick=ore==Ore.COAL?1:ore==Ore.IRON||ore==Ore.COPPER||ore==Ore.LAPIS?2:3;
+     p=Templates.fund(id(),facts,ore.key(),ask.amount,BlueprintAccounting.id(ore.drop),BlueprintAccounting.id(product),pick,spot,ask.budget);
+    }
+   }
+  }catch(RuntimeException e){return e.getMessage()==null?e.toString():e.getMessage();}
+  p.budget=Math.max(0,ask.budget);p.created=System.currentTimeMillis();
+  Task t=Task.of(p,priority);
+  if(index<0)Tasks.add(t);else{Tasks.queue.add(index,t);changed();}
+  return null;
+ }
+ /** Four blocks beside a blueprint, on the level of its lowest layer. */
+ private static BlockPos beside(Placement pl){
+  int x=Integer.MAX_VALUE,z0=Integer.MAX_VALUE,z1=Integer.MIN_VALUE;
+  for(BlockPos p:pl.visible.keySet()){x=Math.min(x,p.getX());z0=Math.min(z0,p.getZ());z1=Math.max(z1,p.getZ());}
+  return new BlockPos(x-4,pl.minY,Math.floorDiv(z0+z1,2));
+ }
+ /** Seam (build part, site recovery): what digging out this box brings, by item. */
+ private static Map<String,Integer> recovered(Minecraft mc,String area){
+  BlockPos[] c=corners(area);Map<String,Integer> m=new LinkedHashMap<>();
+  for(BlockPos p:BlockPos.betweenClosed(c[0],c[1])){
+   if(!mc.level.hasChunkAt(p))continue;
+   BlockState s=mc.level.getBlockState(p);
+   if(s.isAir()||!Excavate.natural(s)||s.canBeReplaced()||s.is(BlockTags.LEAVES))continue;
+   Item it=Gather.drop(s);
+   if(it!=Items.AIR)m.merge(BlueprintAccounting.id(it),1,Integer::sum);
+  }
+  return m;
+ }
+ /** A blueprint of wheat beds on the open earth between the two dig points. */
+ private static Placement field(Minecraft mc){
+  BlockPos a=BlockPos.min(Gather.a,Gather.b),b=BlockPos.max(Gather.a,Gather.b);
+  if((b.getX()-a.getX()+1)*(b.getZ()-a.getZ()+1)>256)throw new IllegalArgumentException("The field may have 256 beds at most");
+  SortedMap<BlockPos,BlockState> cells=new TreeMap<>();BlockPos lo=null,hi=null;
+  for(int x=a.getX();x<=b.getX();x++)for(int z=a.getZ();z<=b.getZ();z++)for(int y=b.getY()+1;y>=a.getY()-2;y--){
+   BlockPos p=new BlockPos(x,y,z);BlockState s=mc.level.getBlockState(p);
+   if(s.isAir())continue;
+   if(mc.level.getBlockState(p.above()).isAir()&&(s.is(Blocks.FARMLAND)||Steps.till(s,Blocks.FARMLAND.defaultBlockState()))){
+    cells.put(p,Blocks.FARMLAND.defaultBlockState());cells.put(p.above(),Blocks.WHEAT.defaultBlockState());
+    lo=lo==null?p:BlockPos.min(lo,p);hi=hi==null?p.above():BlockPos.max(hi,p.above());
+   }
+   break;
+  }
+  if(cells.isEmpty())throw new IllegalArgumentException("No open earth between the dig points (grass and flowers have to go first)");
+  SortedMap<BlockPos,BlockState> from=new TreeMap<>();
+  for(var e:cells.entrySet())from.put(e.getKey().subtract(lo).immutable(),e.getValue());
+  try{
+   Path f=Formats.write(FabricLoader.getInstance().getConfigDir().resolve("blueprintmod").resolve("generated"),"field",".litematic",from,hi.subtract(lo).offset(1,1,1));
+   return new Placement(Formats.read(f),f,lo.immutable());
+  }catch(Exception e){throw new IllegalArgumentException("The field could not be saved: "+e.getMessage());}
+ }
+ /** Water near enough to keep the beds wet. */
+ private static boolean watered(Minecraft mc,BlockPos lo,BlockPos hi){
+  for(BlockPos p:BlockPos.betweenClosed(lo.offset(-4,-1,-4),hi.offset(4,0,4)))if(mc.level.hasChunkAt(p)&&mc.level.getFluidState(p).is(FluidTags.WATER))return true;
+  return false;
+ }
+
+ // ---- for other parts ----
+ /** One entry of the queue and its jobs, in plain words. */
+ record Step(String name,String state,String why){}
+ static List<Step> steps(Minecraft mc,Project p){
+  List<Step> l=new ArrayList<>();
+  World w=mc.level==null||mc.player==null?null:world(mc);
+  for(Work x:p.works){
+   String why=x.reason;
+   if(!x.over()&&w!=null&&x.state!=Work.State.RUNNING){var s=Chooser.status(p,x,w,night);if(!s.why().isEmpty())why=s.why();}
+   l.add(new Step(x.toString(),x.state.name().toLowerCase(Locale.ROOT),why));
+  }
+  return l;
+ }
+ /** What the queued projects cannot get by themselves, by item id: for the shopping list. */
+ static Map<String,Integer> shortage(){
+  Map<String,Integer> m=new LinkedHashMap<>();
+  for(Task t:Tasks.queue)t.project.shortage.forEach((k,v)->m.merge(k,v,Integer::sum));
+  return m;
+ }
+}

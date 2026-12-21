@@ -9,6 +9,9 @@ import java.util.function.Consumer;
 import static blueprint.mod.Tasks.*;
 
 final class TaskScreen extends Screen {
+ private Projects.Preset preset=Projects.Preset.WORKSITE;
+ private String ore="iron",mined="64",budget="0";
+ private int steps;
  private int tab,selected,page,left,wide,y,priority=1;
  private Kind kind=Kind.GATHER;
  private String id="oak_log",amount="64",runs="1",range=""+radius,reserved=""+free,
@@ -24,7 +27,7 @@ final class TaskScreen extends Screen {
  }
  private void btn(int col,int cols,String text,boolean enabled,Runnable action){
   int w=wide/cols-2;
-  var b=Button.builder(Component.literal(HudPanel.cut(font,text,w-8)),q->{action.run();refresh();})
+  var b=Button.builder(Component.literal(HudPanel.cut(font,text,w-8)),q->{action.run();Projects.changed();refresh();})
    .size(w,18).tooltip(Tooltip.create(Component.literal(text))).build();
   b.setPosition(left+col*(w+2),y);b.active=enabled;addRenderableWidget(b);
  }
@@ -37,11 +40,12 @@ final class TaskScreen extends Screen {
  @Override protected void init(){
   wide=Math.min(400,width-14);left=(width-wide)/2;y=Math.max(4,(height-222)/2);
   label("BLUEPRINT    /    TASKS     •     "+queue.size()+" queued",0xff8cdcfb);
-  btn(0,3,"Queue",tab!=0,()->tab=0);
-  btn(1,3,"New task",tab!=1&&!running,()->tab=1);
-  btn(2,3,"Settings",tab!=2&&!running,()->tab=2);y+=21;
+  btn(0,4,"Queue",tab!=0,()->tab=0);
+  btn(1,4,"New task",tab!=1&&!running,()->tab=1);
+  btn(2,4,"Projects",tab!=3&&!running,()->tab=3);
+  btn(3,4,"Settings",tab!=2&&!running,()->tab=2);y+=21;
   label(note.isEmpty()?hud():note,note.isEmpty()?0xffb6ecab:0xffffc376);note="";
-  if(tab==0)list();else if(tab==1)create();else settings();
+  if(tab==0)list();else if(tab==1)create();else if(tab==3)projects();else if(tab==4)steps();else settings();
  }
  private void list(){
   selected=Math.max(0,Math.min(queue.size()-1,selected));page=selected/4;
@@ -59,18 +63,57 @@ final class TaskScreen extends Screen {
   btn(0,3,"Earlier",!running&&selected>0,()->move(-1));
   btn(1,3,"Priority +",!running&&!queue.isEmpty(),()->{var t=queue.remove(selected);t.priority=(t.priority+1)%3;add(t);selected=queue.indexOf(t);});
   btn(2,3,"Later",!running&&selected+1<queue.size(),()->move(1));y+=21;
-  btn(0,3,running?"Pause":"Run queue",running||!queue.isEmpty()&&!BlueprintMod.busy(),()->{
-   if(running)pause();else{running=true;onClose();}
+  btn(0,4,running?"Pause":"Run queue",running||!queue.isEmpty()&&!BlueprintMod.busy(),()->{
+   if(running)pause();else{go();onClose();}
   });
-  btn(1,3,"Clear",!running&&(!queue.isEmpty()||home!=null),()->{queue.clear();home=null;status="Ready";});
-  btn(2,3,"Done",true,this::onClose);
+  btn(1,4,"Steps",!queue.isEmpty()&&queue.get(selected).kind==Kind.PROJECT,()->{tab=4;steps=0;});
+  btn(2,4,"Clear",!running&&(!queue.isEmpty()||home!=null),()->{queue.clear();home=null;status="Ready";});
+  btn(3,4,"Done",true,this::onClose);
+ }
+ /** The jobs of the selected project, with their state and what each one waits for. */
+ private void steps(){
+  if(selected>=queue.size()||queue.get(selected).kind!=Kind.PROJECT){tab=0;list();return;}
+  var p=queue.get(selected).project;var l=Projects.steps(minecraft,p);
+  label(p+(p.shortage.isEmpty()?"":"   /   short of "+blueprint.mod.core.project.Supplies.list(p.shortage)),0xffc4d3dd);
+  steps=Math.max(0,Math.min(steps,(l.size()-1)/8*8));
+  for(int i=steps;i<steps+8;i++){
+   if(i<l.size()){
+    var s=l.get(i);
+    label((i+1)+"   "+s.name()+"   /   "+s.state()+(s.why().isEmpty()?"":": "+s.why()),switch(s.state()){case "done"->0xff8fe08f;case "failed","skipped"->0xffffc376;case "running","waiting"->0xff8cdcfb;default->-1;});
+   }else y+=16;
+  }
+  btn(0,3,"Previous",steps>0,()->steps-=8);btn(1,3,"Back",true,()->tab=0);btn(2,3,"Next",steps+8<l.size(),()->steps+=8);
+ }
+ /** Ready-made projects: pick one, see what it does or what it still needs, add it. */
+ private void projects(){
+  var all=Projects.Preset.values();
+  for(int i=0;i<all.length;i++){
+   var x=all[i];
+   btn(i%2,2,(x==preset?"> ":"")+x.title,true,()->preset=x);
+   if(i%2==1||i==all.length-1)y+=20;
+  }
+  String no=Projects.lacks(preset);
+  label(preset.what,0xffc4d3dd);
+  label(no==null?"Ready to add. Its steps are planned for what you have now":no,no==null?0xffb6ecab:0xffffc376);
+  if(preset==Projects.Preset.FUND){field("Ore to mine",ore,v->ore=v);field("How much",mined,v->mined=v);}
+  field("Your money it may spend",budget,v->budget=v);
+  btn(0,3,"Priority   /   "+priorities[priority],true,()->priority=(priority+1)%3);
+  btn(1,3,"Add project",no==null,()->{
+   try{
+    double money=budget.isBlank()?0:Double.parseDouble(budget.trim().replace(",",""));
+    if(!(money>=0)||Double.isInfinite(money)){note="Money: 0 or more";return;}
+    String bad=Projects.add(minecraft,preset,new Projects.Ask(priority,ore,Integer.parseInt(mined.trim()),money));
+    if(bad!=null)note=bad;else{selected=queue.size()-1;tab=0;}
+   }catch(NumberFormatException e){note="Use plain numbers";}
+  });
+  btn(2,3,"Cancel",true,()->tab=0);
  }
  private void move(int by){
   var t=queue.remove(selected);selected+=by;t.priority=queue.get(selected-(by>0?1:0)).priority;queue.add(selected,t);
  }
  private void choose(int by){
   note="";
-  kind=Kind.values()[Math.floorMod(kind.ordinal()+by,Kind.values().length)];
+  kind=OFFERED.get(Math.floorMod(OFFERED.indexOf(kind)+by,OFFERED.size()));
   id=switch(kind){case MINE->"diamond";case CRAFT->"piston";case SMELT->"iron_ingot";case UPGRADE->"diamond_pickaxe";default->"oak_log";};
   amount=switch(kind){case EXPLORE->"500";case UPGRADE->"1";default->"64";};
  }
@@ -107,7 +150,7 @@ final class TaskScreen extends Screen {
   field("Mining Y / auto",heightY,v->heightY=v);
   field("Tunnel gap / auto",spacing,v->spacing=v);
   btn(0,2,"Speed   "+(speed==Feel.Profile.OWN?"Default":speed),true,()->speed=Feel.Profile.values()[(speed.ordinal()+1)%4]);
-  btn(1,2,"Retry after death   On",true,()->recover=true);y+=21;
+  btn(1,2,"At night   /   "+new String[]{"Indoors first","Wait for day","As by day"}[night.ordinal()],true,()->night=blueprint.mod.core.project.Chooser.Night.values()[(night.ordinal()+1)%3]);y+=21;
   btn(0,1,"Attack tools   /   "+new String[]{"Default","No damageable tools","Protect last 10 durability","Pickaxes only","Axes only"}[tools],true,()->tools=(tools+1)%5);y+=21;
   btn(0,1,"Apply limits",true,()->{
    try{
