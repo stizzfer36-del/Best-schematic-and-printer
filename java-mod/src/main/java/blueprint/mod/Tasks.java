@@ -60,7 +60,7 @@ final class Tasks {
  }
  static final List<Task> queue=new ArrayList<>();
  static Task active;
- static boolean running,recover,waiting;
+ static boolean running,waiting,recover=true;
  static BlockPos home;
  static int radius,free,depth=-999,gap,tools;
  static Feel.Profile speed=Feel.Profile.OWN;
@@ -75,7 +75,7 @@ final class Tasks {
  }
  static void reset(){
   pause();queue.clear();home=null;status="Ready";
-  radius=free=gap=tools=0;depth=-999;recover=false;speed=Feel.Profile.OWN;
+  radius=free=gap=tools=0;depth=-999;recover=true;speed=Feel.Profile.OWN;
  }
  static void interrupted(String why){
   if(active==null)return;

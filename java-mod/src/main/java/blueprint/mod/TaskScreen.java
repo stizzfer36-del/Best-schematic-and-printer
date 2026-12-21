@@ -107,7 +107,7 @@ final class TaskScreen extends Screen {
   field("Mining Y / auto",heightY,v->heightY=v);
   field("Tunnel gap / auto",spacing,v->spacing=v);
   btn(0,2,"Speed   "+(speed==Feel.Profile.OWN?"Default":speed),true,()->speed=Feel.Profile.values()[(speed.ordinal()+1)%4]);
-  btn(1,2,"Retry after death   "+(recover?"On":"Off"),true,()->recover=!recover);y+=21;
+  btn(1,2,"Retry after death   On",true,()->recover=true);y+=21;
   btn(0,1,"Attack tools   /   "+new String[]{"Default","No damageable tools","Protect last 10 durability","Pickaxes only","Axes only"}[tools],true,()->tools=(tools+1)%5);y+=21;
   btn(0,1,"Apply limits",true,()->{
    try{

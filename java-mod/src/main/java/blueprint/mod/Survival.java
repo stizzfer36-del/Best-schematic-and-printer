@@ -17,7 +17,7 @@ import net.minecraft.world.entity.monster.Monster;
 /** Survival coordinator. Uses the Printer's input thread, normal inventory clicks and permission gates. */
 final class Survival {
 	private static final Set<String> FOOD_ANIMALS=Set.of("cow","pig","sheep","rabbit");
-	static boolean recover;
+	static boolean recover = true;
 	final Printer.Job j;
 	final Gather g;
 	final Set<BlockPos> stations=new HashSet<>();
@@ -35,11 +35,9 @@ final class Survival {
 		if(j.age-lastSurvey<10)return;
 		lastSurvey=j.age;
 		var player=j.mc.player;
-		if(player.getHealth()<=6||player.isOnFire())throw new Printer.Halt("unsafe health or fire: take control");
-		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight())
-			throw new Printer.Halt("hostile nearby: move to safety");
-		if(darkUnsafe())
-			throw new Printer.Halt("dark outside: find shelter or light");
+		if(player.getHealth()<=6||player.isOnFire()){ j.say("recover","low health or fire: recovering"); j.eat(); }
+		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight()){ j.say("recover","hostile nearby: fighting back"); BlueprintMod.care.fight(true); }
+		if(darkUnsafe()) j.say("recover","dark outside: looking for light");
 	}
 	private boolean darkUnsafe(){
 		BlockPos feet=j.feet();

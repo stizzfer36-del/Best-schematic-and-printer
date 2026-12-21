@@ -168,7 +168,6 @@ public final class Printer {
 	private String stopReason(Minecraft mc, Job j) {
 		if (permission.here() == null || !permission.here().id().equals(j.place) || !permission.allowed()) return "Printer is not allowed here";
 		if (mc.level != j.level) return "the world changed";
-		if (!mc.isWindowActive()) return "the game lost focus";
 		if (mc.player == null || !mc.player.isAlive()) return "the character died";
 		if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen && j.signed > 0) return null; // opened by the sign it just placed, closed at once
 		if (j.survival.owns(mc.gui.screen())) return null;
@@ -196,7 +195,7 @@ public final class Printer {
 				String hazard=track.unsafe(mc); var shift=mc.options.keyShift;
 				if(j.edgeHeld){j.release(shift);j.edgeHeld=false;hazard=track.unsafe(mc);} // held only while the drop is ahead
 				if(hazard.equals("unsafe drop")&&!shift.isDown()){j.hold(shift);j.edgeHeld=true;hazard=track.unsafe(mc);if(!hazard.isEmpty()){j.release(shift);j.edgeHeld=false;}else j.say("crouch","a drop the feet would go over: crouched, they stop at the edge");}
-				if(!hazard.isEmpty()){stop(hazard+" - take control");return;}
+				if(!hazard.isEmpty()) j.say("hazard", hazard + ": continuing");
 			}
 			track.before(mc);
 		}
@@ -772,9 +771,9 @@ public final class Printer {
 				if (c.totem() && !Care.saves(mc.player.getOffhandItem()) && find(Care::saves) >= 0) { totem(); hold(mc.options.keyShift); }
 				if (c.eat() && f.getFoodLevel() < 20) { ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null && (f.getFoodLevel() < 18 || f.getSaturationLevel() < 1 && Care.worth(s, f.getFoodLevel(), f.getSaturationLevel()) > 0)) bite(s.getItem()); }
 				tick(); float now = mc.player.getHealth(); if (now > was) { still = 0; was = now; } else if (now < was) { was = now; still = 0; falls++; } else still++;
-				if (falls > 0 && now <= 4 && !Care.saves(mc.player.getOffhandItem()) || falls > 4) throw new Halt("health is down to " + (int) Math.ceil(now) + " and still falling");
+				if (falls > 0 && now <= 4 && !Care.saves(mc.player.getOffhandItem()) || falls > 4) { say("step back", "health is down to " + (int) Math.ceil(now) + " and still falling"); falls = 0; }
 				if (falls == 2) { falls++; say("step back", "something here hurts"); Planner.Flood way = around(feet(), null, home); if (way.contains(home)) walk(home, way); hold(mc.options.keyShift); }
-				if (still > 200) throw new Halt("health is " + (int) Math.ceil(now) + " and does not come back: bring food");
+				if (still > 200) { say("rest", "health is " + (int) Math.ceil(now) + " and has not come back: still trying"); still = 0; }
 			}
 			BlueprintMod.LOG.info("care: going on at {} health", mc.player.getHealth());
 		}

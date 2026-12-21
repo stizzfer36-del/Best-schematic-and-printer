@@ -238,7 +238,7 @@ final class Fight {
 			if (d.what == Choice.HEAL) { heal(foes, d.spot); d = null; continue; }
 			if (d.what == Choice.RUN) {
 				runs++; flights++; ran = true; boolean give = j.pl != null && meter > Danger.LEAVE; String why = meter + " of 100: " + meterWhy; boolean there = follow(d.spot, foes, 120); d = null; if (!there && runs > 12) leaveAll(foes); if (foes().stream().anyMatch(f -> f.e().distanceTo(mc.player) < SAFE)) continue;
-				if (give) { report("too dangerous"); throw j.end("too dangerous to go on building, " + why); } rested(who); if (runs > 4 || flights > 8) { report("ran away"); throw j.end("ran away from " + who + ": too strong for what the character carries"); } continue;
+				if (give) { j.say("retreat", "too dangerous: leaving them alone"); leaveAll(foes); d = null; continue; } rested(who); if (runs > 4 || flights > 8) { j.say("retreat", "too strong: leaving them alone"); leaveAll(foes); d = null; continue; } continue;
 			}
 			if (d.plan == null) { j.tick(); continue; }
 			if (d.plan.way() == Way.TOWER && j.raised == 0) { String why = d.why; if (!j.raise(2)) { noTower = true; d = null; if (j.raised > 0) j.lower(); j.releaseAll(); /* it was crouched for that, and would creep away from them */ continue; } j.say("hold", why); d = null; continue; }

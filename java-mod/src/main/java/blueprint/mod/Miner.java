@@ -52,9 +52,32 @@ final class Miner {
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
-		if (free() < 4) empty(); // whatever the bag holds: half stacks joined and marked junk out before the free slots are counted
-		if (pick.tool(ore) < 0) newPick(); /* no torches: mining neither places nor needs them */ var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
-		if (pick.tool(ore) < 0) throw new Home("needs a pickaxe that can mine " + target.key() + " and is not worn out"); 
+		int pass = 0;
+		while (!j.dead) {
+			if (free() < 4) empty();
+			if (pick.tool(ore) < 0) newPick();
+			j.eat(); j.armour();
+			if (j.mc.player.getHealth() < 16) { j.say("recover", "health low before mining: waiting to heal"); j.ticks(10); }
+			List<String> miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false);
+			if (miss.isEmpty()) { if (pick.tool(ore) < 0) return; return; }
+			recoverReady(miss);
+			miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false);
+			if (miss.isEmpty() && pick.tool(ore) >= 0) return;
+			if (++pass % 4 == 0) { j.say("recover", "assembling mining kit, missing: " + String.join(", ", miss)); Ready.tell(j, "Still missing: " + String.join(", ", miss)); }
+			j.ticks(10);
+		}
+	}
+	private void recoverReady(List<String> miss) {
+		boolean was = j.survival.active; j.survival.active = true;
+		try {
+			String all = String.join(" ", miss).toLowerCase(Locale.ROOT);
+			if (all.contains("food")) { if (!j.survival.huntFood()) { j.survival.supply(Items.BREAD, 6); } }
+			if (all.contains("cobblestone")) { j.survival.supply(Items.COBBLESTONE, 16); }
+			if (all.contains("armour")) { j.armour(); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()) j.survival.supply(Items.IRON_HELMET, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()) j.survival.supply(Items.IRON_CHESTPLATE, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty()) j.survival.supply(Items.IRON_LEGGINGS, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()) j.survival.supply(Items.IRON_BOOTS, 1); j.armour(); }
+			if (all.contains("pickaxe") || pick.tool(ore) < 0) { j.survival.supply(Items.IRON_PICKAXE, 1); if (pick.tool(ore) < 0) j.survival.supply(Items.STONE_PICKAXE, 1); }
+			if (all.contains("free slots")) { empty(); }
+		} catch (Throwable t) { BlueprintMod.LOG.warn("recoverReady", t); }
+		finally { j.survival.active = was; }
 	}
 
 	/** Where the last trip began, for the way back after a stop. */ static BlockPos lastHome;
@@ -67,12 +90,18 @@ final class Miner {
 	void chores() {
 		if (busy) return; busy = true; try {
 			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
-			if (p.getFoodData().getFoodLevel() <= 6) throw new Home("hungry, and nothing to eat"); if (p.getHealth() <= 7) throw new Home("health is low");
-			if (free() < 2 && !empty()) throw new Home("the bag is full");
-			// a pickaxe that wore out or broke: a spare is taken by Pick.tool by itself; with none left, a new one from the bag, else home
-			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 && !newPick()) throw new Home("the pickaxe is worn out");
-			if (ore != null && pick.tool(ore) < 0 && !newPick()) throw new Home("no pickaxe left that can mine " + target.key() + " (the one that could is worn out or broken)");
+			if (p.getFoodData().getFoodLevel() <= 6) { j.say("recover", "hungry: looking for food"); boolean was = j.survival.active; j.survival.active = true; try { if (!j.survival.huntFood()) j.survival.supply(Items.BREAD, 6); } catch (Throwable t) { BlueprintMod.LOG.warn("food recovery", t); } finally { j.survival.active = was; } }
+			if (p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
+			if (free() < 2 && !empty()) j.say("recover", "bag full: no junk or half stacks to remove");
+			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 && !newPick()) { j.say("recover", "pickaxe worn: making another"); recoverPick(); }
+			if (ore != null && pick.tool(ore) < 0 && !newPick()) { j.say("recover", "pickaxe gone: making another"); recoverPick(); }
 		} finally { busy = false; }
+	}
+	private void recoverPick() {
+		boolean was = j.survival.active; j.survival.active = true;
+		try { if (pick.tool(ore) < 0) { j.survival.supply(Items.IRON_PICKAXE, 1); if (pick.tool(ore) < 0) j.survival.supply(Items.STONE_PICKAXE, 1); } }
+		catch (Throwable t) { BlueprintMod.LOG.warn("pick recovery", t); }
+		finally { j.survival.active = was; }
 	}
 	/** Rock that piles up in the bag while it digs. */
 	static final List<Item> RUBBLE = new ArrayList<>(Pick.PLUGS); static { RUBBLE.add(Items.GRAVEL); }
@@ -443,9 +472,10 @@ final class Miner {
             if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000))return "could not reach tunnel at "+from.toShortString();
             Direction way=atWest?Direction.EAST:Direction.WEST;
             int n=crawl&&trapdoor()>=0?crawlRow(way,len-1):-1;
-            if(n<0){
-                if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),1500))return "cannot resume row";
-                n=tunnel(way,len-1);
+            if(n<len-1){
+                if(n<0&&!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),1500))return "cannot resume row";
+                int more=tunnel(way,Math.max(1,len-1-Math.max(0,n)));
+                if(more>0) n=Math.min(len-1,Math.max(0,n)+more);
             }
             length+=n;rows++;
             if(sculk())return "sculk seen: this is where the warden lives";
