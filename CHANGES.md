@@ -1,6 +1,6 @@
 # Versions
 
-## 0.9.4 (2026-12-21) for Minecraft 26.4.1
+## 0.9.6 (2026-12-21) for Minecraft 26.4.1
 
 From what went wrong in the owner's first session with 0.9.0.
 - Wood is wood: "Gather" with any log, and all tools, sticks and tables, take the tree that stands nearest, whatever kind. Only a blueprint still gets the kind it shows.
@@ -13,6 +13,16 @@ From what went wrong in the owner's first session with 0.9.0.
 - Talk: open https://mod.local on a phone in the same Wi-Fi, hold Space while the mod works and speak. Voice, pictures, keys and decisions are kept in config/blueprintmod/voice. Nothing leaves the PC. A file named "off" in that folder switches it off.
 
 What was run in the game: WoodCheck and TalkCheck (test "wood").
+
+## 0.9.5 (2026-12-21) for Minecraft 26.4.1
+
+- No stone or iron in the open (flat land): it digs a stair down to stone, and the miner fetches iron and coal once.
+- Night or hunger on the way no longer uses up the places it remembers. Animals behind a fence or on a ledge are walked round to, or left alone after a few seconds.
+- Tall trees: it goes up beside the trunk on dirt for the logs above reach, and down again.
+- Excavate tries what was out of reach a second time, once the ground beside it is gone.
+- The miner no longer forgets ore in view because a nearer one was cheaper.
+- A supplies job waits for what is ordered instead of failing. Logs over 64 MB keep their newest half.
+- A place it could not cross to is not planned and tried again from the same side.
 
 ## 0.9.3 (2026-12-21) for Minecraft 26.4.1
 

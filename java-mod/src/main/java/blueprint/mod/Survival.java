@@ -172,7 +172,7 @@ final class Survival {
 			double score=(at.getY()-p.getY())*1.2+(j.level.canSeeSky(p)?0:20)-f.cost.get(p)*.45;
 			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
 		}
-		if(goal==null)return false;
+		if(goal==null)return g.under(need);
 		visited.add(goal.immutable());j.say("explore",BuiltInRegistries.ITEM.getKey(need).getPath()+" route via "+goal.toShortString());
 		return g.travel(goal,f,null);
 	}

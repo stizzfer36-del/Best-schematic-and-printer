@@ -51,6 +51,8 @@ public final class BlueprintMod implements ClientModInitializer {
 		demoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.demo", InputConstants.KEY_F9, cat));
   repeatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.repeat", InputConstants.KEY_F10, cat));
   stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
+		for (Path log : List.of(dir.resolve("logs").resolve("placements.jsonl"), dir.resolve("logs").resolve("decisions.jsonl"), FabricLoader.getInstance().getConfigDir().resolve("blueprint-market").resolve("pages.jsonl"))) // they only ever grow
+			try { if (blueprint.mod.core.Disk.trim(log, 64L << 20, 32L << 20)) LOG.info("{}: only the newest half was kept", log.getFileName()); } catch (java.io.IOException e) { LOG.warn("log not shortened", e); }
 		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market")); CommandInbox.register(); Workflow.register(); WorkflowPlugins.register(); MarketActions.register(); Senses.register(); Talk.register();
 		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { stopAll("disconnected"); Mind.save(); });

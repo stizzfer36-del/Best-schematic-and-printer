@@ -53,6 +53,7 @@ final class Excavate {
 		}
 		return null;
 	}
+	private static final String FAR = "out of reach from any safe spot";
 	private void leaveOut(BlockPos p, String why) { if (skip.add(p)) { left.merge(why, 1, Integer::sum); j.say("left alone", Printer.name(j.level.getBlockState(p)) + " at " + p.toShortString() + ": " + why); } }
 	/** Nothing still to be dug right above it: the ground is opened from the top. */
 	/** The order the box is emptied in: lane by lane, a few layers at a time. */
@@ -216,11 +217,14 @@ final class Excavate {
 		lanes = new Lanes(Recall.cell(lo), Recall.cell(hi), from, 6, 3, 8, swap); next = Set.of(); Mind.Run timed = Mind.begin("dig", box ? "box" : "ground", j.age); int before = dug.size();
 		try {
 			plan0 = summary(); j.say("excavate plan", what + ": " + plan0); BlueprintMod.LOG.info("Excavate plan for {}: {}", what, plan0);
-			int idle = 0;
+			int idle = 0, dugThen = -1; Set<BlockPos> later = new HashSet<>();
 			while (true) {
 				todo.removeIf(p -> j.level.getBlockState(p).isAir() || !inside(p));
 				List<BlockPos> work = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p)) top = Math.max(top, p.getY());
-				if (top == Integer.MIN_VALUE) break;
+				if (top == Integer.MIN_VALUE) { // what was out of reach at first may be in reach now that the ground beside it is gone
+					later.removeIf(p -> !todo.contains(p)); if (later.isEmpty() || dug.size() <= dugThen) break;
+					dugThen = Integer.MAX_VALUE; skip.removeAll(later); left.remove(FAR); later.clear(); bad.clear(); continue;
+				}
 				boolean creative = j.mc.player.getAbilities().instabuild;
 				for (BlockPos p : todo) if (!skip.contains(p) && p.getY() >= top - 2 && open(p)) { BlockState b = j.level.getBlockState(p); String h = hazard(p); if (h == null && !creative && b.requiresCorrectToolForDrops() && j.miner.pick.tool(b) < 0 && !j.miner.pick.mend(b)) h = "no tool that gives its drop"; if (h != null) leaveOut(p, h); else work.add(p); }
 				if (work.isEmpty()) continue;
@@ -231,7 +235,7 @@ final class Excavate {
 				if (!home.contains(j.feet()) && !here.contains(start)) return stop("Excavate stopped: no safe way back to where it started, take control");
 				if(idle>24)return stop("Excavate paused: no progress from reachable stances");
                 Stance s = choose(home, here, work);
-				if (s == null) { for (BlockPos p : work) leaveOut(p, "out of reach from any safe spot"); idle = 0; continue; }
+				if (s == null) { if (dugThen < 0) dugThen = dug.size(); for (BlockPos p : work) { leaveOut(p, FAR); later.add(p); } idle = 0; continue; }
 				if (!s.at().equals(j.feet()) && !pending.isEmpty() && (lanes.leaves(pending.stream().map(Recall::cell).toList(), s.at().getX(), s.at().getZ(), 6) || pending.stream().anyMatch(p -> p.distSqr(s.at()) > 100))) { flush(); continue; } // a section's drops before it is left
 				if (!s.at().equals(j.feet())) {
 					j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); Set<BlockPos> k = keep(home, s.at());

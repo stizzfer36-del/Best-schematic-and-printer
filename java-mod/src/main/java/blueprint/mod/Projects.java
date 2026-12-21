@@ -793,10 +793,14 @@ final class Projects {
   Project p=t.project;Work w=t.work;
   w.phase=0; // whatever happens now, the next step reads the balance first and settles this purchase
   Map<String,Integer> lack=lacks(mc,p,w.gives);
-  if(lack.isEmpty())return "! it is all here already";
+  if(lack.isEmpty()){t.note="it is all here already";return "! "+DONE;}
   BlueprintMod.shop.tellOrders();
+  Map<String,Integer> all=new LinkedHashMap<>(lack);
   lack.replaceAll((k,n)->n-coming(p,k));lack.values().removeIf(n->n<=0);
-  if(lack.isEmpty())return "! the rest is ordered and on its way";
+  if(lack.isEmpty()){
+   if(++w.rounds<=24){t.wait=Wait.time(System.currentTimeMillis()+300_000,"the delivery");return "! "+WAITS;} // looked at again every five minutes, two hours long
+   lack=all; // nobody delivers: bought after all
+  }
   boolean build=forLoaded(p,w); // then it is booked on the build's own limit too, and keeps to it
   double cap=Math.floor(Capital.room(balance,Economy.RESERVE,build?Math.min(p.room(),BlueprintMod.shop.room()):p.room()));
   if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, "+(build?Shopper.money(BlueprintMod.shop.room())+" for this build, ":"")+"balance "+Shopper.money(balance);
