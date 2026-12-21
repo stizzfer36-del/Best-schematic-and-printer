@@ -18,7 +18,7 @@ final class Shaft {
 	/** The cells that have to be free for a step from a to its neighbour b. */
 	static List<BlockPos> cells(BlockPos a, BlockPos b) { int dy = b.getY() - a.getY(); return dy > 0 ? List.of(a.above(2), b.above(), b) : dy < 0 ? List.of(b.above(2), b.above(), b) : List.of(b.above(), b); }
 	static Direction way(BlockPos a, BlockPos b) { return Direction.getNearest(b.getX() - a.getX(), 0, b.getZ() - a.getZ(), Direction.NORTH); }
-	int rock(int y) { return pick.ticks((y < 0 ? Blocks.DEEPSLATE : Blocks.STONE).defaultBlockState()); }
+	int rock(int y) { return pick.ticks(Game.rock(y)); }
 	boolean open(BlockPos p) { BlockState b = s.get(p); return s.open(p) && !Planner.harms(b, Blocks.STONE.defaultBlockState()); }
 	boolean floor(BlockPos c) { BlockPos f = c.below(); BlockState b = s.get(f); return b != null && (b.isFaceSturdy(j.level, f, Direction.UP) || b.isCollisionShapeFullBlock(j.level, f)) && !Planner.harms(Blocks.AIR.defaultBlockState(), b); }
 	/** Can this step simply be walked, as far as it was seen? */

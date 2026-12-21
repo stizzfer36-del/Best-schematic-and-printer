@@ -228,6 +228,7 @@ final class Gather {
 			int at=j.find(x->x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
 			if(at>=0){i=at;break;}
 		}
+		{int fast=j.miner.pick.tool(s);if(fast>=0&&j.bag().get(fast).isDamageableItem())i=fast;} // the fastest tool in the bag by the game's break time (Efficiency and Fortune counted), not only by its material
 		if(i>=0&&j.bag().get(i).getItem()!=j.mc.player.getMainHandItem().getItem())j.release(j.mc.options.keyAttack);
   if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
 		j.tick();
@@ -237,7 +238,8 @@ final class Gather {
 		if(s.requiresCorrectToolForDrops()&&!j.mc.player.getMainHandItem().isCorrectToolForDrops(s))return false;
 		j.say(s.is(BlockTags.LOGS)?"chop":"mine",p.toShortString());
 		j.hold(j.mc.options.keyAttack);
-		try{for(int n=0;n<240&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
+		int most=Math.min(900,Game.ticksNow(j.mc.player,j.mc.player.getMainHandItem(),s,j.level)*2+40); // the game's break time for the tool in hand, as it stands now; it was a fixed 240
+		try{for(int n=0;n<most&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
 		finally{
    if(!j.dead&&(!batching||following==null||!hit(following)||!safe(following)||!j.level.getBlockState(p).isAir()||
     !j.level.getBlockState(following).is(s.getBlock())))j.release(j.mc.options.keyAttack);

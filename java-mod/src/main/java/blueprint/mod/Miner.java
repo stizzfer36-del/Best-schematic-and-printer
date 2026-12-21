@@ -35,7 +35,7 @@ final class Miner {
 
 	// ---- the whole trip ----
 	String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); String end;
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); String end;
 		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); }
 		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
 		on = false; return summary() + ": " + end;
@@ -383,7 +383,7 @@ final class Miner {
 		return cave;
 	}
 	/** For these it pays to look through caves: the lab found only one diamond ore in fifty open to air, but much of the iron and coal. */
-	private boolean caveOre() { return target == Ore.IRON || target == Ore.COAL || target == Ore.COPPER; }
+	private boolean caveOre() { return Game.caves(target); } // ore the game leaves out where it touches air (diamond, gold, lapis) is looked for in rock, the rest also in caves
 	/** One turn on the spot, as far as something around is still unknown. */
 	private void around() { BlockPos h = j.feet().above(); float yaw = heading.toYRot(); for (int i = 0; i < 4; i++) { Direction d = Direction.fromYRot(yaw + 90 * i); boolean news = false; for (int k = 1; k < 9 && !news; k++) { BlockPos q = h.relative(d, k); if (s.solid(q)) break; news = !s.knows(q) || !s.knows(q.relative(d.getClockWise(), k / 2)) || !s.knows(q.relative(d.getCounterClockWise(), k / 2)) || !s.knows(q.below(2)); } if (news) { j.turn(yaw + 90 * i, 18, 40, 3); j.ticks(2); } } }
 	/** The edge of what is known: open ground here, unknown beside it. */

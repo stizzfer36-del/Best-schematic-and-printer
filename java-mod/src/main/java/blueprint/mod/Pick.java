@@ -32,13 +32,9 @@ final class Pick {
 	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
 	// ---- tools ----
-	static int level(ItemStack t, ResourceKey<Enchantment> of) { for (var e : t.getEnchantments().entrySet()) if (e.getKey().is(of)) return e.getIntValue(); return 0; }
-	/** Ticks to break this block with this tool, standing on the ground: the game's own formula, hardness times 30 (or 100 with the wrong tool) over the speed, and the 5 ticks it waits before the next one. */
-	int ticks(ItemStack t, BlockState b) {
-		float hard = b.getDestroySpeed(j.level, BlockPos.ZERO); if (hard < 0) return 1 << 20; if (hard == 0) return 1; float v = t.getDestroySpeed(b); int e = level(t, Enchantments.EFFICIENCY); if (v > 1 && e > 0) v += e * e + 1; var p = j.mc.player;
-		if (p.hasEffect(MobEffects.HASTE)) v *= 1 + .2f * (p.getEffect(MobEffects.HASTE).getAmplifier() + 1); if (p.hasEffect(MobEffects.MINING_FATIGUE)) v *= .3f; v *= (float) p.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
-		double step = v / hard / (!b.requiresCorrectToolForDrops() || t.isCorrectToolForDrops(b) ? 30 : 100); return step >= 1 ? 1 : (int) Math.ceil(1 / step) + 5;
-	}
+	static int level(ItemStack t, ResourceKey<Enchantment> of) { return Game.level(t, of); }
+	/** Ticks to break this block with this tool, standing on the ground and dry, as a plan assumes: the game's own formula (Game.ticks). */
+	int ticks(ItemStack t, BlockState b) { return Game.ticks(j.mc.player, t, b, j.level); }
 	/** Where in the bag the best tool for this block is. -1: none that gives the drop. For what drops more with Fortune the tool with the most of it, otherwise the fastest. */
 	int tool(BlockState b) {
 		var l = j.bag(); int best = -1; double top = 1e9; boolean rich = Ore.of(b) != null; 
@@ -93,7 +89,7 @@ final class Pick {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
 				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
 				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { j.release(attack); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
-				j.say("dig", Printer.name(b)); int limit = torch ? 20 : ticks(b) * 2 + 60;
+				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }

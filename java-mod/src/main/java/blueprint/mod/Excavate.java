@@ -209,7 +209,7 @@ final class Excavate {
 				if (t >= 0 && t != at) { j.release(attack); if (!pick.take(t)) return false; }
 				Pick.Aim a = pick.see(p); if (a == null) return false;
 				j.say("excavate", Printer.name(b) + " at " + p.toShortString());
-				int limit = Math.min(900, pick.ticks(j.mc.player.getMainHandItem(), b) * 2 + 60);
+				int limit = Math.min(900, Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60);
 				for (int n = 0, off = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw(), a.pitch()); boolean on = pick.hit(p); j.set(attack, on); j.tick();
 					if (!on && ++off > 25) { off = 0; a = pick.see(p); if (a == null) return false; }
