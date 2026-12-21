@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.plan.Cookbook;
 import java.util.*;
+import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
@@ -22,7 +23,8 @@ final class GameBook implements Cookbook {
 		int now = known == null ? -1 : known.size();
 		if (last == null || level != j.level || stamp != now) {
 			GameBook b = new GameBook();
-			SlotDisplayContext c = SlotDisplayContext.fromLevel(j.level);
+			if (last != null && level == j.level) b.failed.putAll(last.failed); // a server's book grows with every new thing in the bag: what did not work still does not
+			ContextMap c = SlotDisplayContext.fromLevel(j.level);
 			int n = 0;
 			if (known == null) {
 				for (var holder : j.mc.getSingleplayerServer().getRecipeManager().getRecipes()) {
@@ -49,8 +51,6 @@ final class GameBook implements Cookbook {
 		if (plain == null) { GameBook b = new GameBook(); for (Recipe r : Recipes.builtIn()) b.addIfNone(r); plain = b; }
 		return plain;
 	}
-	/** The first way in the grid, or null. */
-	Recipe craft(String item) { return ways(item).stream().filter(r -> r.at() != At.FURNACE).findFirst().orElse(null); }
 	/** The nine cells of the table, null where nothing lies. Of several that would do, the one there is most of; the first when there is none. */
 	static List<String> nine(Recipe r, java.util.function.ToIntFunction<String> have) {
 		String[] out = new String[9];
@@ -73,7 +73,7 @@ final class GameBook implements Cookbook {
 	/** Did not work here: the server refused it, or the grid stayed empty. */
 	private final Map<Recipe, Integer> failed = new HashMap<>();
 
-	private void add(RecipeDisplay d, SlotDisplayContext c) {
+	private void add(RecipeDisplay d, ContextMap c) {
 		Set<Item> done = new HashSet<>();
 		for (ItemStack made : d.result().resolveForStacks(c)) {
 			if (made.isEmpty() || !done.add(made.getItem()) || done.size() > 4) continue;
@@ -88,7 +88,7 @@ final class GameBook implements Cookbook {
 		if (l.stream().noneMatch(o -> (o.at() == At.FURNACE) == oven)) l.add(r);
 	}
 	/** Null: made in some other way (smithing, stone cutter, another furnace). */
-	static Recipe read(RecipeDisplay d, SlotDisplayContext c, String out, int yield) {
+	static Recipe read(RecipeDisplay d, ContextMap c, String out, int yield) {
 		if (d instanceof ShapedCraftingRecipeDisplay s) {
 			List<List<String>> in = new ArrayList<>();
 			for (var x : s.ingredients()) in.add(options(x.resolveForStacks(c), false));
@@ -101,7 +101,7 @@ final class GameBook implements Cookbook {
 		if (d instanceof ShapelessCraftingRecipeDisplay s) {
 			List<List<String>> in = new ArrayList<>();
 			for (var x : s.ingredients()) in.add(options(x.resolveForStacks(c), false));
-			if (in.size() > 9) return null;
+			if (in.size() > 9 || in.contains(List.of())) return null; // an ingredient the game names nothing for
 			boolean bag = in.size() <= 4 && one(in);
 			List<List<String>> cells = new ArrayList<>(Collections.nCopies(bag ? 4 : 9, List.of()));
 			for (int i = 0; i < in.size(); i++) cells.set(i, in.get(i));

@@ -33,6 +33,24 @@ public interface Cookbook {
 
 	/** The ways to make it, the most usual first. Empty: it can only be found, bought or fetched. */
 	List<Recipe> ways(String item);
+	/** Is one of the ingredients itself only another shape of the item, whichever kind is taken: ingots from their block, a black bed from a white one? */
+	default boolean round(Recipe r) {
+		for (List<String> any : r.parts().keySet())
+			if (any.stream().allMatch(o -> ways(o).stream().anyMatch(b -> b.cells().stream().anyMatch(c -> c.contains(r.out()))))) return true;
+		return false;
+	}
+	/** The way in the grid to name when only one can be named: the first that does not start from the thing in another shape. Null: there is none. */
+	default Recipe craft(String item) {
+		Recipe first = null;
+		for (Recipe r : ways(item)) {
+			if (r.at() == At.FURNACE) continue;
+			if (!round(r)) return r;
+			if (first == null) first = r;
+		}
+		return first;
+	}
+	/** Found, not made: there is no recipe, or only the one that takes a block of it apart again. */
+	default boolean basic(String item) { return ways(item).stream().allMatch(r -> r.yield() > 1 && r.cells().stream().filter(c -> !c.isEmpty()).count() == 1 && round(r)); }
 	default int stack(String item) { return 64; }
 	/** Seconds one set takes, without getting the ingredients. */
 	default double seconds(Recipe r) {

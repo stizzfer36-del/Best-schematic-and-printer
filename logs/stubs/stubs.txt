@@ -95,3 +95,12 @@ public interface FormattedText {}
 ### net.minecraft.core.component
 public interface DataComponentHolder {}
 public interface DataComponentType<T> {}
+### net.minecraft.util.context
+public class ContextMap {}
+### net.minecraft.world.item.crafting.display
+public interface SlotDisplay { default java.util.List<net.minecraft.world.item.ItemStack> resolveForStacks(net.minecraft.util.context.ContextMap c){return null;} default net.minecraft.world.item.ItemStack resolveForFirstStack(net.minecraft.util.context.ContextMap c){return null;} }
+public class SlotDisplayContext { public static net.minecraft.util.context.ContextMap fromLevel(net.minecraft.world.level.Level l){return null;} }
+public interface RecipeDisplay { SlotDisplay result(); SlotDisplay craftingStation(); }
+public abstract class ShapedCraftingRecipeDisplay implements RecipeDisplay { public int width(){return 0;} public int height(){return 0;} public java.util.List<SlotDisplay> ingredients(){return null;} }
+public abstract class ShapelessCraftingRecipeDisplay implements RecipeDisplay { public java.util.List<SlotDisplay> ingredients(){return null;} }
+public abstract class FurnaceRecipeDisplay implements RecipeDisplay { public SlotDisplay ingredient(){return null;} public SlotDisplay fuel(){return null;} }

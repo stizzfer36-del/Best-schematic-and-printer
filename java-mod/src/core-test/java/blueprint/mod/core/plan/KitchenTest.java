@@ -51,7 +51,9 @@ public final class KitchenTest {
 		p = plan("iron_block 1", "iron_ingot 4 raw_iron 5");
 		same(5, step(p, "iron_ingot").sets(), "the block from ingots, five of them smelted");
 		p = plan("iron_ingot 12 iron_block 1", "iron_block 2");
-		same(1, p.steps().size(), "one block opened, the other stays: " + p.steps());
+		same(of("raw_iron 3"), p.raw(), "one block opened, the other stays, the last three are smelted and not taken from a block nobody can get: " + p.steps());
+		p = plan("iron_ingot 100", "iron_block 5 iron_nugget 90 raw_iron 20");
+		same(of("raw_iron 25"), p.raw(), "all that is there is used, only the rest is dug: " + p.steps());
 		p = plan("iron_block 1 iron_nugget 4", "iron_ingot 10");
 		that(p.ready(), "block and nuggets from ten ingots");
 		p = plan("iron_ingot 1", "iron_nugget 9");
@@ -66,6 +68,14 @@ public final class KitchenTest {
 		same(2, p.steps().size(), "five of oak, three of birch");
 		p = plan("crafting_table 1", "oak_planks 3 birch_planks 3");
 		same(of("oak_log 1"), p.raw(), "three and three do not make a table of one kind: one log more");
+		// no trees anywhere: the planks of two kinds are still two chests, and nobody is sent out for a chest
+		java.util.function.ToDoubleFunction<String> bare = i -> i.endsWith("_log") ? Double.POSITIVE_INFINITY : i.equals(id("raw_iron")) ? 60 : 3600;
+		p = Kitchen.plan(of("chest 2"), of("oak_planks 8 birch_planks 8"), BOOK, bare);
+		that(p.ready(), "one chest of each: " + p);
+		p = Kitchen.plan(of("stick 64"), of("oak_log 2 birch_log 6"), BOOK, bare);
+		that(p.ready(), "logs of two kinds: " + p);
+		p = Kitchen.plan(of("iron_ingot 100"), of(""), BOOK, bare);
+		same(of("raw_iron 100"), p.raw(), "a block is no cheaper for being made of ingots");
 		p = plan("crafting_table 1", "birch_planks 4 oak_planks 64");
 		same(of("birch_planks 4"), p.steps().getFirst().uses(), "the small rest is used up first");
 		p = plan("crafting_table 1", "birch_log 1");
@@ -114,6 +124,18 @@ public final class KitchenTest {
 		that(way.get(0).takes(one) && !way.get(1).takes(one) && !way.get(2).takes(one), "ingots from the block, not from nuggets");
 		var sticks = BOOK.ways(id("stick")).getFirst();
 		that(sticks.takes(Arrays.asList(id("birch_planks"), null, null, id("birch_planks"))) && !sticks.takes(List.of(id("birch_planks"))) && !sticks.takes(List.of(id("oak_log"), id("oak_log"))), "any planks, two of them");
+
+		// one way to name for each thing, when only one can be named
+		Cookbook dyes = i -> switch (i) {
+			case "white_bed", "black_bed" -> List.of(new Cookbook.Recipe(i, 1, At.TABLE, List.of(List.of(i.equals("white_bed") ? "black_bed" : "white_bed"), List.of("dye"))), new Cookbook.Recipe(i, 1, At.TABLE, List.of(List.of("wool"), List.of("planks"))));
+			case "wheat" -> List.of(new Cookbook.Recipe(i, 9, At.BAG, List.of(List.of("hay"))));
+			case "hay" -> List.of(new Cookbook.Recipe(i, 1, At.TABLE, Collections.nCopies(9, List.of("wheat"))));
+			default -> List.of();
+		};
+		that(dyes.craft("black_bed").takes(List.of("wool", "planks")), "a bed of wool, not of another bed");
+		that(dyes.basic("wheat") && dyes.basic("dye") && !dyes.basic("hay") && !dyes.basic("black_bed"), "wheat is grown, hay is made of it");
+		that(dyes.craft("wheat") != null && dyes.craft("dye") == null, "the only way there is, or none");
+		same(Map.of("wheat", 9), Kitchen.plan(Map.of("hay", 1), Map.of(), dyes, i -> dyes.basic(i) ? 5 : Double.POSITIVE_INFINITY).raw(), "down to what is found");
 
 		// pick one kind for a goal that says "any"
 		same(id("birch_planks"), Kitchen.pick(ids(PLANKS), 4, of("birch_planks 5 oak_planks 64"), BOOK, SmallBook::effort), "enough of the smaller rest");
@@ -173,7 +195,8 @@ public final class KitchenTest {
 			big.put("i" + i, ways);
 		}
 		Cookbook large = i -> big.getOrDefault(i, List.of());
-		long t = System.nanoTime();
+		var clock = java.lang.management.ManagementFactory.getThreadMXBean(); // other programs on the machine do not count
+		long t = clock.getCurrentThreadCpuTime();
 		for (int n = 0; n < 20; n++) {
 			Map<String, Integer> have = new HashMap<>();
 			for (int i = 0; i < 30; i++) have.put("i" + r.nextInt(1600), 64);
@@ -182,7 +205,7 @@ public final class KitchenTest {
 			Map<String, Integer> bag = cook(q, have);
 			goal.forEach((i, k) -> that(bag.getOrDefault(i, 0) >= k, "large book: " + i));
 		}
-		double each = (System.nanoTime() - t) / 20e6;
+		double each = (clock.getCurrentThreadCpuTime() - t) / 20e6;
 		that(each < 500, "a plan from a large book took " + each + " ms");
 		System.out.println("  a plan from 1500 items: " + Math.round(each) + " ms");
 		done(KitchenTest.class);
