@@ -10,6 +10,8 @@ public interface BlueprintEdits extends BlueprintReads {
 	/** A pattern from recordings(), this many times side by side: 1, 2, 4 or 8. */
 	Result loadRecording(String name, int repeats, Position origin);
 	Result moveTo(Position origin);
+	/** Puts it where BlueprintApi.compareSites found a place. */
+	Result useSite(SiteView site);
 	Result rotate(int quarterTurns);
 	/** none, x or z. */
 	Result mirror(String axis);

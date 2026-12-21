@@ -14,6 +14,11 @@ public interface BlueprintReads {
 	/** A block of the blueprint and what stands there now. */
 	record CellView(Position at, String wanted, String now) {}
 
+	/** A place and a turn for the blueprint. rotation and mirror as in BlueprintView. seconds: digging, filling and walking there. present: where it lies now. */
+	record SiteView(Position origin, int rotation, String mirror, double seconds, String why, String warning, boolean present) {}
+	/** What a repair would do. set: turned or set otherwise by a click. replace: wrong blocks to take out. clear: extra ones. left: what stays, by the reason. needs: by item, what has to be there for it. */
+	record DamageView(int missing, int set, int replace, int clear, int unseen, Map<String, Integer> left, Map<String, Integer> needs) { public DamageView { left = Map.copyOf(left); needs = Map.copyOf(needs); } }
+
 	/** Files in the blueprints folder. */
 	List<String> files();
 	/** Null when none is loaded. */

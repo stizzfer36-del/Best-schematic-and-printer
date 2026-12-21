@@ -172,6 +172,23 @@ public final class Printer {
 			return l.isEmpty() ? "no place to compare" : "compared: best " + l.getFirst().line();
 		});
 	}
+	/** What comes out of a finished farm, or what is missing (Commission.run). It watches from where the player stands. */
+	boolean tryOut(Placement p) { return look(j -> Commission.run(j, p)); }
+	/** Whether every part of a machine moves as designed, watched for so many seconds. */
+	boolean tryParts(Placement p, int seconds) { return look(j -> Commission.verify(j, p, seconds)); }
+	/** Where the items that start here get stuck on their way. to and p may be null. */
+	boolean follow(Placement p, BlockPos from, BlockPos to) { return look(j -> Commission.trace(j, p, from, to)); }
+	/** An errand that changes nothing: it only looks, and opens marked chests. The answer is also told to the menu and the command inbox. */
+	private boolean look(java.util.function.Function<Job, String> f) {
+		return errand(null, j -> {
+			j.shopping = false;
+			j.caring = false;
+			j.home = j.feet();
+			String end = f.apply(j);
+			j.later(() -> { MenuScreen.say(List.of(end)); CommandInbox.log("farm: " + end); });
+			return end;
+		});
+	}
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
 	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
 	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, pl == null); if (!ok) errand = null; return ok; }

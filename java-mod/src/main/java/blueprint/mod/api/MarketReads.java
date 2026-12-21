@@ -15,6 +15,13 @@ public interface MarketReads {
 	/** kind: buy, sell, list, order... money: negative went out. */
 	record ReceiptView(long at, String kind, String item, int count, double money, String job, String note) {}
 
+	/** way: shop (the server's /sell), auction (a listing of one stack) or order (somebody asked for it). each: the price of one, 0 when it has to be tried. net: for count pieces after fees. chance: how likely the money comes soon. can: a plugin can start it (TradeApi.sellSurplus). */
+	record SaleView(String way, int count, double each, double net, double chance, boolean can, String why) {}
+	/** price: for the whole stack, 0 when it is not known. */
+	record ListingView(long at, String item, int count, double price) {}
+	/** otherwise: what came and went in between for other reasons, as far as it is in the books. asked: the prices of all listings since then. came: what they brought, never more than asked. */
+	record ProceedsView(double before, double now, double otherwise, double asked, double came) {}
+
 	/** Null when the shop may be used here, otherwise why not. */
 	String closed();
 	/** Null when this item was never on a page. The first call after new pages may still give the old answer; pricesReady says when. */
@@ -29,6 +36,16 @@ public interface MarketReads {
 	List<OfferView> offers();
 	List<String> answer();
 	List<ReceiptView> receipts(long sinceMillis, int most);
+	/** What the bag holds that nothing needs and that may be sold: not the loaded blueprint, no queued build, nobody's reserve, no tools, food or basic stock. Empty while surplusReady() is false. */
+	Map<String, Integer> surplus();
+	/** False while a large blueprint is still being counted. */
+	boolean surplusReady();
+	/** The ways to turn so many of it into money, the best first. */
+	List<SaleView> ways(String item, int count);
+	/** The stacks this mod put up in the auction house since then, oldest first. Whether one was sold only shows in the balance: proceeds(). */
+	List<ListingView> listings(long sinceMillis);
+	/** Compares the balance before the first listing since then with the latest one. Null when nothing was listed, or the balance was not read both before and after: TradeApi.askBalance. */
+	ProceedsView proceeds(long sinceMillis);
 	/** How the shop of this server works, as far as the player showed it or it was found out. */
 	List<String> learned();
 }

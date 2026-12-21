@@ -23,6 +23,9 @@ public final class Scale {
 	}
 	private static String bare(String s) { return s == null ? "" : s.startsWith("minecraft:") ? s.substring(10) : s; }
 
+	/** How many more modules pay now. One at a time: only the next measurement and the next sales show whether the market takes more. */
+	public static int more(Answer a) { return a.next == Next.MODULE ? 1 : 0; }
+
 	public static Answer next(Facts f) {
 		if (!(f.perHour > 0)) return new Answer(Next.UNKNOWN, "its output was never measured: check the farm first", Double.NaN, Double.NaN);
 		double grow = f.perHour - f.sold, full = f.room <= 0 ? Double.NaN : grow <= 0 ? Double.POSITIVE_INFINITY : Math.max(0, f.room - f.used) / f.perHour, pay = f.price > 0 && f.cost >= 0 ? f.cost / (f.perHour * f.price) : Double.NaN;

@@ -2,7 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.api.*;
 import blueprint.mod.api.PluginValues.Result;
-import blueprint.mod.core.market.Ledger;
+import blueprint.mod.core.market.*;
 import blueprint.mod.core.run.Allowance;
 import blueprint.mod.shop.Shopper;
 import java.io.IOException;
@@ -92,6 +92,47 @@ final class ApiMarket implements MarketApi, TradeApi {
 		var kinds = EnumSet.of(Ledger.Kind.BUY, Ledger.Kind.SELL, Ledger.Kind.LIST, Ledger.Kind.ORDER, Ledger.Kind.CANCEL, Ledger.Kind.FEE);
 		var l = Mind.ledger.since(sinceMillis).stream().filter(e -> kinds.contains(e.kind())).toList();
 		return l.subList(Math.max(0, l.size() - most), l.size()).stream().map(e -> new ReceiptView(e.at(), e.kind().name().toLowerCase(Locale.ROOT), e.item(), e.n(), e.money(), e.job(), e.note())).toList();
+	}
+	// ---- what may go, and what listings brought ----
+	/** Null: a large blueprint is still being counted. */
+	private Map<String, Integer> spare() {
+		c.player();
+		var need = ApiBlueprint.need(c.mc);
+		var later = Tasks.eachBuild(c.mc);
+		if (need == null || later == null) return null;
+		Map<String, Integer> plain = new LinkedHashMap<>();
+		for (ItemStack s : c.player().getInventory().getNonEquipmentItems()) if (!s.isEmpty() && ApiKit.plain(s)) plain.merge(ApiKit.id(s.getItem()), s.getCount(), Integer::sum);
+		Map<String, Integer> m = Surplus.of(plain, need, later.values(), id -> Mind.reserve.byOthers(null, id)); // a queued build that holds its own already counts twice: rather too little than too much is sold
+		m.keySet().removeIf(id -> !Economy.sellable(id));
+		return m;
+	}
+	@Override public Map<String, Integer> surplus() { var m = spare(); return m == null ? Map.of() : Collections.unmodifiableMap(m); }
+	@Override public boolean surplusReady() { return spare() != null; }
+	private static List<Exit.Offer> exits(String id, int n) {
+		Double shop = null;
+		boolean shut = false;
+		for (Ledger.Entry e : Mind.ledger.all()) if (id.equals(e.item())) { // the latest word on /sell counts
+			if (e.kind() == Ledger.Kind.SELL && "/sell".equals(e.note()) && e.n() != 0) { shop = e.money() / Math.abs(e.n()); shut = false; }
+			else if (e.kind() == Ledger.Kind.LOSS && e.note() != null && e.note().contains("/sell")) shut = true;
+		}
+		return Exit.routes(id, n, Math.max(1, new ItemStack(ApiKit.item(id)).getMaxStackSize()), shop, shut, Market.past(place()).get(id), Fees.ASSUMED, true, System.currentTimeMillis());
+	}
+	@Override public List<SaleView> ways(String item, int count) {
+		c.check();
+		return exits(ApiKit.id(ApiKit.item(item)), ApiKit.in(count, 1, 100_000, "count")).stream().map(o -> {
+			boolean here = o.route() == Exit.Route.AUCTION;
+			return new SaleView(o.route().name().toLowerCase(Locale.ROOT), o.n(), o.unit(), o.net(), o.chance(), here && closed0() == null, o.route() == Exit.Route.SHOP ? o.why() + "; only the built-in ocean workflow carries it out" : o.why());
+		}).toList();
+	}
+	private static String closed0() { return BlueprintMod.shop.why(); }
+	@Override public List<ListingView> listings(long sinceMillis) {
+		c.check();
+		return Mind.ledger.since(sinceMillis).stream().filter(e -> e.kind() == Ledger.Kind.LIST).map(e -> new ListingView(e.at(), e.item(), Math.abs(e.n()), Proceeds.asked(e))).toList();
+	}
+	@Override public ProceedsView proceeds(long sinceMillis) {
+		c.check();
+		var t = Proceeds.since(Mind.ledger.all(), sinceMillis);
+		return t == null ? null : new ProceedsView(t.before(), t.now(), t.booked(), t.asked(), t.came());
 	}
 	@Override public List<String> learned() { c.check(); return List.copyOf(BlueprintMod.shop.learned()); }
 
@@ -205,6 +246,33 @@ final class ApiMarket implements MarketApi, TradeApi {
 		MarketActions.ahList(ApiKit.id(it), price);
 		started.run();
 		return ApiKit.ok(stack, "started");
+	}
+	@Override public Result sellSurplus(String item) {
+		String no = notNow(), only = item == null || item.isBlank() ? "" : ApiKit.id(ApiKit.item(item));
+		if (no != null) return ApiKit.no(no);
+		var spare = spare();
+		if (spare == null) return ApiKit.no("the blueprint is still being counted: ask again");
+		if (!only.isEmpty()) spare.keySet().retainAll(Set.of(only));
+		if (spare.isEmpty()) return ApiKit.no(only.isEmpty() ? "nothing in the bag is to spare" : "none of it is to spare, or it is never sold");
+		Exit.Offer best = null;
+		int stack = 0;
+		boolean priced = false;
+		for (var e : spare.entrySet()) {
+			int n = 0;
+			for (ItemStack s : c.player().getInventory().getNonEquipmentItems()) if (!s.isEmpty() && s.getCount() <= e.getValue() && ApiKit.id(s.getItem()).equals(e.getKey()) && ApiKit.plain(s)) n = Math.max(n, s.getCount());
+			for (Exit.Offer o : exits(e.getKey(), Math.max(1, n))) {
+				if (o.route() != Exit.Route.AUCTION || !(o.net() > 0)) continue;
+				priced = true;
+				if (n > 0 && (best == null || o.worth() > best.worth())) { best = o; stack = n; }
+			}
+		}
+		if (best == null) return ApiKit.no(priced ? "every stack of it is larger than what is to spare: split one first" : "no price was seen for it: open its page in the auction house once, then ask again");
+		double price = Math.floor(best.unit() * stack * 100) / 100;
+		if (price >= 100) price = Math.floor(price);
+		if (!priced(price)) return ApiKit.no("it is worth too little to be listed");
+		MarketActions.ahList(best.item(), price, stack);
+		started.run();
+		return ApiKit.ok(stack, best.item() + " for " + Shopper.money(price));
 	}
 	private static boolean priced(double v) { return v > 0 && v < Long.MAX_VALUE && Double.parseDouble(Sell.plain(v)) == v; }
 }

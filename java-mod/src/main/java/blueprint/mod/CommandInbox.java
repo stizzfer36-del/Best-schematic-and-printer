@@ -38,6 +38,11 @@ import net.minecraft.world.phys.AABB;
  *   @shop status / @status             -> write current mod state into replies.log
  *   @screen / @close                   -> describe or close the open screen
  *   @printer stop                      -> stop the Printer
+ *   @site compare [radius] | @site list | @site use <number> | @site ground
+ *                                      -> the best place for the loaded blueprint, put it there, dig the ground out of its way
+ *   @repair [extras]                   -> take wrong blocks out and put in what is missing; extras: also what stands in the blueprint's air
+ *   @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost of one more] | list
+ *                                      -> what the finished farm of the loaded blueprint gives, whether it moves, where items get stuck, whether one more pays
  *   @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
  *                                      -> what the mod knows, for a program outside: one line "api <word> <JSON>"; reads only
  * Empty lines and lines starting with # are ignored. Replies are written to config/blueprintmod/replies.log.
@@ -45,7 +50,7 @@ import net.minecraft.world.phys.AABB;
  */
 public final class CommandInbox {
 	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
-	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
+	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
 	private CommandInbox() {}
@@ -165,7 +170,9 @@ public final class CommandInbox {
 				}
 				case "commands" -> reply(commandTree());
 				case "diag" -> reply(WorkflowPlugins.diagnose(mc) + (Workflow.active() ? " | " + Workflow.diagnose(mc) : ""));
-				case "site" -> { SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, mc.player == null ? 0 : mc.player.blockPosition().getY()); reply("site ok=" + r.ok() + " why=" + r.why() + " originDy=" + r.originDy() + " standable=" + r.standable() + " loaded=" + r.loaded()); }
+				case "repair" -> begun(mc, "repair", () -> BlueprintMod.printer.repair(BlueprintMod.placement, a.length > 1 && a[1].equalsIgnoreCase("extras")));
+				case "farm" -> farm(mc, a);
+				case "site" -> { if (a.length > 1) { site(mc, a); return; } SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, mc.player == null ? 0 : mc.player.blockPosition().getY()); reply("site ok=" + r.ok() + " why=" + r.why() + " originDy=" + r.originDy() + " standable=" + r.standable() + " loaded=" + r.loaded()); }
 				case "workflow" -> {
 					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
 					if (sub.equals("start") || sub.equals("resume")) reply(WorkflowPlugins.startOrResume() ? "workflow started: " + WorkflowPlugins.statusLine() : "workflow did not start: " + WorkflowPlugins.statusLine());
@@ -189,6 +196,39 @@ public final class CommandInbox {
 				default -> reply("! unknown @ action: " + cmd);
 			}
 		} catch (Throwable t) { reply("! @ action failed: " + t); }
+	}
+
+	/** Starts an errand, with the same gates as the menu's button. */
+	private static void begun(Minecraft mc, String what, java.util.function.BooleanSupplier start) {
+		if (BlueprintMod.placement == null) { reply("! " + what + ": no blueprint is loaded"); return; }
+		if (BlueprintMod.busy()) { reply("! " + what + ": another job is active"); return; }
+		if (mc.gui.screen() != null) { reply("! " + what + ": a screen is open"); return; }
+		reply(start.getAsBoolean() ? what + " started" : "! " + what + " did not start: " + BlueprintMod.printer.status);
+	}
+	private static void site(Minecraft mc, String[] a) {
+		switch (a[1].toLowerCase(Locale.ROOT)) {
+			case "compare" -> { int r = whole(a, 2, Site.RADIUS, 96); begun(mc, "site compare", () -> Site.compare(BlueprintMod.placement, r)); }
+			case "list" -> reply("site: " + String.join(" | ", Site.lines()));
+			case "use" -> { int n = whole(a, 2, 1, 99); reply(BlueprintMod.busy() ? "! site use: another job is active" : "site: " + Site.use(n)); }
+			case "ground" -> begun(mc, "site ground", () -> BlueprintMod.printer.prepare(BlueprintMod.placement));
+			default -> reply("! usage @site | @site compare [radius] | @site list | @site use <number> | @site ground");
+		}
+	}
+	private static BlockPos place(String[] a, int i) { return a.length < i + 3 ? null : new BlockPos(Integer.parseInt(a[i]), Integer.parseInt(a[i + 1]), Integer.parseInt(a[i + 2])); }
+	private static void farm(Minecraft mc, String[] a) {
+		Placement p = BlueprintMod.placement;
+		switch (a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "") {
+			case "check" -> begun(mc, "farm check", () -> BlueprintMod.printer.tryOut(p));
+			case "parts" -> { int s = ApiKit.in(whole(a, 2, 120, 900), 20, 900, "seconds"); begun(mc, "farm parts", () -> BlueprintMod.printer.tryParts(p, s)); }
+			case "trace" -> {
+				BlockPos from = place(a, 2), to = place(a, 5);
+				if (from == null) { reply("! usage @farm trace <x y z> [x y z]"); return; }
+				begun(mc, "farm trace", () -> BlueprintMod.printer.follow(p, from, to));
+			}
+			case "scale" -> reply("farm: " + Commission.scale(p, a.length > 2 ? ApiKit.id(ApiKit.item(a[2])) : "", a.length > 3 ? Double.parseDouble(a[3]) : Double.NaN, Commission.AWAY).text());
+			case "list" -> reply("farms: " + String.join(" | ", Commission.known()));
+			default -> reply("! usage @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost] | list");
+		}
 	}
 
 	private static ApiContext reads; private static ApiWorld seen; private static ApiMe me; private static ApiMarket market; private static ApiBlueprint plan; private static ApiMemory memory;

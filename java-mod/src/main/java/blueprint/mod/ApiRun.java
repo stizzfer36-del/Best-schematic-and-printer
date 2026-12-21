@@ -68,14 +68,20 @@ final class ApiRun implements RunActions, RunControl {
 	@Override public void breathe() { c.act().breathe(); }
 
 	// ---- the queue ----
+	/** The entry at work: a project's jobs go their own way, so it need not be the first. -1: none. */
+	private static int at() {
+		var a = Tasks.active;
+		if (a != null) for (int i = 0; i < Tasks.queue.size(); i++) if (Tasks.queue.get(i).project == a.project) return i;
+		return -1;
+	}
 	private static TaskView view(int i) {
 		Tasks.Task t = Tasks.queue.get(i);
-		return new TaskView(i, t.kind.name().toLowerCase(Locale.ROOT), t.item == null ? "" : ApiKit.id(t.item), t.amount, t.priority, t.reps, t.label(), t == Tasks.active);
+		return new TaskView(i, t.kind.name().toLowerCase(Locale.ROOT), t.item == null ? "" : ApiKit.id(t.item), t.amount, t.priority, t.reps, t.label(), i == at());
 	}
 	static List<TaskView> queue() { List<TaskView> l = new ArrayList<>(); for (int i = 0; i < Tasks.queue.size(); i++) l.add(view(i)); return List.copyOf(l); }
 	@Override public List<TaskView> tasks() { c.check(); return queue(); }
-	@Override public TaskView currentTask() { c.check(); return Tasks.queue.isEmpty() || Tasks.active == null && !Tasks.running ? null : view(0); }
-	@Override public TaskView nextTask() { c.check(); int i = Tasks.active == null && !Tasks.running ? 0 : 1; return i < Tasks.queue.size() ? view(i) : null; }
+	@Override public TaskView currentTask() { c.check(); return Tasks.queue.isEmpty() || Tasks.active == null && !Tasks.running ? null : view(Math.max(0, at())); }
+	@Override public TaskView nextTask() { c.check(); int i = Tasks.active == null && !Tasks.running || at() > 0 ? 0 : 1; return i < Tasks.queue.size() ? view(i) : null; }
 	private String busy() { String no = c.stopped(); return no != null ? no : Tasks.running || Tasks.active != null ? "the queue is running" : null; }
 	@Override public Result addTask(String kind, String item, int amount, int priority, int repeats, Position chest) {
 		c.player();
@@ -100,6 +106,7 @@ final class ApiRun implements RunActions, RunControl {
 		if (no != null) return ApiKit.no(no);
 		if (number < 0 || number >= Tasks.queue.size()) return ApiKit.no("no task of that number");
 		Tasks.queue.remove(number);
+		Projects.changed();
 		return ApiKit.ok(1, "");
 	}
 	@Override public Result setPriority(int number, int priority) {
@@ -119,7 +126,7 @@ final class ApiRun implements RunActions, RunControl {
 		if (no != null) return ApiKit.no(no);
 		if (MarketActions.busy()) return ApiKit.no("a trade is running");
 		if (Tasks.queue.isEmpty()) return ApiKit.no("the queue is empty");
-		Tasks.running = true;
+		Tasks.go();
 		queueStarted.run();
 		return ApiKit.ok(Tasks.queue.size(), "");
 	}
