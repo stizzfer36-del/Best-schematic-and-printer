@@ -32,7 +32,7 @@ final class HudPanel {
 	static String cut(Font f, String s, int w) { return f.width(s) <= w ? s : f.plainSubstrByWidth(s, w - f.width("...")) + "..."; }
 
 	private void work(Minecraft mc, Placement p) {
-		lines.clear(); health = mc.player.getHealth(); food = mc.player.getFoodData().getFoodLevel(); totems = count(mc.player.getInventory(), Items.TOTEM_OF_UNDYING); if (p == null) { head = "Printer ON"; Miner m = printer.miner(); right = m == null ? "" : "Stop: " + stopKey.getTranslatedKeyMessage().getString(); if (m != null) { head = "Mining"; needs = ""; icons.clear(); for (String s : m.lines()) lines.add(new Text(s, WHITE)); String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), GREY)); } return; }
+		lines.clear(); if(Tasks.running)lines.add(new Text(Tasks.hud(),WHITE)); health = mc.player.getHealth(); food = mc.player.getFoodData().getFoodLevel(); totems = count(mc.player.getInventory(), Items.TOTEM_OF_UNDYING); if (p == null) { head = "Printer ON"; Miner m = printer.miner(); right = m == null ? "" : "Stop: " + stopKey.getTranslatedKeyMessage().getString(); if (m != null) { head = "Mining"; needs = ""; icons.clear(); for (String s : m.lines()) lines.add(new Text(s, WHITE)); String d = printer.doing; if (!d.isEmpty()) lines.add(new Text(Character.toUpperCase(d.charAt(0)) + d.substring(1), GREY)); } return; }
 		if (changes != ghost.changes) {
 			changes = ghost.changes; done = ghost.count(Placement.Diff.CORRECT); all = p.visible.size(); bottom = p.minY; left = new int[Math.max(0, p.maxY - p.minY + 1)]; for (int i = 0; i < left.length; i++) left[i] = ghost.missingAt(bottom + i);
 		}

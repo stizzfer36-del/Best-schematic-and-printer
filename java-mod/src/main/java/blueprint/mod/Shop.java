@@ -128,7 +128,7 @@ public final class Shop {
 	public boolean showing() { return teacher != null; }
 	/** Watches the player buy one thing himself. Does nothing on its own meanwhile. */
 	public void showing(boolean yes) {
-		if (!yes && teacher != null) keep(teacher); open(); if (!yes) { if (teacher != null) { teacher = null; hearing = false; } return; } if (why() != null || printer.on()) { answer = List.of("Not possible: " + (why() != null ? why() : "the Printer is on")); return; } hands.j = null; hands.fresh(); hearing = true; teacher = new Teacher(hands, known); answer = List.of("Close this and buy one cheap thing yourself, from the first command on. I only watch.");
+		if (!yes && teacher != null) keep(teacher); open(); if (!yes) { if (teacher != null) { teacher = null; hearing = false; } return; } if (why() != null || printer.on()) { answer = List.of("Not possible: " + (why() != null ? why() : "the Printer is on")); return; } hands.j = null; hands.fresh(); hearing = true; teacher = new Teacher(hands, known); answer = List.of("Buy one cheap item. Shop commands, menu labels, clicks and recognised form values are saved locally.");
 	}
 
 	/** Everything he did while it watched goes into the file of this server, the last five times. */
@@ -144,7 +144,7 @@ public final class Shop {
 	void abandon() { Minecraft mc = Minecraft.getInstance(); if (hearing && hands.j != null) { Screen s = mc.gui.screen(); boolean mine = owns(s); hearing = false; hands.j = null; write("stopped", printer.status); if (mine && mc.isSameThread() && mc.player != null) hands.away(); } }
 	void register() {
 		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (hearing) hands.hear(m, !overlay); }); ClientReceiveMessageEvents.TITLE.register(m -> { if (hearing) hands.hear(m, false); }); ClientReceiveMessageEvents.SUBTITLE.register(m -> { if (hearing) hands.hear(m, false); });
-		ClientSendMessageEvents.COMMAND.register(c -> { if (teacher != null) teacher.command(c); }); ClientSendMessageEvents.CHAT.register(c -> { if (teacher != null) teacher.type(c); });
+		ClientSendMessageEvents.COMMAND.register(c -> { if (teacher != null) teacher.command(c); });
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !printer.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while the shop was open"));
 			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT ? 1 : 2, mc.hasShiftDown()); } } return true; });
@@ -154,7 +154,7 @@ public final class Shop {
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			if (mc.player == null || mc.level == null) { showing(false); return; }
-			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { int n = teacher.log().size(); keep(teacher); teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); l.add("Every input you made while I watched (" + n + ") is kept in the shop file of this server"); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
+			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { int n = teacher.log().size(); keep(teacher); teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); l.add("The shop steps I recorded (" + n + ") is kept in the shop file of this server"); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
 			if (next != null && mc.gui.screen() == null) { Runnable r = next; next = null; r.run(); if (!printer.on() && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 			if (back && !printer.on()) { back = false; if (mc.gui.screen() == null && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 		});

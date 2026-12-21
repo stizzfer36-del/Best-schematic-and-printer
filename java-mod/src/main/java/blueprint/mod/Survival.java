@@ -87,9 +87,10 @@ final class Survival {
 		if (j.want.isEmpty()) return false; if (boxOf != j.want || boxSize != j.want.size()) { boxOf = j.want; boxSize = j.want.size(); int[] m = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE}; for (BlockPos p : j.want.keySet()) { m[0] = Math.min(m[0], p.getX()); m[1] = Math.min(m[1], p.getY()); m[2] = Math.min(m[2], p.getZ()); m[3] = Math.max(m[3], p.getX()); m[4] = Math.max(m[4], p.getY()); m[5] = Math.max(m[5], p.getZ()); } lo = new BlockPos(m[0], m[1], m[2]); hi = new BlockPos(m[3], m[4], m[5]); }
 		long dx = Math.max(0, Math.max(lo.getX() - at.getX(), at.getX() - hi.getX())), dy = Math.max(0, Math.max(lo.getY() - at.getY(), at.getY() - hi.getY())), dz = Math.max(0, Math.max(lo.getZ() - at.getZ(), at.getZ() - hi.getZ())); return dx * dx + dy * dy + dz * dz < 24 * 24;
 	}
-	boolean huntFood() {
+	boolean huntFood() {return huntFood(false);}
+	boolean huntFood(boolean more) {
 		var player=j.mc.player;
-		if(j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
+		if(!more&&j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
 		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),this::wild);
 		animals.sort(Comparator.comparingDouble(a->a.distanceToSqr(player)));
 		for(Animal animal:animals){

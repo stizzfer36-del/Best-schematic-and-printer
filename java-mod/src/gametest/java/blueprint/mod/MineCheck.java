@@ -10,7 +10,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	void cmd(String... l) { for (String c : l) w.getServer().runCommand(c); }
 	/** A block of stone with the character in it, night and day without meaning, everything else gone. */
 	void stone() {
-		ctx.runOnClient(c -> { if (printer.on()) printer.stop("next scene"); Gather.reset(); });
+		ctx.runOnClient(c -> { if (printer.on()) printer.stop("next scene"); Gather.reset(); Miner.fixtureScope=java.util.UUID.randomUUID()+"|"; });
 		cmd("gamerule spawn_mobs false", "kill @e[type=!player]", "clear @a", "effect clear @a", "tp @a 0.5 -28.9 0.5 0 0", "fill -16 -60 -16 16 -45 16 stone", "fill -16 -60 17 16 -45 40 stone", "fill -16 -44 -16 16 -30 16 stone", "fill -16 -44 17 16 -30 40 stone", "fill -16 -29 -16 16 -10 40 air", "kill @e[type=item]");
 	}
 	void go() { cmd("effect give @a instant_health 1 5", "effect give @a saturation 1 5"); w.getConnection().waitForChunksRender(); ctx.waitTicks(25); ctx.runOnClient(c -> Sight.forget()); }

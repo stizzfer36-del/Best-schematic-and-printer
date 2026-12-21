@@ -101,8 +101,9 @@ public final class MenuScreen extends McScreen {
 				else say(List.of("Aim at a rail, machine, crop or TNT"));
 			}))
 			.row(b(1, "digA", !printer.on(), () -> Gather.mark(minecraft, true), set(Gather.a)), b(1, "digB", !printer.on(), () -> Gather.mark(minecraft, false), set(Gather.b)))
-			.row(toggle(1,"autoDig", () -> Gather.auto, v -> Gather.auto = v),toggle(1,"patch", () -> Gather.patch, v -> Gather.patch = v))
+			.row(toggle(1,"digFirst", () -> printer.digFirst, v -> printer.digFirst = v)).row(toggle(1,"autoDig", () -> Gather.auto, v -> Gather.auto = v),toggle(1,"patch", () -> Gather.patch, v -> Gather.patch = v))
 			.row(b(1,"quarry",permission.allowed() && !printer.on() && Gather.ready(), () -> { onClose(); quarry = true; }, Gather.volume()));
+		group("g.tasks").row(b(1,"tasks",true,()->minecraft.gui.setScreen(new TaskScreen())));
 		group("g.mine").row(b(1, "mineOre", true, () -> Miner.target = Ore.values()[(Miner.target.ordinal() + 1) % Ore.values().length], Miner.target.key()), b(1, "mineWay", true, () -> Miner.method = Miner.Way.values()[(Miner.method.ordinal() + 1) % 3], low(Miner.method)))
 			.row(slider(1, "mineAmount", 1, 128, 1, () -> Miner.amount, v -> Miner.amount = v)).row(toggle(1, "mineOthers", () -> Miner.others, v -> Miner.others = v), toggle(1, "mineBack", () -> Miner.back, v -> Miner.back = v))
 			.row(b(1.4, "mine", permission.allowed() && !printer.on(), () -> { onClose(); mine = true; }), b(1, "mineHome", permission.allowed() && !printer.on() && Miner.lastHome != null, () -> { onClose(); mineHome = true; }));

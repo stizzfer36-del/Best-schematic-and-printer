@@ -223,13 +223,13 @@ final class Gather {
 		if(!safe(p)||!j.bag().stream().anyMatch(ItemStack::isEmpty))return false;
 		var s=j.level.getBlockState(p);
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
-		int i=j.find(x->x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
+		int i=j.find(x->Tasks.allowed(x)&&x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
 		if(i<0&&s.requiresCorrectToolForDrops())return false;
 		if(tag==ItemTags.AXES)for(Item axe:List.of(Items.NETHERITE_AXE,Items.DIAMOND_AXE,Items.IRON_AXE,Items.STONE_AXE,Items.GOLDEN_AXE,Items.WOODEN_AXE)){
-			int at=j.find(x->x.is(axe)&&!Care.worn(x));if(at>=0){i=at;break;}
+			int at=j.find(x->Tasks.allowed(x)&&x.is(axe)&&!Care.worn(x));if(at>=0){i=at;break;}
 		}
 		if(tag==ItemTags.PICKAXES)for(Item pick:List.of(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE)){
-			int at=j.find(x->x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
+			int at=j.find(x->Tasks.allowed(x)&&x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
 			if(at>=0){i=at;break;}
 		}
 		{int fast=j.miner.pick.tool(s);if(fast>=0&&j.bag().get(fast).isDamageableItem())i=fast;} // the fastest tool in the bag by the game's break time (Efficiency and Fortune counted), not only by its material
@@ -419,7 +419,7 @@ final class Gather {
 		return null;
 	}
 	boolean obtain(Item need,int amount,int depth){
-		if(depth>4||amount>64)return false;
+		if(depth>4||amount>(depth==0&&Tasks.active!=null?4096:64))return false;
 		if(depth==0)failed.clear();
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
@@ -501,7 +501,18 @@ final class Gather {
 	private boolean waitFor(Item out,int before){return j.until(()->j.count(out)>before,20);}
 	boolean craft1(Item in,Item out,int[] slots){return craft1(in,out,slots,1);}
 	boolean craft1(Item in,Item out,int[] slots,int sets){
-		int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
+		// The backpack has four crafting inputs. Slot 5 onward includes armour and storage.
+  if(slots.length>4){
+   if(slots.length>9||j.survival==null)return false;
+   Item[] grid=new Item[9];
+   for(int slot:slots){
+    if(slot<1||slot>9||grid[slot-1]!=null)return false;
+    grid[slot-1]=in;
+   }
+   return j.survival.recipe(out,sets,grid);
+  }
+  for(int slot:slots)if(slot<1||slot>4)return false;
+  int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
 		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
 		var m=j.mc.player.inventoryMenu;
 		try{

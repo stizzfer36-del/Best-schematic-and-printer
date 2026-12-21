@@ -184,7 +184,20 @@ final class Supply {
 	}
 	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty()) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
 	/** The same request the game sends for a shift-click. */
-	private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
+	boolean deposit(BlockPos c,Item i){
+  if(!marks.contains(c)||goOpen(c)!=null)return false;
+  try{
+   var m=open.getMenu();
+   for(int slot=rows*9;slot<m.slots.size()&&open!=null;slot++){
+    var stack=m.getSlot(slot).getItem();
+    if(!stack.is(i)||!ItemStack.isSameItemSameComponents(stack,new ItemStack(i)))continue;
+    int had=j.count(i);shift(m,slot);j.ticks(3);j.countChanged(i,had,6);
+   }
+   seen.remove(c);
+   return j.count(i)==0;
+  }finally{if(open!=null)close();}
+ }
+ private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
 	private void close() { Screen was = open; j.later(() -> { Screen s = open; open = null; if (s != null && mc.gui.screen() == s) mc.player.closeContainer(); }); j.until(() -> was == null || mc.gui.screen() != was, 2); }
 
 	/** Short of room: only what the Printer itself brought goes back, first what is not needed any more, then what is needed last. Never the player's own things. */

@@ -29,15 +29,23 @@ public final class Teacher {
 	private Map<String, Integer> count() { Map<String, Integer> m = new TreeMap<>(); for (Stack s : h.bag()) if (s != null) m.merge(s.id(), s.count(), Integer::sum); return m; }
 	public boolean learned() { return learned; }
 	/** Each of these just before it takes effect. */
-	public void command(String line) { log("command", null, -1, null, "/" + hide(line)); steps.clear(); mark(); steps.add(new Step("cmd " + line.trim(), h.look(), null, 0, "")); from = h.heard(); }
+	public void command(String line) {
+  steps.clear();
+  if(!line.trim().matches("(?i)(ah|auction|auctionhouse|shop|shops|orders?|market|bazaar|buy|store|shopgui|balance|bal)( [a-z0-9_:.-]{1,60}){0,3}"))return;
+  log("command", null, -1, null, "/" + hide(line)); mark(); steps.add(new Step("cmd " + line.trim(), h.look(), null, 0, "")); from = h.heard(); }
 	private int from; /** What the shop asked since the last step, and what was pressed to get there. */ private String ask() { String q = String.join(" ", h.heard(from)); from = h.heard(); return (steps.isEmpty() || steps.getLast().slot == null ? "" : Text.clean(steps.getLast().slot.item().name()) + " ") + q; }
 	public void click(View v, int at, int button) { click(v, at, button, false); }
 	/** shift: with the Shift key down, which moves a whole stack. */
 	public void click(View v, int at, int button, boolean shift) {
 		Slot s = v.slot(at); Stack t = s == null ? null : s.item(); log("click", v.title(), at, t == null ? "empty" : Text.clean(t.name()) + (t.count() > 1 ? " x" + t.count() : "") + " (" + t.id() + ")", (shift ? "shift+" : "") + (button == 0 ? "left" : button == 1 ? "right" : "middle") + (s != null && s.own() ? ", own bag" : ""));
 		if (s != null && !s.own() && s.item() != null) steps.add(new Step("click " + Page.sign(s.item()), v, s, button, ask())); }
-	public void type(String text) { View v = h.look(); log("type", v.title(), -1, null, v.open() ? text : hide(text)); steps.add(new Step("type " + text, h.look(), null, 0, ask())); }
-	public void set(String label, String value) { log("set", h.look().title(), -1, Text.clean(label), Text.has(label, Text.Hint.PRIVATE) ? "***" : value); steps.add(new Step("set " + Text.low(label) + "=" + value, h.look(), null, 0, label)); }
+	private boolean shopValue(String value){
+  if(steps.isEmpty()||value==null)return false;
+  if(value.matches("[0-9]{1,8}([.,][0-9]{1,4})?"))return true;
+  return value.matches("(?i)[a-z_]{1,48}") && h.names().containsKey(value.toLowerCase(Locale.ROOT));
+ }
+ public void type(String text) { if(!shopValue(text))return; View v = h.look(); log("type", v.title(), -1, null, v.open() ? text : hide(text)); steps.add(new Step("type " + text, h.look(), null, 0, ask())); }
+	public void set(String label, String value) { if(Text.has(label,Text.Hint.PRIVATE)||!shopValue(value))return; log("set", h.look().title(), -1, Text.clean(label), Text.has(label, Text.Hint.PRIVATE) ? "***" : value); steps.add(new Step("set " + Text.low(label) + "=" + value, h.look(), null, 0, label)); }
 	/** Every tick. */
 	public void tick() {
 		View v = h.look(); if (!steps.isEmpty()) ordered(v.board(), false); if (v.shown().isEmpty() && v.open()) return; last = v; Map<String, Integer> now = count(); String id = null; int n = 0; boolean less = false; for (var e : now.entrySet()) { int d = e.getValue() - bag.getOrDefault(e.getKey(), 0); if (d > 0) { id = e.getKey(); n = d; } } for (var e : bag.entrySet()) less |= now.getOrDefault(e.getKey(), 0) < e.getValue(); if (id != null && !steps.isEmpty()) { if (!less) learn(id, n, v); steps.clear(); mark(); }

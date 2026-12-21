@@ -61,7 +61,7 @@ public final class Printer {
 	/** Build free-hanging decks by leaning out over the edge, crouched. Off: from pillars and temporary blocks. */
 	public boolean bridges = true;
 	/** Natural ground where a thing goes is dug out before the thing is built. Off: such blocks are left alone and reported. */
-	public boolean digFirst = true;
+	public boolean digFirst = false;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
 	private final Permission permission;
 	private final Path log;
@@ -135,7 +135,7 @@ public final class Printer {
 	public boolean start(Placement pl) { errand = null; return start(pl, false); }
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
 	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
-	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, false); if (!ok) errand = null; return ok; }
+	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, pl == null); if (!ok) errand = null; return ok; }
 	/** In Creative two quick jumps start flying, which the Printer cannot use. Off while it works, back on afterwards. */
 	private static void wings(Minecraft mc, boolean on) { if (mc.player == null || !mc.player.isCreative()) return; var a = mc.player.getAbilities(); a.mayfly = on; if (!on && a.flying) { a.flying = false; mc.player.onUpdateAbilities(); } }
 	private boolean start(Placement pl, boolean guard) {
@@ -161,7 +161,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		job = null; j.dead = true; Planner.seen = null; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -184,7 +184,7 @@ public final class Printer {
 	public void tick(Minecraft mc, boolean start) {
 		Job j = job; if (j == null) return;
 		String why = stopReason(mc, j);
-		if (why != null) { if(j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
+		if (why != null) { if(Tasks.active==null && j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
 		if (start) { if (byTick) turn(mc, j.looked + 50_000_000); else frame(mc); if (j.signed > 0) j.signed--; } else track.after(mc); if (j.signed > 0 && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen s) { s.onClose(); for (KeyMapping k : j.held) k.setDown(true); j.signed = 0; }
 		j.turnStart = System.nanoTime(); j.start = start;
 		synchronized (lock) {
@@ -299,7 +299,7 @@ public final class Printer {
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
-			wings(mc, true); status = end; doing = ""; job = null; Planner.seen = null;
+			wings(mc, true); status = end; if(Tasks.active!=null)Tasks.result=end; doing = ""; job = null; Planner.seen = null;
 			synchronized (lock) { workerTurn = false; lock.notifyAll(); }
 		}
 		private void waitTurn() {
@@ -334,11 +334,11 @@ public final class Printer {
 		void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
 		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
 		boolean edgeHeld;
-		void hold(KeyMapping k) { if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
 		void release(KeyMapping k) { if (held.remove(k)) { k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
-		void press(KeyMapping k) { atStart(); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
+		void press(KeyMapping k) { atStart(); if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
 		void click(KeyMapping k) { press(k); tick(); release(k); }
 		void mouse(double dx, double dy) { input(); mc.player.turn(dx, dy); }
 
@@ -352,7 +352,7 @@ public final class Printer {
 		boolean aiming; float toYaw, toPitch; double vx, vy; long looked = System.nanoTime();
 		void look(double yaw, double pitch) { toYaw = (float) yaw; toPitch = (float) Math.clamp(pitch, -90.0, 90.0); aiming = true; }
 		double off() { return Math.hypot(Mth.wrapDegrees(toYaw - mc.player.getYRot()), toPitch - mc.player.getXRot()); }
-		Feel.Values feel() { return feel.values(); }
+		Feel.Values feel() { return Tasks.active!=null&&Tasks.speed!=Feel.Profile.OWN?Feel.ready(Tasks.speed):feel.values(); }
 		// Every small step of the turn is handed out over the next "smooth" milliseconds, so the turning speed has no corners and the end is still hit exactly.
 		private final double[] stepX = new double[128], stepY = new double[128]; private double owedX, owedY, sumX, sumY, spare; private int turnSlot, window;
 		void still() { vx = vy = owedX = owedY = sumX = sumY = spare = 0; Arrays.fill(stepX, 0); Arrays.fill(stepY, 0); }

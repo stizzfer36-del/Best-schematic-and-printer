@@ -47,16 +47,16 @@ public final class BlueprintMod implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
-			if (mc.level != level) { level = mc.level; printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); Sight.forget(); Miner.lastHome = null; arrive(mc); }
+			if (mc.level != level) { level = mc.level; Tasks.reset(); printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); printer.digFirst=false; Sight.forget(); Miner.lastHome = null; arrive(mc); }
 			while (demoKey.consumeClick()) Demonstration.request(mc,false);
    while (repeatKey.consumeClick()) Demonstration.request(mc,true);
-   while (stopKey.consumeClick()) {respawn=survive=false;printer.stop("Stop key");}
+   while (stopKey.consumeClick()) {if(Tasks.running)Tasks.pause();respawn=survive=false;printer.stop("Stop key");}
 			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null){respawn=false;survive=true;}
 			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (mine) { mine = false; if (mc.gui.screen() == null) printer.mine(); } if (mineHome) { mineHome = false; if (mc.gui.screen() == null) printer.mineHome(); }
 			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null) printer.start(placement); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
-			Heard.answered(); printer.tick(mc, true);
+			Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); });

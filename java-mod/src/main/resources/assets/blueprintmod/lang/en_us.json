@@ -1,5 +1,5 @@
 {
-  "key.blueprintmod.demo":"Preview next Run Coach build", "key.blueprintmod.repeat":"Repeat recorded build (1/2/4/8)", "blueprintmod.g.mine": "Mining",
+  "key.blueprintmod.demo":"Preview next Run Coach build", "key.blueprintmod.repeat":"Repeat recorded build (1/2/4/8)", "blueprintmod.g.tasks":"Task queue", "blueprintmod.tasks":"Manage tasks", "blueprintmod.tasks.tip":"Queue survival jobs and builds, set limits and track progress.", "blueprintmod.g.mine": "Mining",
   "blueprintmod.mineOre": "Ore: %s",
   "blueprintmod.mineOre.tip": "What to look for. It only goes for ore it has really seen, never for what is hidden in the rock.",
   "blueprintmod.mineWay": "Way: %s",
@@ -27,7 +27,7 @@
   "blueprintmod.digB": "Mark B %s",
   "blueprintmod.digA.tip": "Aim at the first block of a resource area. Only mark land you intend to excavate.",
   "blueprintmod.digB.tip": "Aim at the opposite corner. Maximum 4096 blocks, up to 32 per side.",
-  "blueprintmod.autoDig": "Gather: %s",
+  "blueprintmod.digFirst": "Clear terrain before building %s", "blueprintmod.digFirst.tip": "Can remove existing stone, logs and soil in the build, including blueprint air. Resets on changing world.", "blueprintmod.autoDig": "Gather: %s",
   "blueprintmod.autoDig.tip": "Craft from inventory and mine or harvest missing supplies inside A–B. May consume materials. Resets on world change.",
   "blueprintmod.patch": "Patch: %s",
   "blueprintmod.patch.tip": "Seal exposed floor holes from gathering with dirt. Does not refill a quarry.",
@@ -210,4 +210,3 @@
  "blueprintmod.shop.forget": "Forget it",
  "blueprintmod.shop.forget.tip": "Forgets what it learned about the shops of this server. The limit and what was spent stay."
 }
-

@@ -38,7 +38,7 @@ final class Miner {
 
 	// ---- the whole trip ----
 	String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); String end;
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan); String end;
 		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
 		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
 		on = false; return summary() + ": " + end;
@@ -150,7 +150,7 @@ final class Miner {
 	private void clutch() {
 		handling = true; var p = j.mc.player; try {
 			j.releaseAll(); if (!j.select(Items.WATER_BUCKET)) return; j.say("water bucket", "falling, " + (int) p.fallDistance + " blocks so far"); boolean poured = false;
-			for (int n = 0; n < 80 && !p.onGround() && !p.isInWater(); n++) { j.look(p.getYRot(), 90); if (!poured && j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getLocation().distanceTo(p.getEyePosition()) < 4.4) { j.click(j.mc.options.keyUse); poured = true; } else j.tick(); }
+			for (int n = 0; n < 80 && !p.onGround() && !p.isInWater(); n++) { j.look(p.getYRot(), 90); if (!poured && p.getXRot()>82 && j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getDirection()==Direction.UP && h.getBlockPos().getX()==p.getBlockX() && h.getBlockPos().getZ()==p.getBlockZ() && h.getLocation().distanceTo(p.getEyePosition()) < 4.4) { j.click(j.mc.options.keyUse); poured = true; } else j.tick(); }
 			if (!poured) return; for (int n = 0; n < 20 && !p.onGround() && !p.isInWater(); n++) j.tick(); log.add("water bucket used while falling at " + j.feet().toShortString());
 			if (p.isInWater() && j.select(Items.BUCKET)) { int had = j.count(Items.WATER_BUCKET); j.turn(p.getYRot(), 90, 10, 3); j.click(j.mc.options.keyUse); for (int n = 0; n < 10 && j.count(Items.WATER_BUCKET) == had; n++) j.tick(); }
 		} finally { handling = false; }
@@ -242,7 +242,25 @@ final class Miner {
 	/** Breaks the ore, first what is in front of it, and picks up what falls out. */
 	private boolean take(BlockPos p) {
 		for (int n = 0; n < 6; n++) {
-			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) return false; if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) pickUp(p, drop); return true; }
+			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) return false; if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) {
+     pickUp(p, drop);
+     // A diagonal ore can be hidden by the block we just broke. Inspect the
+     // exposed faces from the pickup position before leaving the vein.
+     if (!homing && got(target)<amount && p.distSqr(j.feet())<16) {
+      glance(p);
+      // A foot-height ore can have a cap hiding diagonal neighbours.
+      BlockPos cap=p.above();
+      if(!start && method!=Way.CAVE && drop==target.drop && p.getY()==j.feet().getY()
+         && s.solid(cap) && s.get(cap).is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
+         && !s.falls(cap.above()) && !keepOut(cap) && !j.want.containsKey(cap)
+         && pick.see(cap)!=null && !clear(List.of(cap),List.of(cap)))return true;
+      for (Direction side : Direction.values()) {
+       BlockPos q=p.relative(side);
+       if (s.open(q) && q.distSqr(j.feet())<12) s.into(j.mc,q);
+      }
+     }
+    }
+    return true; }
 			Vec3 eye = j.mc.player.getEyePosition(); if (!(j.level.clip(new net.minecraft.world.level.ClipContext(eye, Vec3.atCenterOf(p), net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, j.mc.player)) instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return false;
 			BlockPos q = h.getBlockPos(); if (q.equals(p) || !pick.cut(q)) return false; if (pick.leak(q) != null) { leaks++; if (!pick.calm(q)) return false; }
 		}
@@ -339,8 +357,11 @@ final class Miner {
 		return out;
 	}
 	/** Chunks already finished, by world, dimension, Y and chunk X and Z. */
-	private static Set<String> done; private static java.nio.file.Path doneFile;
-	private String chunkKey(BlockPos p) { return j.place + "|" + j.level.dimension().identifier() + "|" + p.getY() + "|" + chunk(p.getX()) + "|" + chunk(p.getZ()); }
+	// The game tests rebuild the same coordinates between independent scenarios.
+ // Only those disposable worlds set a scope. Real worlds retain persistent history.
+ static String fixtureScope="";
+ private static Set<String> done; private static java.nio.file.Path doneFile;
+	private String chunkKey(BlockPos p) { return fixtureScope + j.place + "|" + j.level.dimension().identifier() + "|" + p.getY() + "|" + chunk(p.getX()) + "|" + chunk(p.getZ()); }
 	private static void readDone() {
 		if (done != null) return; done = new HashSet<>(); doneFile = BlueprintMod.dir.resolve("mined-chunks.json");
 		try { if (java.nio.file.Files.exists(doneFile)) for (var e : com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(doneFile)).getAsJsonObject().getAsJsonArray("done")) done.add(e.getAsString()); }
@@ -363,13 +384,21 @@ final class Miner {
 	 */
 	private String rows(Direction d) {
 		int wide = Math.max(1, Math.round(plan.length() / 16f)), gap = plan.between() + 1;
-		BlockPos start = aim != null ? aim : j.feet(); int sx = Math.floorDiv(chunk(start.getX()), wide) * wide, sz = chunk(start.getZ());
+		BlockPos start = finished(j.feet()) && aim != null ? aim : j.feet(); int sx = Math.floorDiv(chunk(start.getX()), wide) * wide, sz = chunk(start.getZ());
 		j.say("tunnels", (wide * 16) + " long (plan " + plan.length() + "), " + plan.between() + " blocks of rock between, chunks in a spiral, level " + plan.level() + " (" + plan.from() + ")");
-		for (int[] off : spiral(RINGS)) {
-			BlockPos corner = new BlockPos((sx + off[0] * wide) * 16, plan.level(), (sz + off[1]) * 16);
+		// Orient the spiral once at the first exit. Starting on the west
+  // edge should not require traversing the entire strip again.
+  int signX=0,signZ=0;
+  for (int[] off : spiral(RINGS)) {
+   if(signX==0 && (off[0]!=0||off[1]!=0)){
+    signX=j.feet().getX()<sx*16+wide*8?-1:1;
+    signZ=j.feet().getZ()<sz*16+8?-1:1;
+   }
+   BlockPos corner = new BlockPos((sx + signX*off[0] * wide) * 16, plan.level(), (sz + signZ*off[1]) * 16);
 			if (finished(corner, wide)) { j.say("chunks done before", corner.toShortString()); continue; }
 			String end = strip(corner, wide, gap);
-			if (!end.equals("done")) return end;
+			
+   if (!end.equals("done")) return end;
 			for (int k = 0; k < wide; k++) finish(corner.east(16 * k));
 		}
 		return "every chunk near here is mined at this level";
@@ -380,19 +409,39 @@ final class Miner {
 	/** One strip of chunks at this level: a row on every gap-th Z, each the full width of the strip, snaked, from the corner nearest to the character. */
 	private String strip(BlockPos corner, int wide, int gap) {
 		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ(), x1 = x0 + 16 * wide - 1, len = 16 * wide;
-		boolean crawl = trapdoor() >= 0; if (crawl) gap = CRAWL_GAP; // tunnels one high, side by side every 3 blocks, while it has trapdoors to lie down under
+		boolean crawl = trapdoor() >= 0; if (crawl && !(Tasks.active!=null && Tasks.gap>0)) gap = CRAWL_GAP; // tunnels one high, side by side every 3 blocks, while it has trapdoors to lie down under
 		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z, gap)) zs.add(z);
 		boolean north = me.getZ() <= z0 + 7, west = me.getX() <= (x0 + x1) / 2;
 		if (!north) java.util.Collections.reverse(zs);
 		j.say("chunk", corner.toShortString() + " (" + wide + " wide): " + zs.size() + " tunnels, " + (north ? "from the north" : "from the south") + ", " + (west ? "from the west" : "from the east") + ", I am at " + me.toShortString() + " spot " + spot(me.getX()) + "," + spot(me.getZ()));
-		int bad = 0; boolean atWest = west;
-		for (int z : zs) {
-			BlockPos from = new BlockPos(atWest ? x0 : x1, plan.level(), z);
-			chores(); if (!j.feet().equals(from) && !go(from::equals, Shaft.to(from), 6000)) return "could not reach the tunnel at " + from.toShortString();
-			chores(); Direction way = atWest ? Direction.EAST : Direction.WEST; int n = crawl && trapdoor() >= 0 ? crawlRow(way, len - 1) : -1; if (n < 0) n = tunnel(way, len - 1); length += n; rows++;
-			bad = n < 8 ? bad + 1 : 0; if (bad > 3) return "no room for more tunnels here"; if (sculk()) return "sculk seen: this is where the warden lives";
-			veins(); chores(); atWest = !atWest;
-			if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
+		boolean atWest=west;
+        BlockPos edge=null;
+        for(int z:zs){
+            BlockPos from=new BlockPos(atWest?x0:x1,plan.level(),z);
+            chores();
+            // Resume at the previous endpoint after following a vein. Cut the connector
+            // straight across the end, never diagonally through the next branch.
+            if(edge!=null){
+                if(!j.feet().equals(edge)&&!go(edge::equals,Shaft.to(edge),1500))return "cannot resume at "+edge.toShortString();
+                int steps=Math.abs(z-edge.getZ());
+                int linked=tunnel(z>edge.getZ()?Direction.SOUTH:Direction.NORTH,steps);
+                length+=linked;
+                if(linked<steps)return "blocked connector at "+j.feet().toShortString();
+            }
+            if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000))return "could not reach tunnel at "+from.toShortString();
+            Direction way=atWest?Direction.EAST:Direction.WEST;
+            int n=crawl&&trapdoor()>=0?crawlRow(way,len-1):-1;
+            if(n<0){
+                if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),1500))return "cannot resume row";
+                n=tunnel(way,len-1);
+            }
+            length+=n;rows++;
+            if(sculk())return "sculk seen: this is where the warden lives";
+            if(n<len-1)return "blocked row at "+j.feet().toShortString();
+            edge=from.relative(way,len-1);
+            veins();chores();
+            atWest=!atWest;
+            if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
 		}
 		return "done";
 	}
@@ -449,13 +498,13 @@ final class Miner {
 	}
 	/** Straight on at this level as far as it goes. Small things in the way are passed, caves and lava are shut off. Returns how many blocks it got. */
 	int tunnel(Direction d, int len) {
-		BlockPos from = j.feet(); int done = 0, fails = 0, open = 0;
+		BlockPos from = j.feet(); int done = 0, fails = 0;
 		while (done < len) {
 			chores(); BlockPos at = from.relative(d, done); if (!j.feet().equals(at) && !go(at::equals, Shaft.to(at), 1500)) return done; heading = d; List<BlockPos> path = new ArrayList<>(List.of(at)); for (int k = 1; k <= 4 && done + k <= len; k++) { BlockPos a = path.getLast(), b = from.relative(d, done + k); if (shaft.cost(a, b, true) < 0) break; path.add(b); }
 			if (path.size() == 1) { // round it, back to the line behind it
 				Set<BlockPos> line = new HashSet<>(); for (int k = 2; k <= 12 && done + k <= len; k++) line.add(from.relative(d, done + k)); BlockPos end = from.relative(d, Math.min(len, done + 12)); if (++fails > 4 || line.isEmpty()) return done; List<BlockPos> round = shaft.find(at, line::contains, p -> 0, true, 6000, 900); if (round == null) return done; calmly(() -> follow(round)); BlockPos me = j.feet(); if (!line.contains(me)) { if (!go(at::equals, Shaft.to(at), 1500)) return done; continue; } done = me.distManhattan(from); veins(); continue;
 			}
-			if (!calmly(() -> follow(path)) && ++fails > 6) return done; int now = -1; for (int k = 0; k <= 4 && done + k <= len; k++) if (j.feet().equals(from.relative(d, done + k))) now = done + k; if (now > done) { done = now; } else if (now < 0) fails++; veins(); if (sculk()) return done; if (openings() && ++open > 3) return done;
+			if (!calmly(() -> follow(path)) && ++fails > 6) return done; int now = -1; for (int k = 0; k <= 4 && done + k <= len; k++) if (j.feet().equals(from.relative(d, done + k))) now = done + k; if (now > done) { done = now; } else if (++fails > 6) return done; veins(); if (sculk()) return done; openings();
 		}
 		return done;
 	}

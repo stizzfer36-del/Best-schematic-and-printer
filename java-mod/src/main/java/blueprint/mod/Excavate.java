@@ -21,7 +21,7 @@ final class Excavate {
 	final Set<BlockPos> todo = new LinkedHashSet<>(), skip = new HashSet<>(), dug = new LinkedHashSet<>();
 	final Map<String, Integer> left = new TreeMap<>();
 	private final Map<BlockPos, Integer> tries = new HashMap<>(); private final Set<BlockPos> bad = new HashSet<>(); private final List<BlockPos> pending = new ArrayList<>();
-	private BlockPos lo, hi, start; private boolean box; private int lost; String plan0 = "";
+	private BlockPos lo, hi, start, front; private boolean box; private int lost; String plan0 = "";
 	/** Largest box it takes: as Gather's quarry, 32 per side. */
 	static final int SIDE = 32;
 
@@ -57,9 +57,13 @@ final class Excavate {
 
 	// ---- the two ways in ----
 	/** The marked box, everything natural in it. Stops before the first block when there is lava in it. */
-	String box(BlockPos a, BlockPos b) {
+	private boolean scanned;
+ boolean cleared(){
+  return scanned&&left.isEmpty()&&lost==0&&todo.stream().allMatch(p->j.level.hasChunkAt(p)&&j.level.getBlockState(p).isAir());
+ }
+ String box(BlockPos a, BlockPos b) {
 		if (a == null || b == null) return "Excavate: set Point 1 and Point 2 first";
-		lo = BlockPos.min(a, b); hi = BlockPos.max(a, b); box = true; var d = hi.subtract(lo);
+		front=a.distSqr(j.feet())<=b.distSqr(j.feet())?a:b; lo = BlockPos.min(a, b); hi = BlockPos.max(a, b); box = true; var d = hi.subtract(lo);
 		if (Math.max(d.getX(), Math.max(d.getY(), d.getZ())) >= SIDE) return "Excavate: the box is too large, at most " + SIDE + " blocks per side";
 		for (BlockPos m : BlockPos.betweenClosed(lo, hi)) {
 			BlockPos p = m.immutable(); if (!j.level.hasChunkAt(p)) return "Excavate: part of the box is not loaded";
@@ -67,6 +71,7 @@ final class Excavate {
 			BlockState s = j.level.getBlockState(p); if (s.isAir()) continue;
 			String no = leave(p, s); if (no != null) { left.merge(no, 1, Integer::sum); continue; } todo.add(p);
 		}
+		scanned=true;
 		if (todo.isEmpty()) return "Excavate: nothing natural to dig in the box" + leftOver();
 		return dig("the box " + lo.toShortString() + " to " + hi.toShortString());
 	}
@@ -137,14 +142,19 @@ final class Excavate {
 		int top = Integer.MIN_VALUE, low = Integer.MAX_VALUE; for (BlockPos p : open) { top = Math.max(top, p.getY()); low = Math.min(low, p.getY()); }
 		List<BlockPos> cells = new ArrayList<>();
 		for (BlockPos c : here.prev.keySet()) if (home.contains(c) && !bad.contains(c) && c.getX() >= lo.getX() - 6 && c.getX() <= hi.getX() + 6 && c.getZ() >= lo.getZ() - 6 && c.getZ() <= hi.getZ() + 6 && c.getY() >= low - 5 && c.getY() <= top + 6) cells.add(c);
-		cells.sort(Comparator.comparingInt(here.cost::get));
+		BlockPos focus=front==null?j.feet():front;
+        BlockPos next=open.stream().min(Comparator.comparingDouble(p->p.distSqr(focus))).orElse(focus);
+        cells.sort(Comparator.comparingDouble((BlockPos p)->p.equals(j.feet())?-1:
+            Math.sqrt(p.distSqr(next))+.35*here.cost.get(p)).thenComparingLong(BlockPos::asLong));
 		Stance best = null; double most = -1e9; int tried = 0;
 		for (BlockPos c : cells) {
 			if (tried++ >= 160) break; if ((tried & 7) == 0) j.breathe();
 			if (!footing(c)) continue; var path = here.path(c); if (path == null || path.size() > 64 || !path.stream().allMatch(this::footing)) continue;
 			Set<BlockPos> k = keep(home, c); Vec3 eye = Planner.eye(j.level, c, 0); int n = 0;
 			for (BlockPos p : open) if (p.distSqr(c) <= 36 && !k.contains(p) && !under(p, c) && Planner.line(j.level, j.mc.player, p, c, eye) != null) n++;
-			if (n == 0) continue; double v = n - here.cost.get(c) / 6.0; if (v > most) { most = v; best = new Stance(c, n, here.cost.get(c)); }
+			if (n == 0) continue;
+            if(c.equals(j.feet()))return new Stance(c,n,0);
+            double v=n/(1.0+.22*here.cost.get(c))-.65*Math.sqrt(c.distSqr(next)); if (v > most) { most = v; best = new Stance(c, n, here.cost.get(c)); }
 		}
 		return best;
 	}
@@ -174,7 +184,7 @@ final class Excavate {
 				if (!s.at().equals(j.feet())) { j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); if (!j.walk(s.at(), here)) { bad.add(s.at()); idle++; continue; } j.releaseAll(); j.stopped(2); }
 				int n = atStance(home, s.at());
 				if (n == 0) { bad.add(s.at()); idle++; } else idle = 0;
-				if (pending.size() >= 24) flush();
+				if (pending.size() >= 24 || !pending.isEmpty() && pending.getFirst().distSqr(j.feet())>100) flush();
 			}
 			flush(); return "Excavate: " + done();
 		} finally { j.gather.busy = was; if (!j.dead) { j.release(j.mc.options.keyAttack); j.aiming = false; } }
@@ -190,7 +200,7 @@ final class Excavate {
 			HarvestPlan.Batch b = plan.at(me, null, near, 5); if (b == null) break; int before = n;
 			for (BlockPos p : b.order()) {
 				if (j.mc.player.getHealth() <= 8 || j.mc.player.getFoodData().getFoodLevel() <= 6) return n;
-				if (cut(p)) n++; else if (tries.merge(p, 1, Integer::sum) >= 3) leaveOut(p, "would not break");
+				if (cut(p)) { n++; front=p; } else if (tries.merge(p, 1, Integer::sum) >= 3) leaveOut(p, "would not break");
 			}
 			if (n == before) break; j.breathe();
 		}
@@ -226,8 +236,10 @@ final class Excavate {
 	/** The drops of the last blocks, nearest first, with Gather's own pick-up walk. */
 	private void flush() {
 		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10);
-		BlockPos me = j.feet(); pending.sort(Comparator.comparingDouble(p -> p.distSqr(me)));
-		for (BlockPos p : pending) {
+		while(!pending.isEmpty()){
+            BlockPos me=j.feet();
+            BlockPos p=Collections.min(pending,Comparator.comparingDouble(q->q.distSqr(me)));
+            pending.remove(p);
 			AABB area = new AABB(p).expandTowards(0, -5, 0).inflate(2);
 			if (!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area, e -> e.isAlive()).isEmpty() && !j.gather.collect(p)) lost++;
 		}

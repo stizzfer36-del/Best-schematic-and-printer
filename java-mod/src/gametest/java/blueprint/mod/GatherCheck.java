@@ -35,7 +35,52 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
   }
   ctx.runOnClient(c->Gather.reset());
  }
+ void queueTest(){
+  w.getConnection().waitForChunksRender();
+  cmd("clear @a");cmd("tp @a 0.5 -60 0.5 0 0");
+  cmd("fill -5 -60 -3 5 -54 5 air");cmd("fill -5 -61 -3 5 -61 5 stone");
+  cmd("give @a wooden_axe");cmd("give @a bread 4");cmd("fill 0 -60 2 0 -56 2 oak_log");cmd("fill -2 -56 1 2 -55 4 oak_leaves[persistent=true] keep");cmd("setblock 0 -61 2 dirt");
+  for(int i=0;i<30;i++)ctx.waitTick();
+  ctx.runOnClient(c->{
+   Tasks.reset();c.gui.setScreen(new TaskScreen());c.gui.setScreen(null);
+   Tasks.add(new Tasks.Task(Tasks.Kind.HOME,"",1,0,1,null));
+   Tasks.add(new Tasks.Task(Tasks.Kind.GATHER,"oak_log",2,2,2,null));
+   Tasks.add(new Tasks.Task(Tasks.Kind.CRAFT,"oak_planks",8,1,1,null));
+   check.is("priority",Tasks.queue.getFirst().kind==Tasks.Kind.GATHER,Tasks.queue.getFirst().label());
+   Tasks.running=true;
+  });
+  for(int i=0;i<2400&&ctx.computeOnClient(c->Tasks.running);i++)ctx.waitTick();
+  ctx.runOnClient(c->{
+   int n=c.player.getInventory().getNonEquipmentItems().stream().filter(s->s.is(Items.OAK_PLANKS)).mapToInt(s->s.getCount()).sum();
+   check.is("queue_chain",Tasks.queue.isEmpty()&&n>=8&&c.player.blockPosition().equals(Tasks.home),Tasks.status+" "+n+" planks, "+c.player.blockPosition()+" "+printer.status);
+   Tasks.reset();
+   Tasks.add(new Tasks.Task(Tasks.Kind.FOOD,"",1,0,1,null));
+   Tasks.running=true;Tasks.pause();
+   check.is("pause_retains",!Tasks.running&&Tasks.queue.size()==1,Tasks.status);
+   Tasks.reset();
+   Tasks.home=c.player.blockPosition().offset(10,0,0);Tasks.radius=2;
+   Tasks.add(new Tasks.Task(Tasks.Kind.HOME,"",1,0,1,null));
+   Tasks.running=true;Tasks.tick(c);
+   check.is("travel_limit",!Tasks.running&&!printer.on()&&Tasks.queue.size()==1,Tasks.status);
+   Tasks.reset();
+  });
+  cmd("clear @a");cmd("give @a cobblestone 16");cmd("setblock -2 -60 0 chest");
+  for(int i=0;i<15;i++)ctx.waitTick();
+  var chest=new BlockPos(-2,-60,0);
+  ctx.runOnClient(c->{
+   printer.supplies.add(chest);
+   Tasks.add(new Tasks.Task(Tasks.Kind.DEPOSIT,"cobblestone",1,0,1,chest));
+   Tasks.running=true;
+  });
+  for(int i=0;i<600&&ctx.computeOnClient(c->Tasks.running);i++)ctx.waitTick();
+  ctx.runOnClient(c->{
+   check.is("deposit",Tasks.queue.isEmpty()&&c.player.getInventory().getNonEquipmentItems().stream().noneMatch(s->s.is(Items.COBBLESTONE)),Tasks.status);
+   printer.supplies.remove(chest);Tasks.reset();
+  });
+  cmd("setblock -2 -60 0 air");cmd("kill @e[type=item]");
+ }
  public void run(){
+  if("yes".equals(System.getenv("BP_QUEUE"))){queueTest();if(!"yes".equals(System.getenv("BP_FULL")))return;}
   if("bench".equals(System.getenv("BP_BENCH"))){w.getConnection().waitForChunksRender();bench();if(!"yes".equals(System.getenv("BP_FULL")))return;cmd("fill -5 -60 -3 5 -54 5 air");}
 		cmd("tp @a 0.5 -60 0.5 0 0");
 		cmd("fill 5 -60 1 5 -60 3 rail[shape=north_south]");cmd("setblock 5 -60 2 detector_rail[shape=north_south]");
