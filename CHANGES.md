@@ -6,6 +6,9 @@
 - Dig out 1-2: a menu button next to Point 1 and Point 2 digs the box between them, top down in bands of 3 layers, from as few standing places as it can, best tool per block, drops picked up in batches. It refuses a box with lava in it.
 - Crafting clicks the recipe in the game's recipe book and lets the game fill the grid (crafting table, the 2x2 grid in the bag and the furnace), also on servers. It puts items in by hand only when the book fails.
 - Mining: makes room in a full bag (joins half stacks, throws out rock it dug itself), torches no longer use up every stick and coal, a new pickaxe is made from the bag when the old one wears out, it stops when no pickaxe left can mine the ore, and it walks to drops at once.
+- Mining places no torches and does not need them: it makes out blocks within about 4 blocks of its eyes in the dark.
+- Mining started next to ore takes the ore in sight (within 24 blocks) first, then goes down.
+- Mining picks one of the 4 chunks it can walk to for its task (ore of that kind seen there, other ore, lava near the level, chunks done before, the way there), goes down in one straight staircase towards it, clearing up to 3 steps from where it stands, and centres its tunnels on that chunk. Every score is in the log.
 - Shop: /ah <item>, sorts cheapest first, reads prices and the balance. It pays there only in single-player, LAN or as an operator; elsewhere it lists the 5 cheapest offers for you. Watch me buy records every command, click and screen, not only the purchase.
 
 ## 0.8.5 (2026-12-20) for Minecraft 26.4.1

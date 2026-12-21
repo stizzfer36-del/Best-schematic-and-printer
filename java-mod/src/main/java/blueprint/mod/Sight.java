@@ -90,11 +90,11 @@ final class Sight {
 		return Math.min(mc.options.getEffectiveRenderDistance() * 16, mc.getWindow().getHeight() / (2 * Math.tan(Math.toRadians(mc.options.fov().get()) / 2)) / PIXELS);
 	}
 	/** Light in this cell: what makes the faces around it visible. */
-	private boolean lit(BlockPos c) { return level.getBrightness(LightLayer.BLOCK, c) >= LIGHT || level.getBrightness(LightLayer.SKY, c) - (level.isDarkOutside() ? 11 : 0) >= LIGHT || night; }
-	private boolean night;
+	private boolean lit(BlockPos c) { return level.getBrightness(LightLayer.BLOCK, c) >= LIGHT || level.getBrightness(LightLayer.SKY, c) - (level.isDarkOutside() ? 11 : 0) >= LIGHT || night || eye != null && Vec3.atCenterOf(c).distanceToSqr(eye) <= 16; }
+	/** In the dark a player still makes out the faces right in front: about 4 blocks round the eyes. Without this the miner would need torches. */ private boolean night; private Vec3 eye;
 	/** Follows one line of sight from cell to cell until something hides what is behind it. */
 	private void ray(Vec3 o, double dx, double dy, double dz, double far) {
-		double n = Math.sqrt(dx * dx + dy * dy + dz * dz); if (n < 1e-9) return; dx /= n; dy /= n; dz /= n; night = Minecraft.getInstance().player.hasEffect(MobEffects.NIGHT_VISION);
+		double n = Math.sqrt(dx * dx + dy * dy + dz * dz); if (n < 1e-9) return; dx /= n; dy /= n; dz /= n; night = Minecraft.getInstance().player.hasEffect(MobEffects.NIGHT_VISION); eye = o;
 		int x = (int) Math.floor(o.x), y = (int) Math.floor(o.y), z = (int) Math.floor(o.z), sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, water = 0;
 		double tx = dx == 0 ? 1e9 : ((sx > 0 ? x + 1 : x) - o.x) / dx, ty = dy == 0 ? 1e9 : ((sy > 0 ? y + 1 : y) - o.y) / dy, tz = dz == 0 ? 1e9 : ((sz > 0 ? z + 1 : z) - o.z) / dz, ax = dx == 0 ? 1e9 : Math.abs(1 / dx), ay = dy == 0 ? 1e9 : Math.abs(1 / dy), az = dz == 0 ? 1e9 : Math.abs(1 / dz);
 		from.set(x, y, z); boolean light = lit(from);

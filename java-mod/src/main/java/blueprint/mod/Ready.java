@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Is the character ready to go and get something by itself? One place for the answer, as a list of what is missing; empty means it may go.
- * Near home in daylight for dirt, sand, gravel or wood: a tool, food and health. Underground: a pickaxe for the ore with enough use left, full armour, a totem (not for a mining trip, ore for a build included), food, health, free slots and torches.
+ * Near home in daylight for dirt, sand, gravel or wood: a tool, food and health. Underground: a pickaxe for the ore with enough use left, full armour, a totem (not for a mining trip, ore for a build included), food, health, free slots (no torches).
  */
 final class Ready {
 	enum Trip { SURFACE, UNDERGROUND }
@@ -36,7 +36,6 @@ final class Ready {
 		for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) if (p.getItemBySlot(s).isEmpty()) l.add("armour: " + s.getName());
 		if (totem && j.count(Items.TOTEM_OF_UNDYING) == 0 && !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) l.add("a totem of undying");
 		if (j.bag().stream().filter(ItemStack::isEmpty).count() < 4) l.add("4 free slots");
-		if (j.count(Items.TORCH) < 16 && (j.count(Items.COAL) + j.count(Items.CHARCOAL) < 4 || j.count(Items.STICK) < 4)) l.add("torches (" + j.count(Items.TORCH) + " of 16)");
 		if (pick.plugCount() < 16) l.add("cobblestone to shut holes (" + pick.plugCount() + " of 16)");
 		return l;
 	}
