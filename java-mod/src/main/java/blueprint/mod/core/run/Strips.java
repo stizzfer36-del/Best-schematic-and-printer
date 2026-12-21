@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * How far digging got in this world, so that a later session goes on inside a half-dug chunk or box instead of starting it anew.
@@ -120,13 +121,17 @@ public final class Strips {
 		return l;
 	}
 	/** The open end nearest to this place, and from there to the other end. An end at a refused block (once is enough here) is hard to get at: then rather from the other one. Null: all dug. */
-	public synchronized Piece next(String where, int y, int x0, int x1, Collection<Integer> zs, int x, int z, long now) {
+	public Piece next(String where, int y, int x0, int x1, Collection<Integer> zs, int x, int z, long now) { return next(where, y, x0, x1, zs, x, z, now, c -> false); }
+	/** shut: ends that could not be got at on this trip; such a stretch is begun at its other end, and left out when both are shut. */
+	public synchronized Piece next(String where, int y, int x0, int x1, Collection<Integer> zs, int x, int z, long now, Predicate<Cell> shut) {
 		Piece best = null;
 		int least = Integer.MAX_VALUE;
 		for (Piece p : open(where, y, x0, x1, zs, now)) {
 			int way = Math.abs(p.z - z);
 			int low = way + Math.abs(p.from - x) + (refused(where, y, p.z, p.from - 1, p.from, now) ? 32 : 0);
 			int high = way + Math.abs(p.to - x) + (refused(where, y, p.z, p.to, p.to + 1, now) ? 32 : 0);
+			if (shut.test(new Cell(p.from, y, p.z))) low = Integer.MAX_VALUE;
+			if (shut.test(new Cell(p.to, y, p.z))) high = Integer.MAX_VALUE;
 			if (Math.min(low, high) >= least) continue;
 			least = Math.min(low, high);
 			best = low <= high ? p : new Piece(p.z, p.to, p.from);
