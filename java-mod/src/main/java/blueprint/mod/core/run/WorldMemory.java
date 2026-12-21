@@ -149,13 +149,14 @@ public final class WorldMemory {
 	/** Something bad was met here. The entry counts for every kind that is looked for near it. */
 	public synchronized void danger(String world, Cell c, String what, double how, long now) {
 		Spot s = all.computeIfAbsent(key(world, "danger", c), k -> new Spot());
-		s.danger = Math.max(s.danger, how);
+		s.danger = Math.max(faded(s, now), how); // what was there faded meanwhile: something small does not bring it back
 		s.dangerAt = now;
 		s.note = what;
 		s.seen = now;
 		s.at = new ArrayList<>(List.of(c.toString()));
 		dirty = true;
 	}
+	private static double faded(Spot s, long now) { return s.danger * Math.pow(.5, Math.max(0, now - s.dangerAt) / 86_400_000.0); }
 	/** How bad it was near this place, less with every day that passed. */
 	public synchronized double dangerNear(String world, Cell c, double within, long now) {
 		double most = 0;
@@ -164,7 +165,7 @@ public final class WorldMemory {
 			if (!e.getKey().startsWith(these) || e.getValue().at.isEmpty()) continue;
 			Cell p = cell(e.getValue().at.getFirst());
 			if (p == null || p.far(c) > within) continue;
-			most = Math.max(most, e.getValue().danger * Math.pow(.5, Math.max(0, now - e.getValue().dangerAt) / 86_400_000.0));
+			most = Math.max(most, faded(e.getValue(), now));
 		}
 		return most;
 	}

@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.core.plan.*;
+import blueprint.mod.core.project.Spot;
 import blueprint.mod.core.run.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -116,7 +117,7 @@ final class Gather {
 		boolean ok=j.miner.onWay.walk(p,way,work,may,gone);
 		if(far>3)timed.end(ok,ok?far:0,0,j.age);
 		if(!ok)Mind.events.fire(Events.Type.PATH_BLOCKED,j.age,"walk",Recall.at(p),far);
-		taken(had);
+		if(!flushing&&!fetching)taken(had); // whoever fetches drops tells of all of them at the end
 		pendingDrops.removeIf(this::fetched);
 		return ok;
 	}
@@ -202,9 +203,9 @@ final class Gather {
 		if(lacks!=null&&j.age-lackedAt<1200)return false; // tried a moment ago
 		lacks=why;settling=true;
 		try{
-			if(j.bag().stream().noneMatch(ItemStack::isEmpty)?j.supply.dropOff(24):j.filling.unload(need==null?Set.of():Set.of(need)))j.reach(home);
+			if(j.bag().stream().noneMatch(ItemStack::isEmpty)?j.supply.dropOff(24,need==null?Set.of():Set.of(need)):j.filling.unload(need==null?Set.of():Set.of(need)))j.reach(home);
 			daylight();
-			j.survival.packFood(Rations.Work.GATHER,180,30,true);
+			j.survival.packFood(Rations.Work.GATHER,180,30,auto||j.survival.active); // hunting only where it lives by itself
 			if(j.feet().distManhattan(home)>HOME)j.reach(home);
 		}finally{settling=false;}
 		lackedAt=j.age;
@@ -303,7 +304,7 @@ final class Gather {
   try{flushDrops1();}finally{flushing=false;pendingDrops.clear();}
   taken(had);
  }
- private boolean flushing;
+ private boolean flushing,fetching;
  private void flushDrops1(){
   dropped(pendingDrops.getLast(),10);
   while(!pendingDrops.isEmpty()){
@@ -514,7 +515,7 @@ final class Gather {
 		try{return collect1(p);}finally{if(!j.dead)Planner.seen=was;}
 	}
 	private boolean collect1(BlockPos p){
-		if(!flushing){var had=bagNow();boolean ok=collect2(p);taken(had);return ok;}
+		if(!flushing&&!fetching){var had=bagNow();fetching=true;try{boolean ok=collect2(p);taken(had);return ok;}finally{fetching=false;}}
 		return collect2(p); // whoever fetches several tells of them at the end
 	}
 	private boolean collect2(BlockPos p){
@@ -577,15 +578,35 @@ final class Gather {
 		stumps.keySet().removeIf(p->p.distManhattan(j.feet())>48);
 		for(var e:List.copyOf(stumps.entrySet())){
 			BlockPos p=e.getKey();
-			if(p.distManhattan(j.feet())>6||j.survival==null||j.survival.nearWant(p))continue;
-			if(!j.level.getBlockState(p).isAir()){stumps.remove(p);continue;}
+			if(p.distManhattan(j.feet())>6)continue;
+			var floor=j.level.getBlockState(p.below());
+			if(!j.level.getBlockState(p).isAir()||!floor.is(Blocks.DIRT)&&!floor.is(Blocks.GRASS_BLOCK)||j.survival.nearWant(p)||site(p)){stumps.remove(p);continue;}
 			String wood=BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath().replace("_log","");
 			Item sapling=wood.equals("dark_oak")||wood.equals("pale_oak")?null:item(wood+"_sapling"); // those two only grow four together
-			if(sapling==null||j.count(sapling)==0||!j.select(sapling)||!aim(p.below()))continue;
+			if(sapling==null||j.count(sapling)<=Mind.reserve.byOthers(null,Recall.id(sapling))||j.needed(new ItemStack(sapling))||!j.select(sapling)||!aim(p.below()))continue;
 			int had=j.count(sapling);j.click(j.mc.options.keyUse);
 			if(j.until(()->j.count(sapling)<had&&!j.level.getBlockState(p).isAir()&&!j.pending(p),Mind.patience(Latency.Kind.PLACE,10))){j.say("sapling put back",p.toShortString());Recall.planted(j,p,e.getValue());}
 			stumps.remove(p);
 		}
+	}
+	/** The loaded blueprint and those in the queue. A job that only gathers for them has none of its own. */
+	private List<Placement> plans(){
+		if(j.age-plansAt<200)return plans;
+		plansAt=j.age;
+		List<Placement> l=new ArrayList<>();
+		if(BlueprintMod.placement!=null)l.add(BlueprintMod.placement);
+		for(var t:Tasks.queue)for(Spot s:t.spot!=null?List.of(t.spot):t.project.spots){
+			try{Placement pl=Projects.ready(s);if(pl!=null)l.add(pl);}catch(IllegalArgumentException e){/* the file is gone: whoever builds it says so */}
+		}
+		return plans=l;
+	}
+	private List<Placement> plans=List.of();private long plansAt=-9999;
+	/** Near where one of them stands or will stand: as far as Survival.nearWant has it for the blueprint of this job. */
+	private boolean site(BlockPos p){for(var pl:plans())for(BlockPos q:pl.visible.keySet())if(q.distSqr(p)<24*24)return true;return false;}
+	/** A block of one of them that stands already. */
+	private boolean built(BlockPos p){
+		for(var pl:plans()){var w=pl.visible.get(p);if(w!=null&&w.getBlock()==j.level.getBlockState(p).getBlock())return true;}
+		return false;
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
 	static final Set<BlockPos> ours=new HashSet<>();
@@ -601,7 +622,7 @@ final class Gather {
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
 		var own=j.sight.get(p);
 		if(own!=null&&own.getBlock() instanceof CropBlock)return false; // a ripe crop may be taken from a farm, it is planted again
-
+		if(built(p))return true;
 		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
@@ -709,6 +730,7 @@ final class Gather {
 		var other=Ways.through(j.level,f,List.of(to),q->{if(!routeSafe(q))return Double.POSITIVE_INFINITY;var g=footing(q);return Explore.no(g)==null?Explore.dislike(g):Double.POSITIVE_INFINITY;},j::breathe);
 		return other==null||other.path(to).size()>64?null:other;
 	}
+	/** What the trips are for. */ private Set<Item> errand=Set.of();
 	/** The way it came since it set out. */
 	private Explore.Trail trail;
 	private double pace(){return j.feel().gait()>0?5:4;}
@@ -722,7 +744,11 @@ final class Gather {
 	/** high: so far over or under the goal still counts as there. */
 	private String journey(BlockPos goal,int near,int high){
 		var home=j.home==null?j.feet():j.home;double way=2*flat(j.feet(),goal)/pace();
-		if(enough==null&&way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off)j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way); // a real trip, and the chests are here
+		if(enough==null&&way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off){ // a real trip, and the chests are here
+			Map<String,Integer> has=new HashMap<>();for(Item i:errand)has.put(Recall.id(i),j.count(i));
+			Mind.reserve.hold("trip",has); // what it has of that already does not go into a chest meanwhile
+			try{j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way);}finally{Mind.reserve.drop("trip");}
+		}
 		var seen=Planner.seen;Planner.seen=j.sight::knows;var start=j.feet();
 		if(trail==null||!trail.home().equals(Recall.cell(home)))trail=new Explore.Trail(Recall.cell(home));
 		var timed=Mind.begin("explore","",j.age);boolean there=false;Set<BlockPos> been=new HashSet<>(),bad=new HashSet<>();
@@ -809,7 +835,7 @@ final class Gather {
 	/** Nothing of it in view, but it was seen somewhere else, today or on another day, or it should have grown back by now: there. True when some of it is in view now. */
 	private boolean goKnown(Item need){
 		if(ready()||!(j.survival.active||roam))return false;
-		var m=Recall.memory();String w=Recall.world(j);
+		errand=Set.of(need);var m=Recall.memory();String w=Recall.world(j);
 		for(var p:m.likely(w,Recall.id(need),Recall.cell(j.feet()),200,6,System.currentTimeMillis())){
 			BlockPos at=Recall.pos(p.where());
 			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||j.miner.perils.feared(at)>=2||!triedPlaces.add(at))continue;
@@ -826,7 +852,7 @@ final class Gather {
 	/** Not known anywhere: over ground nobody has looked at yet, where the most of it per minute is likely (Terrain). True when some of it is in view now. */
 	private boolean goUnseen(Item need,int want){
 		if(ready()||!(j.survival.active||roam)||!Recall.open(need))return false;
-		Recall.survey(j,true);var m=Recall.memory();var land=Recall.terrain();String w=Recall.world(j),id=Recall.id(need);BlockPos home=j.home==null?j.feet():j.home;
+		errand=Set.of(need);Recall.survey(j,true);var m=Recall.memory();var land=Recall.terrain();String w=Recall.world(j),id=Recall.id(need);BlockPos home=j.home==null?j.feet():j.home;
 		boolean fence=Tasks.active!=null&&Tasks.radius>0&&Tasks.home!=null;BlockPos centre=fence?Tasks.home:home;
 		while(looks>0&&turnBack(home,need,30)==null&&j.bag().stream().anyMatch(ItemStack::isEmpty)){
 			looks--;long now=System.currentTimeMillis();
@@ -878,6 +904,7 @@ final class Gather {
 		if(!ready())for(String k:items.keySet())for(var p:m.near(w,k,Recall.cell(start),200,8))if(p.where().y()>=start.getY()-12&&m.dangerNear(w,p.where(),12,System.currentTimeMillis())<2&&j.miner.perils.feared(Recall.pos(p.where()))<2)places.add(new TripPlan.Place(k,p.where(),p.n()));
 		var trip=TripPlan.plan(a,b,places,Recall.cell(start),Recall.cell(home),pace(),k->Mind.meter.seconds(skill(items.get(k)),k,1,3),Math.min(600,Math.max(60,Recall.daylight(j))),6);
 		if(!trip.stops().isEmpty())j.say("one trip",trip.stops().size()+" stops, about "+Math.round(trip.seconds())+" s: "+trip.stops().stream().map(t->t.at()+" "+t.take()).toList());
+		errand=Set.copyOf(items.values());
 		for(var stop:trip.stops()){
 			if(j.bag().stream().noneMatch(ItemStack::isEmpty)||turnBack(home,null,30)!=null)break;
 			String no=journey(Recall.pos(stop.at()),8);if(!no.isEmpty()){j.say("stop left out",stop.at()+": "+no);continue;}
