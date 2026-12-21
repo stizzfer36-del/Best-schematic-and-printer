@@ -36,9 +36,11 @@ public final class Saved {
 	public int radius, free, depth = -999, gap, tools;
 	/** A file from before has no such line, and then it is on as for a new queue. */
 	public boolean tryOut = true;
-	/** Off unless the player switched it on. keep: the items he wants to have always, and how many. */
+	/** Off unless the player switched it on. keep: the items the player wants to have always, and how many. */
 	public boolean restock;
 	public Map<String, Integer> keep = new LinkedHashMap<>();
+	/** Its own tables and furnaces are taken along when a build is finished. */
+	public boolean takeStations;
 
 	public void write(Path file) throws IOException { Disk.write(file, Disk.GSON.toJson(this)); }
 	/** Never null. What cannot be used is left out; lost says how many entries that were. */

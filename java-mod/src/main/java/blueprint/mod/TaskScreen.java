@@ -155,7 +155,8 @@ final class TaskScreen extends Screen {
   btn(0,2,"Speed   "+(speed==Feel.Profile.OWN?"Default":speed),true,()->speed=Feel.Profile.values()[(speed.ordinal()+1)%4]);
   btn(1,2,"At night   /   "+new String[]{"Indoors first","Wait for day","As by day"}[night.ordinal()],true,()->night=blueprint.mod.core.project.Chooser.Night.values()[(night.ordinal()+1)%3]);y+=21;
   btn(0,1,"Attack tools   /   "+new String[]{"Default","No damageable tools","Protect last 10 durability","Pickaxes only","Axes only"}[tools],true,()->tools=(tools+1)%5);y+=21;
-  btn(0,1,"Finished farms and machines   /   "+(tryOut?"projects try them out":"not tried out"),true,()->tryOut=!tryOut);y+=21;
+  btn(0,2,"Finished farms   /   "+(tryOut?"projects try them out":"not tried out"),true,()->tryOut=!tryOut);
+  btn(1,2,"Own tables, furnaces   /   "+(takeStations?"taken along":"left there"),true,()->takeStations=!takeStations);y+=21;
   btn(1,2,"Restock   /   "+(restock?"on":"off"),true,()->tab=5);
   btn(0,2,"Apply limits",true,()->{
    try{

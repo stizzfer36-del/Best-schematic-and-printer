@@ -13,8 +13,8 @@ import static blueprint.mod.BlueprintMod.printer;
 /** The queue of this world, saved with its progress. Only the client starts jobs. The parked worker reports its own result.
  *  Every entry is a project: a plain task has one job, a ready-made project has many. core.project decides which job comes next; Projects holds the jobs' own code. */
 final class Tasks {
- /** From STAGE on: only made by projects. COMMISSION watches a finished farm, PARTS looks whether each part of a machine moves as designed. */
- enum Kind { GATHER, MINE, CRAFT, SMELT, FOOD, EXCAVATE, EXPLORE, UPGRADE, BUILD, HOME, DEPOSIT, STAGE, PROJECT, STORE, EQUIP, TRAVEL, STATION, HARVEST, CHECK, SELL, SHOP, COMMISSION, PARTS }
+ /** From STAGE on: only made by projects. COMMISSION watches a finished farm, PARTS looks whether each part of a machine moves as designed, FINISH whether a build is really finished, CLEAN takes away what the work left. */
+ enum Kind { GATHER, MINE, CRAFT, SMELT, FOOD, EXCAVATE, EXPLORE, UPGRADE, BUILD, HOME, DEPOSIT, STAGE, PROJECT, STORE, EQUIP, TRAVEL, STATION, HARVEST, CHECK, SELL, SHOP, COMMISSION, PARTS, FINISH, CLEAN }
  /** What the player can put into the queue as one task. */
  static final List<Kind> OFFERED=List.of(Kind.GATHER,Kind.MINE,Kind.CRAFT,Kind.SMELT,Kind.FOOD,Kind.EXCAVATE,Kind.EXPLORE,Kind.UPGRADE,Kind.BUILD,Kind.HOME,Kind.DEPOSIT);
  static final String DONE="Task complete",WAITS="Task waits",AGAIN="Task goes on";
@@ -257,6 +257,8 @@ final class Tasks {
  /** Between two tasks it looks whether the stock runs low, and gets what is missing. keep: what the player marked, by item id, and how many should always be there. */
  static boolean restock;
  static final Map<String,Integer> keep=new LinkedHashMap<>();
+ /** The tables and furnaces it set up itself are taken along when a build is finished. Off: they stay for the next time. */
+ static boolean takeStations;
  /** What the last try or comparison of a finished project said, for when it is off the queue. */
  private static String said="";
  /** Not worth asking for the next job before this (milliseconds). */
@@ -282,7 +284,7 @@ final class Tasks {
   boolean same=Projects.same();
   if(!same)Projects.leave();
   queue.clear();home=null;status="Ready";
-  radius=free=gap=tools=0;depth=-999;recover=tryOut=true;restock=false;keep.clear();speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;said="";counted.forget();soon=null;
+  radius=free=gap=tools=0;depth=-999;recover=tryOut=true;takeStations=false;restock=false;keep.clear();speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;said="";counted.forget();soon=null;
   if(same)Projects.changed();
  }
  static void interrupted(String why){
@@ -447,7 +449,7 @@ final class Tasks {
    else{t.goal=t.counted()&&t.kind!=Kind.EXPLORE?t.goal+t.amount:0;t.origin=null;w.state=Work.State.TODO;w.phase=w.tries=0;}
   }else{
    if(t.kind!=Kind.SMELT)w.gained+=gain; // the furnace keeps its own count
-   if(ok){p.done(w,t.note,at);if(t.more!=null)Templates.tryOut(p,w,t.more);}
+   if(ok){p.done(w,t.note,at);if(t.more!=null&&w.from.isEmpty())Templates.tryOut(p,w,t.more);if(t.kind==Kind.BUILD)Finish.plan(p,w);}
    else if(t.certain)p.give(w,r,at);
    else if(t.kind==Kind.BUILD&&p.load(w,gain,t.plan.visible.size()))BlueprintMod.LOG.info("{}: {} blocks set, on with the next load ({})",w,gain,r);
    else if(p.failed(w,r,at)){
@@ -491,7 +493,7 @@ final class Tasks {
   j.shopping=j.caring=false;j.home=j.feet();
   boolean job=!t.project.plain;
   if(!job&&radius==0&&t.kind!=Kind.HOME&&t.kind!=Kind.DEPOSIT)j.survival.tendIfDue(); // the field may lie outside a travel limit, and a full bag is emptied first
-  if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS).contains(t.kind))Planner.seen=j.sight::knows;
+  if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS,Kind.FINISH,Kind.CLEAN).contains(t.kind))Planner.seen=j.sight::knows;
   if(job){
    String no=Projects.prepare(j,t);
    if(no!=null)return no;
@@ -523,7 +525,7 @@ final class Tasks {
     if(missing>0)why=j.miner.runFor(t.ore,missing);
     ok=j.count(t.item)>=t.goal;
    }
-   case STAGE,PROJECT,STORE,EQUIP,TRAVEL,STATION,HARVEST,CHECK,SELL,SHOP,COMMISSION,PARTS -> {return Projects.run(j,t);}
+   case STAGE,PROJECT,STORE,EQUIP,TRAVEL,STATION,HARVEST,CHECK,SELL,SHOP,COMMISSION,PARTS,FINISH,CLEAN -> {return Projects.run(j,t);}
    default -> {
     j.survival.active=true;j.gather.busy=true;
     try{
