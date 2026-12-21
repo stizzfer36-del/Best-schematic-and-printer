@@ -11,9 +11,6 @@ public final class Economy {
 	private Economy() {}
 
 	/** Raw or cheap-to-make items: buying is compared with the value of the time gathering them takes. */
-	static boolean raw(String id) {
-		return id.matches(".*(dirt|cobblestone|cobbled_deepslate|sand|gravel|_log|_planks|_slab|_trapdoor|stone|deepslate|glass|nautilus).*");
-	}
 
 	/** Things the optimizer refuses to sell: tools, armour, food, buckets and basic crafting stock. */
 	static boolean sellable(String id) {
@@ -28,27 +25,29 @@ public final class Economy {
 	public static List<Task> plan(Map<String, Integer> deficits,
 			Map<String, Double> buyUnit, Map<String, Double> buyCost, Map<String, Integer> buyCan,
 			Map<String, Integer> surplus, Map<String, Double> sellUnit, Set<String> sellFailed,
-			double rawBalance, double moneyPerHour, boolean hasDiamondPickaxe, Set<String> urgent) {
+			double rawBalance, boolean hasDiamondPickaxe, Set<String> urgent) {
 		List<Task> out = new ArrayList<>();
 		Map<String, Integer> left = new LinkedHashMap<>();
 		deficits.forEach((k, v) -> { if (v != null && v > 0) left.put(k, v); });
 		if (left.isEmpty()) return out;
 		double budget = Math.max(0, rawBalance - RESERVE);
 
-		// Worthwhile purchases with a known lot, cheapest outlay first.
+		// Rank observed lots by prerequisite priority and estimated useful work per currency.
 		List<String> wanted = new ArrayList<>();
 		for (String id : left.keySet()) {
 			Double cost = buyCost.get(id), unit = buyUnit.get(id); Integer can = buyCan.get(id);
-			if (cost == null || unit == null || can == null || cost <= 0 || unit <= 0 || can <= 0) continue;
-			double timeValue = estimateSeconds(id, left.get(id)) / 3600.0 * Math.max(0, moneyPerHour);
-			if (raw(id) && timeValue < cost) continue; // gathering is worth more than the lot costs
+			if (cost == null || unit == null || can == null || !Double.isFinite(cost) || !Double.isFinite(unit) || cost <= 0 || unit <= 0 || can <= 0) continue;
 			wanted.add(id);
 		}
-		wanted.sort(Comparator.comparingDouble((String id) -> buyCost.getOrDefault(id, Double.MAX_VALUE)).thenComparing(id -> id));
+		wanted.sort(Comparator
+            .comparingInt((String id) -> urgent != null && urgent.contains(id) ? 0 : 1)
+            .thenComparingDouble(id -> -estimateSeconds(id, Math.min(left.get(id), buyCan.get(id))) / buyCost.get(id))
+            .thenComparingDouble(buyCost::get)
+            .thenComparing(Comparator.naturalOrder()));
 		for (String id : wanted) {
 			double cost = buyCost.get(id);
 			if (cost <= budget + 1e-9) {
-				out.add(new Task(Kind.BUY, id, buyCan.get(id), cost, buyUnit.get(id), "AH lot fits budget"));
+				out.add(new Task(Kind.BUY, id, Math.min(left.get(id), buyCan.get(id)), cost, buyUnit.get(id), "AH lot fits budget"));
 				return out;
 			}
 		}

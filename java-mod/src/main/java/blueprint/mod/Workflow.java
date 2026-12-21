@@ -40,13 +40,13 @@ public final class Workflow {
 	private static Map<String, Integer> lastDeficits = new LinkedHashMap<>();
 	private static List<Economy.Task> lastPlan = new ArrayList<>();
 	private static WorkflowStorage.Layout layout;
-	private static String actionItem = ""; private static int actionNeed, actionBefore; private static double actionCost, sellBalanceBefore; private static long sellStartedAt; private static String sellMsgs = "";
+	private static String actionItem = ""; private static int actionNeed, actionBefore; private static double actionCost, sellBalanceBefore; private static String sellMsgs = "";
 
 	/** Persistent state saved after every sub-step. */
 	private static final class State {
 		String key = "", phase = "PRECHECK", sub = "", homeName = "build", lastError = "", sellForm = "", resumePhase = "";
 		int referenceY, anchorFeetX, anchorFeetY, anchorFeetZ, anchorFloorX, anchorFloorY, anchorFloorZ;
-		double rawBalance = -1, moneyPerHour = 0;
+		double rawBalance = -1;
 		boolean platformBuilt, sellVerified, scanned;
 		int platformRetries;
 		int retries, harvestFails, buildFails;
@@ -438,7 +438,7 @@ public final class Workflow {
 		if (mc.player == null || mc.level == null) return "workflow diag: no world";
 		Map<String, Integer> need = currentNeed(mc), deficits = currentDeficits(mc), surplus = pureSurplus(mc);
 		StringBuilder b = new StringBuilder("workflow diag: phase=").append(s.phase).append(" sub=").append(s.sub)
-			.append(" rawBalance=").append(s.rawBalance).append(" moneyPerHour=").append(String.format(Locale.ROOT, "%.0f", s.moneyPerHour))
+			.append(" rawBalance=").append(s.rawBalance)
 			.append(" platformBuilt=").append(s.platformBuilt).append(" chests=").append(s.chests.size());
 		b.append(" | deficits=").append(deficits);
 		b.append(" | surplus=").append(surplus);
@@ -548,7 +548,7 @@ public final class Workflow {
 				urgent.addAll(WorkflowStorage.missingItems(mc, currentLayout(mc), s.stored).keySet());
 				if (helperDirt(mc) < DIRT_HELP) urgent.add(BlueprintAccounting.id(Items.DIRT));
 			}
-			lastPlan = Economy.plan(deficits, s.buyUnit, s.buyCost, s.buyCan, surplus, s.sellUnit, s.sellFailed, s.rawBalance, s.moneyPerHour, hasDiamond, urgent);
+			lastPlan = Economy.plan(deficits, s.buyUnit, s.buyCost, s.buyCan, surplus, s.sellUnit, s.sellFailed, s.rawBalance, hasDiamond, urgent);
 			save();
 			if (lastPlan.isEmpty()) { fail("no economy task available; missing " + deficits); return; }
 			Economy.Task t = lastPlan.get(0); actionItem = t.id(); actionNeed = t.amount(); actionCost = t.cost();
@@ -577,7 +577,7 @@ public final class Workflow {
 	// ---- economy actions ----
 	private static void doSell(Minecraft mc, Economy.Task t) {
 		actionItem = t.id(); actionNeed = t.amount(); actionCost = t.cost();
-		sellPhase = "open"; transferred = 0; sellBalanceBefore = s.rawBalance; sellStartedAt = System.currentTimeMillis(); sellMsgs = ""; save();
+		sellPhase = "open"; transferred = 0; sellBalanceBefore = s.rawBalance; sellMsgs = ""; save();
 	}
 
 	private static void stepSell(Minecraft mc) {
@@ -664,11 +664,8 @@ public final class Workflow {
 				log("sell produced nothing: item=" + actionItem + " transferred=" + transferred + " balance " + before + " -> " + after + " msgs=" + sellMsgs);
 			} else {
 				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit);
-				long ms = Math.max(1, System.currentTimeMillis() - sellStartedAt);
-				double perHour = proceeds / (ms / 3_600_000.0);
 				s.sellVerified=true; s.sellForm="sell_gui";
-                if (perHour > s.moneyPerHour) s.moneyPerHour = perHour;
-				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ", moneyPerHour " + String.format(Locale.ROOT, "%.0f", s.moneyPerHour) + ")");
+				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ")");
 			}
 			s.sub = "sell_home"; save(); send(mc, "home_go", "home " + s.homeName); return;
 		}

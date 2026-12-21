@@ -6,7 +6,37 @@ import java.util.Set;
 
 /** Host operations available inside a WorkflowErrand body. */
 public interface WorkflowActions {
-	int count(String itemId);
+	record Position(int x, int y, int z) {}
+    record ProjectStock(Map<String,Integer> required, Map<String,Integer> carried,
+                        Map<String,Integer> stored, Map<String,Integer> missing,
+                        List<Position> unreadContainers) {
+        public ProjectStock {
+            required = Map.copyOf(required);
+            carried = Map.copyOf(carried);
+            stored = Map.copyOf(stored);
+            missing = Map.copyOf(missing);
+            unreadContainers = List.copyOf(unreadContainers);
+        }
+    }
+    record PlayerState(Position feet, float health, int hunger, long jobTicks) {}
+
+    int count(String itemId);
+
+    default PlayerState playerState() { throw new UnsupportedOperationException(); }
+    default boolean walkTo(Position target) { throw new UnsupportedOperationException(); }
+    default boolean returnToStart() { throw new UnsupportedOperationException(); }
+    default boolean aimAt(Position target) { throw new UnsupportedOperationException(); }
+    default boolean survey() { throw new UnsupportedOperationException(); }
+    default boolean collectDrops(Position near) { throw new UnsupportedOperationException(); }
+    default boolean excavate(Position first, Position second) { throw new UnsupportedOperationException(); }
+    default boolean smelt(String outputId, int targetCount) { throw new UnsupportedOperationException(); }
+    /** Mines additional ore drops and returns the observed inventory gain. */
+    default int mine(String dropItemId, int additional) { throw new UnsupportedOperationException(); }
+    /** Counts materials for queued placements and visits each marked container once.
+     *  When containers could not be read, missing is an upper bound. */
+    default ProjectStock queuedBuildStock() { throw new UnsupportedOperationException(); }
+    default boolean eat() { throw new UnsupportedOperationException(); }
+    default boolean refillWater() { throw new UnsupportedOperationException(); }
 	/** Uses crafting, smelting and gathering to raise the total held count to totalTarget in 64-item batches. */
 	boolean supply(String itemId, int totalTarget);
 	/** Gathers/crafts up to totalTarget with Gather directly (fast bulk gather for raw blocks). */

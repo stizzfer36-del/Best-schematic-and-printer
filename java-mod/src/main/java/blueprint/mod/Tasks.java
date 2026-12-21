@@ -59,6 +59,37 @@ final class Tasks {
   boolean counted(){return switch(kind){case EXCAVATE,HOME,BUILD,DEPOSIT->false;default->true;};}
  }
  static final List<Task> queue=new ArrayList<>();
+
+ static Map<String,Integer> buildNeeds(Minecraft mc) {
+  Map<String,Integer> total=new LinkedHashMap<>();
+  if(mc.level==null)return total;
+  var projected=new HashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
+  for(Task task:queue) {
+   if(task.kind==Kind.EXCAVATE){
+    BlockPos lo=BlockPos.min(task.a,task.b), hi=BlockPos.max(task.a,task.b);
+    projected.keySet().removeIf(pos -> pos.getX()>=lo.getX() && pos.getX()<=hi.getX()
+        && pos.getY()>=lo.getY() && pos.getY()<=hi.getY()
+        && pos.getZ()>=lo.getZ() && pos.getZ()<=hi.getZ());
+    continue;
+   }
+   if(task.plan==null)continue;
+   var materials=task.plan.materials(mc.level,pos->{
+    var state=projected.get(pos);
+    return state==null?mc.level.getBlockState(pos):state;
+   });
+   materials.forEach((item,count)->{
+    if(item==Items.WATER_BUCKET || count<=0)return;
+    String id=BlueprintAccounting.id(item);
+    if(item==Items.IRON_HOE || item==Items.IRON_SHOVEL)total.merge(id,count,Math::max);
+    else total.merge(id,count,Integer::sum);
+   });
+   task.plan.visible.forEach((pos,state)->{
+    if(mc.level.hasChunkAt(pos)&&Placement.buildable(state)!=null)projected.put(pos,state);
+   });
+  }
+  return total;
+ }
+
  static Task active;
  static boolean running,waiting,recover=true;
  static BlockPos home;
@@ -164,9 +195,8 @@ final class Tasks {
     ok=x.cleared();
    }
    case MINE -> {
-    Ore old=Miner.target;int n=Miner.amount;
-    try{Miner.target=t.ore;Miner.amount=t.goal-j.count(t.item);if(Miner.amount>0)why=j.miner.run();}
-    finally{Miner.target=old;Miner.amount=n;}
+    int missing=t.goal-j.count(t.item);
+    if(missing>0)why=j.miner.runFor(t.ore,missing);
     ok=j.count(t.item)>=t.goal;
    }
    default -> {

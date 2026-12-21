@@ -263,7 +263,102 @@ public final class WorkflowPlugins {
 
 	private static final class ActionsImpl implements WorkflowActions {
 		final Printer.Job j;
-		ActionsImpl(Printer.Job j) { this.j = j; }
+        private final BlockPos start;
+        private final Thread worker;
+
+        ActionsImpl(Printer.Job j) {
+            this.j = j;
+            start = j.feet().immutable();
+            worker = Thread.currentThread();
+        }
+
+        private void checkWorker() {
+            if (Thread.currentThread() != worker) throw new IllegalStateException("Actions require the errand worker");
+            if (j.dead || !BlueprintMod.permission.allowed()) throw new Printer.Stopped();
+        }
+
+        private static BlockPos block(Position p) { return new BlockPos(p.x(), p.y(), p.z()); }
+
+        @Override public PlayerState playerState() {
+            checkWorker();
+            BlockPos p = j.feet();
+            return new PlayerState(new Position(p.getX(), p.getY(), p.getZ()),
+                j.mc.player.getHealth(), j.mc.player.getFoodData().getFoodLevel(), j.age);
+        }
+        @Override public boolean walkTo(Position target) { checkWorker(); return j.reach(block(target)); }
+        @Override public boolean returnToStart() { checkWorker(); return j.reach(start); }
+        @Override public boolean aimAt(Position target) { checkWorker(); return j.gather.aim(block(target)); }
+        @Override public boolean survey() {
+            checkWorker();
+            boolean busy = j.gather.busy;
+            j.gather.busy = true;
+            try { return j.gather.lookAround(); }
+            finally { j.gather.busy = busy; }
+        }
+        @Override public boolean collectDrops(Position near) { checkWorker(); return j.gather.collect(block(near)); }
+        @Override public boolean excavate(Position first, Position second) {
+            checkWorker();
+            Excavate work = new Excavate(j);
+            work.box(block(first), block(second));
+            return work.cleared();
+        }
+        @Override public boolean smelt(String outputId, int targetCount) {
+            checkWorker();
+            Item output = item(outputId);
+            Item input = Tasks.raw.get(output);
+            if(input == null || targetCount < 1 || targetCount > 4096) return false;
+            boolean survival = j.survival.active;
+            j.survival.active = true;
+            try { return j.survival.smelt(input, output, targetCount); }
+            finally { j.survival.active = survival; }
+        }
+        @Override public int mine(String dropItemId, int additional) {
+            checkWorker();
+            Item drop = item(dropItemId);
+            Ore ore = Ore.of(drop);
+            if (ore == null || additional < 1 || additional > 4096) {
+                throw new IllegalArgumentException("Use a supported ore drop ID and a quantity from 1 to 4096");
+            }
+            int before = j.count(drop);
+            var previousSight = Planner.seen;
+            Planner.seen = j.sight::knows;
+            try {
+                j.miner.runFor(ore, additional);
+                return Math.max(0, j.count(drop) - before);
+            } finally {
+                if (!j.dead) Planner.seen = previousSight;
+            }
+        }
+        @Override public ProjectStock queuedBuildStock() {
+            checkWorker();
+            var need = Tasks.buildNeeds(j.mc);
+            Map<String, Integer> stored = new LinkedHashMap<>();
+            List<Position> unread = new ArrayList<>();
+            Set<BlockPos> visited = new HashSet<>();
+            BlockPos start = j.feet();
+            for (BlockPos chest : List.copyOf(BlueprintMod.printer.supplies)) {
+                if (!visited.add(chest)) continue;
+                if (j.level.hasChunkAt(chest)) {
+                    visited.add(Supply.half(chest, j.level.getBlockState(chest)));
+                    var stock = j.supply.inspectStock(chest);
+                    if (stock != null) {
+                        stock.forEach((item, count) -> stored.merge(BlueprintAccounting.id(item), count, Integer::sum));
+                        continue;
+                    }
+                }
+                unread.add(new Position(chest.getX(), chest.getY(), chest.getZ()));
+            }
+            if (!j.feet().equals(start) && !j.reach(start)) throw j.end("Could not return from supply scan");
+            var bag = BlueprintAccounting.bag(j.mc);
+            return new ProjectStock(need, bag, stored, BlueprintAccounting.deficits(need, bag, stored), unread);
+        }
+        @Override public boolean eat() {
+            checkWorker();
+            int before = j.mc.player.getFoodData().getFoodLevel();
+            j.eat();
+            return j.mc.player.getFoodData().getFoodLevel() > before;
+        }
+        @Override public boolean refillWater() { checkWorker(); return j.refill(); }
 
 		private static Item item(String id) { try { Item it = BlueprintAccounting.item(id); return it == null ? Items.AIR : it; } catch (Exception e) { return Items.AIR; } }
 

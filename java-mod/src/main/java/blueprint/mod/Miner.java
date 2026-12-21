@@ -40,7 +40,20 @@ final class Miner {
 	private void ghost(BlockPos p) { if (pick.ghostAt(p)) { ghosts.add(p.immutable()); pick.clearGhost(); j.say("ghost", "blocked at " + p.toShortString() + ": keeping away from it"); } }
 
 	// ---- the whole trip ----
-	String run() {
+	String runFor(Ore ore, int count) {
+        Ore previousTarget = target;
+        int previousAmount = amount;
+        try {
+            target = ore;
+            amount = count;
+            return run();
+        } finally {
+            target = previousTarget;
+            amount = previousAmount;
+        }
+    }
+
+    String run() {
 		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
