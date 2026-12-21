@@ -288,6 +288,7 @@ final class Tasks {
   if(overtime){overtime=false;result=why;finish(t);return;}
   var p=Minecraft.getInstance().player;
   boolean died=p!=null&&!p.isAlive();
+  if(!t.project.plain)t.work.cut(now-start,died);
   waiting=running&&recover&&died;
   if(died){
    if(!t.project.failed(t.work,"died",System.currentTimeMillis())&&t.project.plain){
@@ -402,10 +403,10 @@ final class Tasks {
   }
   if(t.origin==null)t.origin=mc.player.blockPosition();
   boolean back=w.state==Work.State.WAITING;
-  if(back)Mind.events.fire(w.kind.equals("SMELT")?Events.Type.FURNACE_DONE:w.kind.equals("HARVEST")?Events.Type.CROP_RIPE:Events.Type.TASK_STARTED,Mind.now(),w.what,w.place,1);
-  now=start=count(t,mc);since=System.nanoTime();
+  if(back&&w.kind.equals("SMELT")&&w.phase==1)Mind.events.fire(Events.Type.FURNACE_DONE,Mind.now(),w.what,w.place,1); // ripe crops and the start are told elsewhere
+  now=start=t.kind==Kind.BUILD?0:count(t,mc);since=System.nanoTime();
   if(radius>0&&dist(home,mc.player.blockPosition())>radius){running=false;status="Outside travel radius";return;}
-  if(t.goal==0)t.goal=t.kind==Kind.MINE||!p.plain&&!w.total?start+t.amount:t.amount;
+  if(t.goal==0)t.goal=t.kind==Kind.MINE||!p.plain&&!w.total?start+(p.plain||t.kind==Kind.SMELT?t.amount:w.rest()):t.amount;
   total=t.kind==Kind.BUILD?t.plan.visible.size():t.counted()?t.goal:0;
   t.split=t.kind==Kind.SMELT&&Chooser.meanwhile(Projects.queue(),p,w,Projects.world(mc),night);
   t.limit=Projects.limit(t);t.wait=null;t.note="";
@@ -441,6 +442,7 @@ final class Tasks {
    if(t.kind!=Kind.SMELT)w.gained+=gain; // the furnace keeps its own count
    if(ok){p.done(w,t.note,at);if(t.more!=null)Templates.tryOut(p,w,t.more);}
    else if(t.certain)p.give(w,r,at);
+   else if(t.kind==Kind.BUILD&&p.load(w,gain,t.plan.visible.size()))BlueprintMod.LOG.info("{}: {} blocks set, on with the next load ({})",w,gain,r);
    else if(p.failed(w,r,at)){
     if(t.kind==Kind.BUILD)p.again(w,"STAGE"); // most often something ran short
     else p.waits(w,Wait.time(at+15_000L*w.tries,"another try ("+r+")"),at); // health, daylight or a passer-by may be different then
@@ -479,6 +481,7 @@ final class Tasks {
  static String run(Printer.Job j,Task t){
   j.shopping=j.caring=false;j.home=j.feet();
   boolean job=!t.project.plain;
+  if(!job&&radius==0&&t.kind!=Kind.HOME&&t.kind!=Kind.DEPOSIT)j.survival.tendIfDue(); // the field may lie outside a travel limit, and a full bag is emptied first
   if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS).contains(t.kind))Planner.seen=j.sight::knows;
   if(job){
    String no=Projects.prepare(j,t);
@@ -539,7 +542,7 @@ final class Tasks {
          }
         }
         case CRAFT -> {
-         if(new ItemStack(t.item).is(net.minecraft.tags.ItemTags.PLANKS))j.gather.obtain(t.item,n,0);
+         if(new ItemStack(t.item).is(net.minecraft.tags.ItemTags.PLANKS)&&!BlueprintAccounting.id(t.item).equals("minecraft:bamboo_planks"))j.gather.obtain(t.item,n,0);
          else j.survival.supply(t.item,n);
         }
         case UPGRADE -> {

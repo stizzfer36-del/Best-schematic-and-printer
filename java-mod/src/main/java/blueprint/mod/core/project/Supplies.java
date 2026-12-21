@@ -50,6 +50,19 @@ public final class Supplies {
 		}
 		return out;
 	}
+	/** What others hold of an item. mine: names whose goods are free for the one who asks. again: a second name for what the owners in same hold already; only what it holds beyond them counts. */
+	public static int held(Map<String, Map<String, Integer>> all, Set<String> mine, String again, Set<String> same, String item) {
+		int n = 0, twin = 0;
+		for (var e : all.entrySet()) {
+			if (mine.contains(e.getKey()) || e.getKey().equals(again)) continue;
+			int v = e.getValue().getOrDefault(item, 0);
+			n += v;
+			if (same.contains(e.getKey())) twin += v;
+		}
+		return n + (mine.contains(again) ? 0 : Math.max(0, all.getOrDefault(again, Map.of()).getOrDefault(item, 0) - twin));
+	}
+	/** Comes from a tree as it is. Stripped wood does not. */
+	public static boolean felled(String id) { return id.endsWith("_log") && !id.contains("stripped_"); }
 	/** Water is carried in buckets, and an empty one is filled at the pool: with enough empty ones only those are asked for. */
 	public static Map<String, Integer> buckets(Map<String, Integer> bill, Map<String, Integer> stock, int most) {
 		String water = "minecraft:water_bucket", empty = "minecraft:bucket";

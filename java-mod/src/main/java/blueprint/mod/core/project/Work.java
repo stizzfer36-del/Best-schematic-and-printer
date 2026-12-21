@@ -63,6 +63,17 @@ public final class Work {
 	public Work alone(double s) { alone = s; return this; }
 	public Work most(int n) { most = n; return this; }
 
+	/** What is still to be got when it is tried again: never nothing. */
+	public int rest() { return amount <= gained ? 1 : amount - Math.max(0, gained); }
+	/** So much came of a try that was cut short. What was only carried is lost with a death; a build stands, and what is up for sale stays there. */
+	public void cut(int got, boolean died) {
+		if (Set.of("GATHER", "MINE", "CRAFT").contains(kind)) gained = died ? 0 : gained + Math.max(0, got);
+		else if (kind.equals("SMELT")) { if (died) gained = 0; } // it keeps its own count, load by load
+		else if (kind.equals("BUILD")) gained += Math.max(0, got);
+	}
+	/** Seconds after which it takes far too long. What burns in the furnace takes ten of them a piece, however quick the player is. */
+	public double longest() { return Math.max(1800, 8 * seconds) + (kind.equals("SMELT") ? 12.0 * Math.max(0, amount) : 0); }
+
 	/** Over, well or badly. */
 	public boolean over() { return state == State.DONE || state == State.FAILED || state == State.SKIPPED; }
 	/** Fields that a damaged or older file left out. */

@@ -451,7 +451,7 @@ public final class WorkflowPlugins {
                 if (!visited.add(chest)) continue;
                 if (j.level.hasChunkAt(chest)) {
                     visited.add(Supply.half(chest, j.level.getBlockState(chest)));
-                    var stock = j.supply.inspectStock(chest);
+                    var stock = j.supply.inspectOwn(chest);
                     if (stock != null) {
                         stock.forEach((item, count) -> stored.merge(BlueprintAccounting.id(item), count, Integer::sum));
                         continue;

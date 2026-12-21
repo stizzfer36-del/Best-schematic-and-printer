@@ -177,6 +177,17 @@ public final class Project {
 			if (x != null && x.kind.equals(kind) && x.state == State.DONE) fresh(x);
 		}
 	}
+	/** Fewer blocks than this are no load, only a try like any other. */
+	static final int LOAD = 32;
+	/** A build that ran out after it had set a whole load goes on with the next one, and that is no try used up. placed: in this run; size: blocks of the whole blueprint. It ends, because nothing is set much more than twice. */
+	public boolean load(Work w, int placed, int size) {
+		if (placed < LOAD || w.gained > 2L * size) return false;
+		if (w.after.stream().map(this::get).noneMatch(x -> x != null && x.kind.equals("STAGE"))) return false; // nobody would bring more
+		w.state = State.TODO;
+		w.wait = null;
+		again(w, "STAGE");
+		return true;
+	}
 	private void fresh(Work w) {
 		drop(w);
 		w.state = State.TODO;
