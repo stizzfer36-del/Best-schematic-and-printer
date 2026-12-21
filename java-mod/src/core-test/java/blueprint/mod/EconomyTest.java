@@ -10,7 +10,7 @@ public final class EconomyTest {
 		return Economy.plan(Map.of(id, need), Map.of(id, cost / can), Map.of(id, cost), Map.of(id, can), Map.of(), Map.of(), Set.of(), balance, perHour, cannot, true, Set.of()).getFirst();
 	}
 	public static void main(String[] a) {
-		for (String s : List.of("minecraft:dirt", "minecraft:cobblestone", "minecraft:oak_log", "minecraft:dark_oak_planks", "minecraft:stone_brick_slab", "minecraft:spruce_trapdoor", "minecraft:glass")) that(Economy.gathered(s), s);
+		for (String s : List.of("minecraft:dirt", "minecraft:cobblestone", "minecraft:oak_log", "minecraft:dark_oak_planks", "minecraft:stone_brick_slab", "minecraft:spruce_trapdoor", "minecraft:glass", "minecraft:andesite", "minecraft:tuff")) that(Economy.gathered(s), s);
 		for (String s : List.of("minecraft:redstone", "minecraft:glowstone", "minecraft:lodestone", "minecraft:grindstone", "minecraft:stonecutter", "minecraft:redstone_torch", "minecraft:tinted_glass", "minecraft:nautilus_shell", "minecraft:end_stone", "minecraft:iron_ingot")) that(!Economy.gathered(s), s);
 		// the reported fault: a dear lot of cobblestone that only the balance would have stopped
 		same(Economy.Kind.HARVEST, first("minecraft:cobblestone", 640, 90_000, 640, 1_000_000, 0, Set.of()).kind(), "no known income: dig it");
@@ -28,6 +28,10 @@ public final class EconomyTest {
 		s.sellUnit = Map.of("minecraft:cactus", 2.0); t = Economy.plan(s).getFirst(); same(500, t.amount(), "known: all"); near(1000, t.cost(), 1e-9, "");
 		s.get.past = Map.of("minecraft:cactus", new Past("minecraft:cactus", 10, 10, 10, 6, 4, 2, List.of(), true, 0)); s.listing = true; t = Economy.plan(s).getFirst(); same(Economy.Kind.LIST, t.kind(), "five times the price in the auction house"); same(64, t.amount(), ""); s.unlisted = Set.of("minecraft:cactus"); same(Economy.Kind.SELL, Economy.plan(s).getFirst().kind(), "went wrong there");
 		s.sellFailed = Set.of("minecraft:cactus"); same(Economy.Kind.HARVEST, Economy.plan(s).getFirst().kind(), "no way to sell"); s.get.quotes = Map.of(); s.sellFailed = Set.of(); same(Economy.Kind.HARVEST, Economy.plan(s).getFirst().kind(), "nothing to buy: nothing is sold");
+		// what the missing thing is made of is no surplus, even when the rest for it is not there and nothing can be crafted yet
+		String iron = "minecraft:iron_ingot", hop = "minecraft:hopper"; s = scene(Map.of(hop, 10, RED, 64), 5_100, Map.of(RED, new Quote(RED, List.of(new Lot(64, 900)), 0, 1, true, true, true))); s.get.making = id -> id.equals(hop) ? List.of(new Making.Way(Making.How.CRAFT, 1, Map.of(iron, 5, "minecraft:oak_log", 2))) : List.of();
+		s.get.stock = Map.of(iron, 30, "minecraft:cactus", 9); s.surplus = Map.of(iron, 30, "minecraft:cactus", 9); s.sellUnit = Map.of(iron, 50.0, "minecraft:cactus", 1.0); t = Economy.plan(s).getFirst(); same(Economy.Kind.SELL, t.kind(), ""); same("minecraft:cactus", t.id(), "the iron is for the hoppers");
+		s.get.stock = Map.of(iron, 80); s.surplus = Map.of(iron, 80); t = Economy.plan(s).getFirst(); same(iron, t.id(), "more than they take"); same(30, t.amount(), "only what is over");
 		// the player's limit for the build
 		s = scene(Map.of(RED, 128), 50_000, Map.of(RED, new Quote(RED, List.of(new Lot(64, 900), new Lot(64, 901)), 0, 1, true, true, true))); s.surplus = Map.of("minecraft:cactus", 500); s.sellUnit = Map.of("minecraft:cactus", 2.0); s.cap = 1_000; t = Economy.plan(s).getFirst(); same(Economy.Kind.BUY, t.kind(), "within the limit"); same(64, t.amount(), "one lot fits the limit"); s.cap = 100; same(Economy.Kind.HARVEST, Economy.plan(s).getFirst().kind(), "used up: nothing is bought, and selling would not help"); s.balance = 5_050; same(Economy.Kind.SELL, Economy.plan(s).getFirst().kind(), "too little money and a limit: money is what lacks first");
 		// a part of it is affordable

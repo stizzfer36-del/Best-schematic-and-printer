@@ -66,9 +66,20 @@ public final class Acquire {
 
 	public Acquire(Scene scene) {
 		s = scene;
+		s.quotes = fair();
 		s.missing.forEach((id, n) -> { if (n != null && n > 0) look(id, n); });
 		together();
 		buys.sort(Comparator.comparing((Buy b) -> !b.urgent).thenComparingDouble(b -> -b.score()).thenComparingDouble(Buy::cost).thenComparing(Buy::item).thenComparing(Buy::forItem));
+	}
+	/** Without the offers far above the usual price for things it gets by itself: one good sale makes an hour look dear, and then any price would seem right for a block of stone. When it could not get them they count again. */
+	private Map<String, Quote> fair() {
+		Map<String, Quote> l = new HashMap<>(s.quotes);
+		l.replaceAll((id, q) -> {
+			Past p = s.past.get(id);
+			if (q == null || p == null || q.lots.stream().noneMatch(x -> p.times(x.unit()) > Confidence.SPIKE) || !byHand(id)) return q;
+			return new Quote(q.item, q.lots.stream().filter(x -> p.times(x.unit()) <= Confidence.SPIKE).toList(), q.at, q.pages, q.end, q.cheapest, q.each);
+		});
+		return l;
 	}
 	/** What to buy now, the most useful first: what the next step waits for, then by the time it saves for each coin. All of it fits the budget, each for itself. */
 	public List<Buy> buys() { return buys; }

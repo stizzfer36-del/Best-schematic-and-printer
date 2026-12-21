@@ -8,7 +8,7 @@ import java.util.*;
  * Skills in the meter: "gather" + item (work at the place), "trip" + "gather" (there and back), "stow" (putting a load into the chests), "buy" (one purchase), "sell" (one visit to the sell screen).
  */
 public final class Times {
-	private static final Set<String> GATHERED = Set.of("dirt", "coarse_dirt", "grass_block", "cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "stone_bricks", "sand", "red_sand", "sandstone", "gravel", "glass", "stick");
+	private static final Set<String> GATHERED = Set.of("dirt", "coarse_dirt", "grass_block", "cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "stone_bricks", "sand", "red_sand", "sandstone", "gravel", "glass", "stick", "andesite", "diorite", "granite", "tuff");
 	private static final List<String> WOODS = List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"), ROCKS = List.of("stone", "cobblestone", "stone_brick", "cobbled_deepslate", "sandstone"),
 		OF_WOOD = List.of("log", "wood", "planks", "slab", "stairs", "fence", "fence_gate", "trapdoor", "door", "button", "pressure_plate", "sign"), OF_ROCK = List.of("slab", "stairs", "wall");
 	/** Rough seconds for one piece, finding it included. Only rare things are far off from the 5 seconds that count for everything else. */
