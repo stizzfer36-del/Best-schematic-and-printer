@@ -107,6 +107,14 @@ public final class KitchenTest {
 		same(64 + 4, Kitchen.room(id("oak_planks"), List.of(60, 64), 1, BOOK), "a gap and a slot");
 		same(16, Kitchen.room(id("bucket"), List.of(), 1, BOOK), "buckets");
 
+		// the game's own recipe book lists several ways: only the planned one is clicked
+		var way = BOOK.ways(id("iron_ingot"));
+		List<String> one = new ArrayList<>(Collections.nCopies(9, null));
+		one.set(0, id("iron_block"));
+		that(way.get(0).takes(one) && !way.get(1).takes(one) && !way.get(2).takes(one), "ingots from the block, not from nuggets");
+		var sticks = BOOK.ways(id("stick")).getFirst();
+		that(sticks.takes(Arrays.asList(id("birch_planks"), null, null, id("birch_planks"))) && !sticks.takes(List.of(id("birch_planks"))) && !sticks.takes(List.of(id("oak_log"), id("oak_log"))), "any planks, two of them");
+
 		// pick one kind for a goal that says "any"
 		same(id("birch_planks"), Kitchen.pick(ids(PLANKS), 4, of("birch_planks 5 oak_planks 64"), BOOK, SmallBook::effort), "enough of the smaller rest");
 		same(id("birch_planks"), Kitchen.pick(ids(PLANKS), 8, of("birch_planks 7 oak_planks 1"), BOOK, SmallBook::effort), "least missing");

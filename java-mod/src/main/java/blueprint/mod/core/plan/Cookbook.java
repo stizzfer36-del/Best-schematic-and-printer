@@ -21,6 +21,14 @@ public interface Cookbook {
 			for (List<String> c : cells) if (!c.isEmpty()) m.merge(c, 1, Integer::sum);
 			return m;
 		}
+		/** Would exactly these ingredients do, in this order? null and empty cells are passed over on both sides, so a small grid compares with a large one. */
+		public boolean takes(List<String> grid) {
+			List<List<String>> want = cells.stream().filter(c -> !c.isEmpty()).toList();
+			List<String> got = grid.stream().filter(Objects::nonNull).toList();
+			if (want.size() != got.size()) return false;
+			for (int i = 0; i < got.size(); i++) if (!want.get(i).contains(got.get(i))) return false;
+			return true;
+		}
 	}
 
 	/** The ways to make it, the most usual first. Empty: it can only be found, bought or fetched. */

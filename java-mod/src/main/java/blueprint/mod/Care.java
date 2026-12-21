@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.Loadout.Use;
 import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
@@ -8,6 +9,8 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.*;
 
 /** What the Printer may do for the character while it is ON: each with its own switch, kept in one small file. Here are only the settings and the choices; the Printer does the clicks. */
@@ -57,4 +60,42 @@ public final class Care {
 	static boolean worn(ItemStack s) { return s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() <= Math.max(8, s.getMaxDamage() / 20); }
 	/** Protection points of a piece for this place on the body, 0 for anything else. */
 	static double guard(ItemStack s, EquipmentSlot at) { var e = s.get(DataComponents.EQUIPPABLE); if (e == null || e.slot() != at) return 0; double[] v = {0}; s.forEachModifier(at, (a, m) -> { if (a.equals(Attributes.ARMOR)) v[0] += m.amount(); else if (a.equals(Attributes.ARMOR_TOUGHNESS)) v[0] += m.amount() * .5; }); return v[0]; }
+
+	/** What a stack is good for on a trip. */
+	static Use use(ItemStack s) {
+		if (s.is(ItemTags.PICKAXES)) return Use.PICKAXE;
+		if (s.is(ItemTags.AXES)) return Use.AXE;
+		if (s.is(ItemTags.SHOVELS)) return Use.SHOVEL;
+		if (s.is(ItemTags.HOES)) return Use.HOE;
+		if (s.is(ItemTags.SWORDS)) return Use.WEAPON;
+		if (s.has(DataComponents.BLOCKS_ATTACKS)) return Use.SHIELD;
+		if (saves(s)) return Use.TOTEM;
+		if (s.has(DataComponents.EQUIPPABLE) && s.getMaxStackSize() == 1) return Use.ARMOUR; // not carpets, which a llama can wear
+		if (s.isDamageableItem() || !ItemStack.isSameItemSameComponents(s, new ItemStack(s.getItem()))) return Use.SAFE;
+		if (s.is(Items.BUCKET) || s.is(Items.WATER_BUCKET)) return Use.BUCKET;
+		if (s.has(DataComponents.FOOD)) return Use.FOOD;
+		if (Pick.PLUGS.contains(s.getItem())) return Use.PLUG;
+		if (s.is(Items.CRAFTING_TABLE) || s.is(Items.FURNACE)) return Use.STATION;
+		if (s.is(Items.WHEAT_SEEDS) || s.is(Items.BEETROOT_SEEDS)) return Use.SEED;
+		return Use.OTHER;
+	}
+	/** Stays with the player: tools, armour, food, totems, buckets and anything that is not just a plain stack. Never sold, stored or thrown away by itself. */
+	static boolean keeps(ItemStack s) { return switch (use(s)) { case PLUG, STATION, SEED, OTHER -> false; default -> true; }; }
+	/** Joins the half stacks in the backpack. Returns how many slots that made free. */
+	static int join(Printer.Job j) {
+		int was = j.halves();
+		if (was == 0 || !j.openBag("half stacks together")) return 0;
+		try {
+			var l = j.bag();
+			for (int i = l.size() - 1; i > 0; i--) for (int k = 0; k < i; k++) {
+				ItemStack s = l.get(i), t = l.get(k);
+				if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) break;
+				if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue;
+				j.bagClick(Printer.Job.place(i), 0, ContainerInput.PICKUP);
+				j.bagClick(Printer.Job.place(k), 0, ContainerInput.PICKUP);
+				if (!j.mc.player.inventoryMenu.getCarried().isEmpty()) j.bagClick(Printer.Job.place(i), 0, ContainerInput.PICKUP);
+			}
+		} finally { if (!j.dead) j.closeBag(); }
+		return Math.max(0, was - j.halves());
+	}
 }
