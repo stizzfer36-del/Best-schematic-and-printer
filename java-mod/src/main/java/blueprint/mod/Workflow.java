@@ -484,7 +484,7 @@ public final class Workflow {
 		s.parts.replaceAll((id, n) -> Math.min(n, Math.max(0, have.getOrDefault(id, 0) - need.getOrDefault(id, 0)))); s.parts.values().removeIf(n -> n <= 0);
 		Map<String, Integer> parts = new HashMap<>(); s.parts.forEach((id, n) -> parts.put(id, Math.min(n, bag.getOrDefault(id, 0)))); Mind.reserve.hold(PARTS, parts);
 		c.get.missing = new LinkedHashMap<>(deficits); c.get.stock = Surplus.spare(have, need, Workflow::heldByOthers); c.get.quotes = new HashMap<>(quotes);
-		c.get.past = Market.past(here()); c.get.making = ways; c.get.now = System.currentTimeMillis();
+		c.get.past = Market.past(here()); c.demand = Mind.demand; c.get.making = ways; c.get.now = System.currentTimeMillis();
 		int free = 0; for (ItemStack st : mc.player.getInventory().getNonEquipmentItems()) if (st.isEmpty()) free++;
 		c.get.times = new Times(Mind.meter).withTrips(45, s.chests.isEmpty() ? 0 : 12, Math.max(1, free) * 64); // 45 s: /rtp, waiting for the ground, /home
 		c.get.rate = Economy.perHour(s.earned, s.activeTicks / 20.0) / 3600; c.get.cannot = s.tries.cannot; c.get.blocked = s.tries.blocked; c.get.uncraftable = s.tries.uncraftable;

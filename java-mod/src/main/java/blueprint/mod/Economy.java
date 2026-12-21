@@ -26,6 +26,8 @@ public final class Economy {
 		/** May put up listings here. */
 		public boolean listing;
 		public Fees fees = Fees.ASSUMED;
+		/** What others were seen to buy. */
+		public Demand demand = Demand.UNKNOWN;
 		/** Pieces that lie on one another at most. */
 		public java.util.function.ToIntFunction<String> stack = id -> 64;
 		/** The next better pickaxe, or null when there is none or it was tried. */
@@ -97,7 +99,7 @@ public final class Economy {
 			String id = e.getKey();
 			int n = e.getValue() == null ? 0 : e.getValue();
 			if (n <= 0 || missing.contains(id) || !sellable(id)) continue;
-			Exit.Offer o = Exit.best(Exit.routes(id, n, s.stack.applyAsInt(id), s.sellUnit.get(id), s.sellFailed.contains(id), s.get.past.get(id), s.fees, s.listing && !s.unlisted.contains(id), s.get.now));
+			Exit.Offer o = Exit.best(Exit.routes(id, n, s.stack.applyAsInt(id), s.sellUnit.get(id), s.sellFailed.contains(id), s.get.past.get(id), s.demand, s.fees, s.listing && !s.unlisted.contains(id), s.get.now));
 			if (o == null) continue;
 			// known prices first, the largest sum first; then what has to be tried, the largest stock first
 			if (best == null || best.measure() && !o.measure() || best.measure() == o.measure() && (o.measure() ? n > s.surplus.get(best.item()) : o.worth() > best.worth())) best = o;

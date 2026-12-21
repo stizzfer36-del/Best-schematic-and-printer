@@ -115,7 +115,7 @@ final class ApiMarket implements MarketApi, TradeApi {
 			if (e.kind() == Ledger.Kind.SELL && "/sell".equals(e.note()) && e.n() != 0) { shop = e.money() / Math.abs(e.n()); shut = false; }
 			else if (e.kind() == Ledger.Kind.LOSS && e.note() != null && e.note().contains("/sell")) shut = true;
 		}
-		return Exit.routes(id, n, Math.max(1, new ItemStack(ApiKit.item(id)).getMaxStackSize()), shop, shut, Market.past(place()).get(id), Fees.ASSUMED, true, System.currentTimeMillis());
+		return Exit.routes(id, n, Math.max(1, new ItemStack(ApiKit.item(id)).getMaxStackSize()), shop, shut, Market.past(place()).get(id), Mind.demand, Fees.ASSUMED, true, System.currentTimeMillis());
 	}
 	@Override public List<SaleView> ways(String item, int count) {
 		c.check();
