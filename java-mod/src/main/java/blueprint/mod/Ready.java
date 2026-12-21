@@ -69,7 +69,7 @@ final class Ready {
 		int free = (int) j.bag().stream().filter(ItemStack::isEmpty).count();
 		var v = Retreat.decide(new Retreat.State(homeSeconds, p.getHealth(), p.getMaxHealth(), p.getFoodData().getFoodLevel(), p.getFoodData().getSaturationLevel(), Rations.carried(j.survival.foods()),
 			mining ? j.miner.pick.left() : 1 << 20, dig, mining ? j.miner.pick.plugCount() : 1 << 20, blocks, free, j.survival.light(), open), work, next);
-		return v.back() ? v.why() : null;
+		return v.back() ? v.why() : j.miner.perils.tooRisky(homeSeconds);
 	}
 	/** Says it in the panel and as a line in the player's own chat. The line is shown on this screen only and never sent anywhere. */
 	static void tell(Printer.Job j, String what) { j.pr().problems.add(what); j.later(() -> { if (j.mc.player != null) j.mc.player.sendSystemMessage(Component.literal("[Blueprint] " + what)); }); }

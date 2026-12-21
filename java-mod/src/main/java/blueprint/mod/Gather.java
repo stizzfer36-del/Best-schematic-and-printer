@@ -123,16 +123,16 @@ final class Gather {
 	private boolean hiding;private long hidAt=-9999;
 	/** The way as it is when no mob is near it; another one round them, or first a while out of their sight, when that costs less than going on (Hazards). Null: better stay. */
 	Planner.Flood round(BlockPos to,Planner.Flood f,java.util.function.Predicate<BlockPos> ok){
-		var t=j.fight.threats();if(t.isEmpty()||hiding)return f;
-		var perils=j.miner.perils;var path=f.path(to);double lost=perils.lost(t,f.from,path);
+		var perils=j.miner.perils;var t=j.fight.threats();var old=perils.avoidable(f.from,to);if(t.isEmpty()&&old.isEmpty()||hiding)return f; // old: where they came before at this hour
+		var path=f.path(to);if(path==null)return f;double before=perils.lostBefore(old,path),lost=perils.lost(t,f.from,path)+before;
 		if(lost<.5)return f;
-		var other=Ways.through(j.level,f,List.of(to),q->ok.test(q)?Hazards.at(t,q.getX()+.5,q.getY(),q.getZ()+.5)*4*Hazards.HEALTH:Double.POSITIVE_INFINITY,j::breathe);
+		var other=Ways.through(j.level,f,List.of(to),q->ok.test(q)?(Hazards.at(t,q.getX()+.5,q.getY(),q.getZ()+.5)*4+Ambush.at(old,q.getX()+.5,q.getY(),q.getZ()+.5))*Hazards.HEALTH:Double.POSITIVE_INFINITY,j::breathe);
 		if(other!=null&&other.path(to).size()>64)other=null;
 		double no=Double.POSITIVE_INFINITY,straight=path.size()*4,round=other==null?no:other.path(to).size()*4;
-		BlockPos cover=lost>2&&j.age-hidAt>1200?perils.cover(f,t):null; // not again and again from somebody who does not go away
-		var c=Hazards.choose(straight,lost,round,other==null?0:perils.lost(t,f.from,other.path(to)),cover==null?no:f.cost.get(cover)*8+200+straight,cover==null?0:perils.lost(t,f.from,f.path(cover)),j.mc.player.getHealth());
-		j.say("mobs near the way",c.way().name().toLowerCase(Locale.ROOT)+": "+c.why());
-		Mind.events.fire(Events.Type.THREAT,j.age,t.getFirst().what(),Recall.at(BlockPos.containing(t.getFirst().x(),t.getFirst().y(),t.getFirst().z())),t.size());
+		BlockPos cover=!t.isEmpty()&&lost>2&&j.age-hidAt>1200?perils.cover(f,t):null; // not again and again from somebody who does not go away
+		var c=Hazards.choose(straight,lost,round,other==null?0:perils.lost(t,f.from,other.path(to))+perils.lostBefore(old,other.path(to)),cover==null?no:f.cost.get(cover)*8+200+straight,cover==null?0:perils.lost(t,f.from,f.path(cover))+before,j.mc.player.getHealth());
+		j.say(t.isEmpty()?"attacked there before":"mobs near the way",c.way().name().toLowerCase(Locale.ROOT)+": "+c.why());
+		if(!t.isEmpty())Mind.events.fire(Events.Type.THREAT,j.age,t.getFirst().what(),Recall.at(BlockPos.containing(t.getFirst().x(),t.getFirst().y(),t.getFirst().z())),t.size());
 		if(c.way()==Hazards.Way.DETOUR)return other;
 		if(c.way()!=Hazards.Way.SHELTER)return c.way()==Hazards.Way.STAY?null:f;
 		hiding=true;hidAt=j.age;
@@ -695,10 +695,11 @@ final class Gather {
 				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
 				if(limit.blocks()<=0)return limit.why();
-				var f=Planner.flood(j.level,me,me,32,null,1,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;
+				var f=Planner.flood(j.level,me,me,32,null,1,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;var old=stuck>1?List.<Ambush.Spot>of():j.miner.perils.avoidable(me,goal); // no other way on: through it
 				for(BlockPos q:f.prev.keySet()){
 					if(bad.contains(q)||f.cost.get(q)<3||f.cost.get(q)>60)continue;
 					double v=flat(q,goal)+.3*f.cost.get(q)+Math.abs(q.getY()-goal.getY())*.3;
+					v+=Ambush.at(old,q.getX()+.5,q.getY(),q.getZ()+.5)*Ambush.REACH*Hazards.HEALTH/4;
 					if(stuck>0)for(BlockPos b:been)if(flat(b,q)<8)v+=12; // nothing nearer from here: somewhere it has not been
 					if(v<least&&ground(q)&&f.path(q).stream().allMatch(this::routeSafe)){least=v;best=q;}
 				}
@@ -771,7 +772,7 @@ final class Gather {
 		var m=Recall.memory();String w=Recall.world(j);
 		for(var p:m.near(w,Recall.id(need),Recall.cell(j.feet()),200,6)){
 			BlockPos at=Recall.pos(p.where());
-			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||!triedPlaces.add(at))continue;
+			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||j.miner.perils.feared(at)>=2||!triedPlaces.add(at))continue;
 			j.say("seen before",Recall.id(need)+" at "+at.toShortString()+", "+p.n()+" there");
 			String no=journey(at,8);
 			if(!no.isEmpty()){j.say("not reached",no);continue;}
@@ -790,7 +791,7 @@ final class Gather {
 		also.forEach((i,n)->{items.put(Recall.id(i),i);if(n>j.count(i)&&!must.containsKey(i))b.put(Recall.id(i),n-j.count(i));});
 		if(!ready()){lookAround();Recall.survey(j,true);} // what lies right here counts too
 		BlockPos start=j.feet(),home=j.home==null?start:j.home;String w=Recall.world(j);var m=Recall.memory();List<TripPlan.Place> places=new ArrayList<>();
-		if(!ready())for(String k:items.keySet())for(var p:m.near(w,k,Recall.cell(start),200,8))if(p.where().y()>=start.getY()-12&&m.dangerNear(w,p.where(),12,System.currentTimeMillis())<2)places.add(new TripPlan.Place(k,p.where(),p.n()));
+		if(!ready())for(String k:items.keySet())for(var p:m.near(w,k,Recall.cell(start),200,8))if(p.where().y()>=start.getY()-12&&m.dangerNear(w,p.where(),12,System.currentTimeMillis())<2&&j.miner.perils.feared(Recall.pos(p.where()))<2)places.add(new TripPlan.Place(k,p.where(),p.n()));
 		var trip=TripPlan.plan(a,b,places,Recall.cell(start),Recall.cell(home),pace(),k->Mind.meter.seconds(skill(items.get(k)),k,1,3),Math.min(600,Math.max(60,Recall.daylight(j))),6);
 		if(!trip.stops().isEmpty())j.say("one trip",trip.stops().size()+" stops, about "+Math.round(trip.seconds())+" s: "+trip.stops().stream().map(t->t.at()+" "+t.take()).toList());
 		for(var stop:trip.stops()){
