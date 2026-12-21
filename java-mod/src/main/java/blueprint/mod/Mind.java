@@ -14,6 +14,8 @@ final class Mind {
 	private static final Path ROOT = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod").resolve("mind");
 	/** Times and success of every skill: the same in every world. */
 	static final Meter meter = new Meter(ROOT.resolve("skills.json"));
+	/** When the player stays on the spot and when they step closer, from their recordings. */
+	static final Stay stay = new Stay(ROOT.resolve("stay.json"));
 	static final Events events = new Events(Mind::now); // one clock for all: a job counts its own ticks from 0
 	/** How far slides and jumps really carry, against the model: the same in every world. */
 	static final Corrections moves = new Corrections(ROOT.resolve("moves.json"));
@@ -23,6 +25,8 @@ final class Mind {
 	/** What others really buy here. Replaced by the market part as soon as it knows something. */
 	static volatile Demand demand = Demand.UNKNOWN;
 	private static final List<Local<?>> locals = new java.util.concurrent.CopyOnWriteArrayList<>();
+	/** Which of two harmless ways gets more done, per world. */
+	static final Local<Learn> learn = new Local<>("learned.json", Better::open, Learn::save);
 	private Mind() {}
 	/**
 	 * Something one part remembers for each world by itself: static final Mind.Local<Book> book = new Mind.Local<>("book.json", Book::load, Book::save); then book.get() anywhere.

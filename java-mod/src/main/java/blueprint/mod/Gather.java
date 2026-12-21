@@ -328,6 +328,9 @@ final class Gather {
   var planner=new HarvestPlan(this);
   int had=need==null?0:j.count(need);
   var timed=Mind.begin(skill(need),need==null?"quarry":Recall.id(need),j.age);
+  var way=todo.isEmpty()?null:way(todo.getFirst(),need,quarry?todo.size():Math.min(amount-had,todo.size()));
+  if(way!=null)planner.reach=way.reach(Trace.Kind.BREAK);
+  int fetchAt=way==null?24:way.dropsAfter();boolean through=false;
   // broken while the feet are still on the way: exactly the blocks of this job, with the same checks, and only when lava behind them could be shut out
   java.util.function.Predicate<BlockPos> may=p->{
    if(!todo.contains(p)||planner.kept(p)||!safe(p)||!quarry&&(drop(j.level.getBlockState(p))!=need||j.count(need)+lying(need)>=amount)||quarry&&!insideMarked(p)||j.mc.player.getHealth()<=8)return false;
@@ -371,20 +374,26 @@ final class Gather {
       todo.remove(p);count[0]++;
      }
     }finally{batching=false;following=null;if(!j.dead)j.release(j.mc.options.keyAttack);}
-    if(pendingDrops.size()>=24)flushDrops();
+    if(pendingDrops.size()>=fetchAt)flushDrops();
     if(before==count[0]&&group.route()==null)break; // it stood still and broke nothing
     if(before==count[0]&&++stuck>3)break;
     if(before!=count[0])stuck=0;
     j.breathe();
    }
-   flushDrops();
+   flushDrops();through=true;
   }finally{pendingDrops.clear();stuck=0;if(!j.dead)j.release(j.mc.options.keyAttack);}
   int got=need==null?count[0]:Math.max(0,j.count(need)-had);
   if(count[0]>0||got>0)timed.end(got>0,got,0,j.age);
+  if(through&&way!=null&&j.age-timed.from()>=100)way.end(got>0,got,j.age-timed.from()); // less than that was over before it began
   candidates.removeIf(p->j.level.getBlockState(p).isAir());
   return count[0];
  }
  private int stuck;
+ /** What may be done one way or another here, compared only with the same block, tool and amount. */
+ private Better way(BlockPos p,Item need,int size){
+  var b=j.level.getBlockState(p);int t=j.miner.pick.tool(b);
+  return new Better(j,skill(need)+" "+Recall.id(b)+" "+(t<0?"hand":Recall.id(j.bag().get(t).getItem())),size);
+ }
  /** Under which name the time for it is measured. */
  private static String skill(Item need){return need==null?"dig":new ItemStack(need).is(ItemTags.LOGS)?"chop":Ore.of(need)!=null||stone.contains(need)?"mine":"dig";}
  /** The order the marked quarry is emptied in, for as long as clear() runs. */

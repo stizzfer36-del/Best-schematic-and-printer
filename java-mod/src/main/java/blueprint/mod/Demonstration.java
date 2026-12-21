@@ -133,6 +133,8 @@ final class Demonstration {
   out.add("Recording "+run.getFileName()+": "+Compare.side(you).breaks()+" blocks broken, "+Compare.side(you).places()+" placed; bot's log: "+Compare.side(bot).breaks()+" and "+Compare.side(bot).places());
   out.addAll(Compare.text(Compare.lines(you,bot)));
   for(var p:found.subList(0,Math.min(12,found.size())))out.add("pattern "+p.name()+": "+p.times()+" times in a row, seen "+p.seen()+" times, "+Math.round(p.ticks())+" ticks a block"+(p.stand()==null?"":p.walks()?", walking along":", from one place"));
+  if(Mind.stay.learn(run.getFileName().toString(),you)>0)Mind.stay.save();
+  for(var k:List.of(Trace.Kind.BREAK,Trace.Kind.PLACE)){String s=Mind.stay.told(k);if(!s.isEmpty())out.add(s);}
   if(!you.other.isEmpty())out.add("in the recording but not used here: "+you.other);
   if(you.unread+bot.unread>0)out.add(you.unread+" lines of the recording and "+bot.unread+" of the log could not be read");
   Files.createDirectories(logs);Files.write(logs.resolve("compare.txt"),out);Disk.write(logs.resolve("patterns.json"),Disk.GSON.toJson(found));
