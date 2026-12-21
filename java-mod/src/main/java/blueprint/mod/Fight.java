@@ -75,6 +75,9 @@ final class Fight {
 	int times;
 	/** Somebody is after the character and near. */
 	boolean close() { return busy || j.age - lastFoe < 20; }
+	/** The same, but it is the character who began: an animal for food is no danger. */
+	private boolean hunting;
+	boolean attacked() { return !hunting && close(); }
 	/** Mobs that would come after the character, as far as it sees them or was hit by them: for choosing a way. Also asked with fighting switched off; nothing is pressed for it. */
 	List<Hazards.Threat> threats() {
 		var p = mc.player; List<Hazards.Threat> l = new ArrayList<>();
@@ -326,7 +329,7 @@ final class Fight {
 		float yaw = mc.player.getYRot(), pitch = mc.player.getXRot(), toYaw = j.toYaw, toPitch = j.toPitch;
 		boolean aiming = j.aiming;
 		Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held);
-		busy = true;
+		busy = hunting = true;
 		Inputs.Claim before = j.take("hunt", Inputs.FIGHT);
 		try {
 			j.releaseAll();
@@ -337,7 +340,7 @@ final class Fight {
 				beat(plan, List.of(Combat.foe(mc.player, target)));
 			return !target.isAlive();
 		} finally {
-			drop(); j.halt(); busy = false; j.done(before);
+			drop(); j.halt(); busy = hunting = false; j.done(before);
 			if (!j.dead) {
 				if (!had.isEmpty() && !ItemStack.isSameItemSameComponents(mc.player.getInventory().getItem(oldSlot), had)) {
 					int i = bag(s -> ItemStack.isSameItemSameComponents(s, had));

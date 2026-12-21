@@ -35,7 +35,8 @@ public record FoodHuntCheck(ClientGameTestContext ctx, TestSingleplayerContext w
 		UUID protectedCow = ctx.computeOnClient(c -> c.level.getEntitiesOfClass(Animal.class, new AABB(-5, -60, 2, -2, -59, 5))
 			.stream().filter(Animal::hasCustomName).map(Animal::getUUID).findFirst().orElseThrow());
 
-		ctx.runOnClient(c -> printer.errand(placement, j -> {
+		// without the blueprint: it was imported close by, and nothing within 24 blocks of one is hunted
+		ctx.runOnClient(c -> printer.errand(null, j -> {
 			j.home = j.feet(); j.shopping = false; j.survival.active = true;
 			int before = meat(j);
 			boolean found = j.survival.huntFood();

@@ -33,7 +33,7 @@ final class Perils {
 	private boolean mine() { return j.miner.on || j.survival.active || j.gather.busy || Gather.auto; }
 	private Urgency.State look() {
 		var p = j.mc.player;
-		return new Urgency.State(p.isEyeInFluid(FluidTags.WATER), p.getAirSupply(), p.isInLava(), false, p.isOnFire(), p.onGround() || p.isInWater() || p.onClimbable() ? 0 : p.fallDistance, p.getHealth(), p.getMaxHealth(), j.fight.close(), p.getFoodData().getFoodLevel(), j.level.isDarkOutside() && j.level.canSeeSky(j.feet()));
+		return new Urgency.State(p.isEyeInFluid(FluidTags.WATER), p.getAirSupply(), p.isInLava(), false, p.isOnFire(), p.onGround() || p.isInWater() || p.onClimbable() ? 0 : p.fallDistance, p.getHealth(), p.getMaxHealth(), j.fight.attacked(), p.getFoodData().getFoodLevel(), j.level.isDarkOutside() && j.level.canSeeSky(j.feet()));
 	}
 	/** Once per tick. Returns after it has dealt with whatever it can deal with. */
 	void tick() {
