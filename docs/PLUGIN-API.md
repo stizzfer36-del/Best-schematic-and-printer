@@ -3,6 +3,8 @@
 A plugin is a jar in `config/blueprintmod/workflows/` that is compiled against the package `blueprint.mod.api` alone. No game class and nothing else of the mod is needed.
 Choose it with `@workflow use <id>` in `commands.txt`, or in `config/blueprintmod/workflows.json`.
 
+Without compiling: a `.json` file with a list of steps in the same folder runs as a plugin too, see [WORKFLOW-FILES.md](WORKFLOW-FILES.md).
+
 ```
 META-INF/services/blueprint.mod.api.WorkflowPlugin   one line: the name of your class
 ```
