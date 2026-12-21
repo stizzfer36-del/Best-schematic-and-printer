@@ -210,6 +210,8 @@
  "blueprintmod.junk": "In hand is junk: %s",
  "blueprintmod.junk.tip": "Only items marked here are ever thrown away. Hold one to mark it.",
  "blueprintmod.g.care": "Look after me",
+ "blueprintmod.plan.all": "Plan everything for this blueprint",
+ "blueprintmod.plan.stop": "Stop the plan",
  "blueprintmod.g.shop": "Shop",
  "blueprintmod.shop.on": "Shops: %s",
   "blueprintmod.shop.on.tip": "Buys missing material in shops, auction houses and order books of the server you are on, with your money in the game. It learns how they work by looking; nothing about them is built in. Works on any server where the Printer is allowed here, without operator status. Still off until you switch it on and give it a spending limit.",

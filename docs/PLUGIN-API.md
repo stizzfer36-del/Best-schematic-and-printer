@@ -212,6 +212,7 @@ A duper is built to design and not judged: the answer says so, with `ok` false.
 | `run().age()` `ticks(n)` `until(test, most)` `waitFor(types, what, most)` `breathe()` | Waiting in an errand. |
 | `control().on(types, listener)` | Told on the game's thread. Keep it short. |
 | `tasks()` `currentTask()` `nextTask()` `addTask(...)` `removeTask(n)` `setPriority(n, p)` `startTasks()` `pauseTasks()` | The player's queue. It works while the plugin runs no errand. |
+| `plan()` | What the top planner does, what comes next and why. Only the player starts it. |
 | `retriesAfterDeath()` `retryAfterDeath(on)` | Go on after a respawn. |
 
 Events fired today by `Senses`: BAG_CHANGED, HURT, DIED, RESPAWNED, HUNGRY (at 14, 6 and 0), SCREEN_OPENED, SCREEN_CLOSED, MESSAGE, DAY, NIGHT, WORLD_CHANGED, CROP_RIPE (seen crops within 16 blocks, every five seconds). The other types come from the parts that do the work.
@@ -220,7 +221,7 @@ Events fired today by `Senses`: BAG_CHANGED, HURT, DIED, RESPAWNED, HUNGRY (at 1
 
 Lines in `config/blueprintmod/commands.txt` are answered in `replies.log`, one line each: `api <word> <JSON>`.
 
-`@site compare [radius]` · `@site list` · `@site use <number>` · `@site ground` · `@repair [extras]` · `@farm check` · `@farm parts [seconds]` · `@farm trace <x y z> [x y z]` · `@farm scale [item] [cost]` · `@farm list` do what the menu's buttons do, with the same gates; their answers begin with `site:` and `farm:`.
+`@site compare [radius]` · `@site list` · `@site use <number>` · `@site ground` · `@repair [extras]` · `@plan start [money]` · `@plan next` · `@plan why` · `@plan stop` · `@farm check` · `@farm parts [seconds]` · `@farm trace <x y z> [x y z]` · `@farm scale [item] [cost]` · `@farm list` do what the menu's buttons do, with the same gates; their answers begin with `site:` and `farm:`.
 
 `@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api places` · `@api blueprint`
 

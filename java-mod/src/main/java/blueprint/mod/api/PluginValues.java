@@ -22,6 +22,8 @@ public interface PluginValues {
 	record MotionView(Point at, Point velocity, boolean onGround, boolean inWater, boolean climbing, boolean bumped) {}
 	/** grid: nine ids, row by row, "" for empty. yield: how many one craft makes, 0 when that is not known. */
 	record RecipeView(String output, int yield, List<String> grid, Map<String, Integer> ingredients) { public RecipeView { grid = List.copyOf(grid); ingredients = Map.copyOf(ingredients); } }
+	/** The plan for whole blueprints that the player started. going: it starts its next step by itself. steps and notes: in plain words, as of the last look. limit: the player's own money it may take. */
+	record PlanView(boolean on, boolean going, String step, List<String> steps, List<String> notes, String status, double limit, double earned, double spent) { public PlanView { steps = List.copyOf(steps); notes = List.copyOf(notes); } }
 	/** A task of the player's queue. */
 	record TaskView(int number, String kind, String item, int amount, int priority, int repeats, String label, boolean active) {}
 }

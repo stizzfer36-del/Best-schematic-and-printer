@@ -213,7 +213,7 @@ final class Projects {
   return m;
  }
  /** What this project may use of it. */
- private static Map<String,Integer> mine(Minecraft mc,Project p){
+ static Map<String,Integer> mine(Minecraft mc,Project p){
   Map<String,Integer> m=new HashMap<>();
   all(mc).forEach((k,v)->{int n=v-others(p,k);if(n>0)m.put(k,n);});
   return m;
@@ -382,7 +382,9 @@ final class Projects {
    case EQUIP -> equip(j,t);
    case TRAVEL -> {
     BlockPos to=pos(t.work.place);
-    yield to!=null&&travel(j,to,6)?DONE:"no way to "+t.work.place+", stopped at "+j.feet().toShortString();
+    boolean look=t.work.what.equals(Templates.LOOK),there=to!=null&&travel(j,to,look?12:6);
+    if(there&&look)survey(j);
+    yield there?DONE:"no way to "+t.work.place+", stopped at "+j.feet().toShortString();
    }
    case STATION -> station(j,t);
    case HARVEST -> harvest(j,t);
@@ -393,7 +395,7 @@ final class Projects {
  }
 
  /** How an item is made with what the mod can do. Null: it has to be bought or brought. */
- private static Supplies.Book book(Printer.Job j){
+ static Supplies.Book book(Printer.Job j){
   String wood=wood(j);
   return id->{
    Item it=BlueprintAccounting.item(id);
@@ -441,7 +443,7 @@ final class Projects {
   }
   return BlueprintAccounting.id(Items.OAK_PLANKS);
  }
- private static double pace(Supplies.Way way,String item,int n){
+ static double pace(Supplies.Way way,String item,int n){
   double guess=switch(way){
    case SMELT -> 60+n/4.0;
    case MINE -> n*20;
@@ -498,7 +500,7 @@ final class Projects {
   return m;
  }
  /** What has to be got for this blueprint: its bill, less what comes out of the ground when the site is dug first. */
- private static Map<String,Integer> toGet(Printer.Job j,Project p,Spot s){
+ static Map<String,Integer> toGet(Printer.Job j,Project p,Spot s){
   Placement pl=placement(j,s);
   var bill=bill(j,p,s,pl);
   if(!printer.digFirst||bill.isEmpty()||j.mc.player.isCreative())return bill;
@@ -530,13 +532,14 @@ final class Projects {
  /** After a build, whichever way it ended: what it still takes is written down while it can be seen, and a farm or a machine that stands is tried out next. */
  static void built(Printer.Job j,Task t,boolean ok,String how){
   if(how.startsWith("complete except"))t.note=how;
+  if(ok)Directing.built(j,t.project,t.plan);
   try{bill(j,t.project,t.spot,t.plan);}
   catch(IllegalArgumentException e){j.say("supplies",e.getMessage());}
   if(ok&&tryOut)t.more=Commission.kind(t.plan,j::breathe);
  }
 
  /** 0 none, 1 wood, 2 stone, 3 iron, 4 diamond or better. */
- private static int pick(List<ItemStack> bag){
+ static int pick(List<ItemStack> bag){
   int n=0;
   for(ItemStack s:bag){
    if(!s.is(ItemTags.PICKAXES)||Care.worn(s))continue;
@@ -544,7 +547,7 @@ final class Projects {
   }
   return n;
  }
- private static boolean axe(List<ItemStack> bag){return bag.stream().anyMatch(s->s.is(ItemTags.AXES)&&!Care.worn(s));}
+ static boolean axe(List<ItemStack> bag){return bag.stream().anyMatch(s->s.is(ItemTags.AXES)&&!Care.worn(s));}
  private static String equip(Printer.Job j,Task t){
   if(pick(j.bag())>=t.work.amount&&axe(j.bag()))return DONE;
   j.survival.active=true;
@@ -741,7 +744,7 @@ final class Projects {
   return MarketActions.busy()?null:"! the market is busy";
  }
  /** The lowest price seen for one, from what the player's own looks at the market recorded. They are read beside the game: 0 also while that goes on. */
- private static double price(String item){
+ static double price(String item){
   var here=BlueprintMod.permission.here();
   var past=here==null?null:Market.past(here.id()).get(item);
   return past==null||past.listings()==0?0:past.low();
@@ -901,7 +904,7 @@ final class Projects {
   return null;
  }
  /** Four blocks beside a blueprint, on the level of its lowest layer. */
- private static BlockPos beside(Placement pl){
+ static BlockPos beside(Placement pl){
   int x=Integer.MAX_VALUE,z0=Integer.MAX_VALUE,z1=Integer.MIN_VALUE;
   for(BlockPos p:pl.visible.keySet()){x=Math.min(x,p.getX());z0=Math.min(z0,p.getZ());z1=Math.max(z1,p.getZ());}
   return new BlockPos(x-4,pl.minY,Math.floorDiv(z0+z1,2));

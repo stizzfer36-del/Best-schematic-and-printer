@@ -32,6 +32,7 @@ public final class BlueprintMod implements ClientModInitializer {
     static void stopAll(String why) {
         workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false;
         if(Tasks.running)Tasks.pause();
+        Directing.hold();
         CommandInbox.discardPending(); MarketActions.cancel(why);
         WorkflowPlugins.stop(why);
         printer.stop(why);

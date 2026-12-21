@@ -135,6 +135,7 @@ final class ApiRun implements RunActions, RunControl {
 		if (c.j != null) { Tasks.running = Tasks.waiting = false; return; } // it cannot be at work during an errand, and pause() would end this one
 		Tasks.pause();
 	}
+	@Override public PlanView plan() { c.check(); return Directing.view(c.mc); }
 	@Override public boolean retriesAfterDeath() { c.check(); return Tasks.recover; }
 	@Override public void retryAfterDeath(boolean on) { if (c.stopped() == null) Tasks.recover = on; }
 }

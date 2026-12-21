@@ -70,6 +70,8 @@ public final class Market {
 	private static double amount(String s) { s = s.replaceAll("\\s", ""); char c = s.charAt(s.length() - 1); return Character.isLetter(c) ? num(s.substring(0, s.length() - 1), "" + c) : num(s, null); }
 	private static volatile Map<String, blueprint.mod.core.market.Past> past = Map.of(); private static volatile String pastOf = "", reading = ""; private static volatile long pastAt;
 	/** What the saved pages of this server say about each thing, as last worked out. Asks for a newer look when it is older than two minutes; that is done beside the game, for the file can be large. */
+	/** The pages seen are being gone through beside the game. */
+	static boolean reading() { return !reading.isEmpty(); }
 	static Map<String, blueprint.mod.core.market.Past> past(String server) {
 		if (reading.isEmpty() && (!pastOf.equals(server) || System.currentTimeMillis() - pastAt > 120_000) && dir != null) {
 			reading = server; Thread t = new Thread(() -> {
