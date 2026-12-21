@@ -22,7 +22,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 
 	public void run() {
 		List<String> parts = List.of((System.getenv().getOrDefault("BP_PART", "").isBlank() ? "sight" : System.getenv("BP_PART")).split(","));
-		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); case "down" -> down(); case "vein" -> vein(); case "lava" -> lava(); case "gravel" -> gravel(); case "water" -> water(); case "cave" -> cave(); case "mob" -> mob(); case "full" -> full(); case "iron" -> iron(); default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
+		for (String p : parts) { long from = Speed.now(); switch (p) { case "sight" -> sight(); case "down" -> down(); case "vein" -> vein(); case "lava" -> lava(); case "gravel" -> gravel(); case "water" -> water(); case "cave" -> cave(); case "mob" -> mob(); case "full" -> full(); case "iron" -> iron(); case "ready" -> { try { ready(); } catch (Exception e) { check.is("ready_error", false, e); } } default -> check.is("part_" + p, false, "unknown part"); } System.out.println("BPINFO part " + p + " " + (Speed.now() - from) / 1_000_000_000 + " game s"); }
 	}
 
 	void sight() {
@@ -105,5 +105,56 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	}
 	void full() {
 		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); /* four free slots: ready to go, and full after about a hundred blocks */ check.is("bag_full", end.contains("bag is full") && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
+	}
+	/** Every chat line the client shows, with where it came from: SYSTEM_CLIENT is made on this PC, SYSTEM_SERVER came over the connection. */
+	List<String> chat() {
+		return ctx.computeOnClient(c -> {
+			var state = c.gui.hud.getChat().storeState();
+			try {
+				var f = state.getClass().getDeclaredField("messages"); f.setAccessible(true);
+				@SuppressWarnings("unchecked") List<net.minecraft.client.multiplayer.chat.GuiMessage> list = (List<net.minecraft.client.multiplayer.chat.GuiMessage>) f.get(state);
+				return list.stream().map(m -> m.source() + " " + m.content().getString()).toList();
+			} catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+		});
+	}
+	void clearChat() { ctx.runOnClient(c -> c.gui.hud.getChat().clearMessages(true)); ctx.waitTick(); }
+	List<String> said(String part) { return chat().stream().filter(x -> x.contains(part)).toList(); }
+	/** Anything the player's client sends to the server as chat is caught here. */
+	static final List<String> sent = new ArrayList<>();
+	static void watchChat() {
+		net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((m, who, t) -> { sent.add(m.signedContent()); return true; });
+	}
+	String panel() { return ctx.computeOnClient(c -> printer.status + " | " + printer.problems); }
+	/** Starts mining and waits until it is over or the time is up. */
+	void startMining(int amount, int ticks) {
+		ctx.runOnClient(c -> { Miner.plan0 = SMALL; Miner.target = Ore.DIAMOND; Miner.amount = amount; Miner.others = true; Miner.back = true; printer.mine(); });
+		for (int i = 0; i < ticks && printer.on(); i++) ctx.waitTick();
+		if (printer.on()) ctx.runOnClient(c -> printer.stop("timeout"));
+	}
+	void ready() throws Exception {
+		watchChat();
+		// no totem while mining: it does not go, says it once, the panel shows it, nothing goes to the server
+		rock(); cmd("clear @a iron_pickaxe"); ctx.waitTicks(10); clearChat();
+		startMining(8, 400);
+		List<String> pick = said("Not ready to go mining");
+		boolean one = pick.size() == 1 && pick.getFirst().contains("a pickaxe");
+		boolean shown = printer.status.contains("Not ready to go mining") && printer.problems.stream().filter(x -> x.startsWith("Not ready")).count() == 1;
+		check.is("no_pickaxe_stops_and_says_once", !printer.on() && one && shown && sent.isEmpty(), "panel: " + panel() + " chat: " + pick);
+		// give the pickaxe: it goes
+		cmd("give @a iron_pickaxe", "setblock 1 -55 5 diamond_ore"); ctx.waitTicks(10); clearChat();
+		startMining(1, 4000);
+		int diamonds = has(net.minecraft.world.item.Items.DIAMOND);
+		check.is("pickaxe_given_it_goes", diamonds >= 1 && said("a pickaxe").isEmpty(), diamonds + " diamonds, " + printer.status);
+		// a diamond block is crafted from 9 diamonds (3x3, at a crafting table)
+		cmd("fill -6 -56 -6 12 -52 12 air");
+		var want2 = new java.util.TreeMap<BlockPos, net.minecraft.world.level.block.state.BlockState>(); want2.put(new BlockPos(0, 0, 0), net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK.defaultBlockState());
+		java.nio.file.Path file2 = Formats.write(BlueprintMod.dir, "ready-craft", ".nbt", want2, new BlockPos(3, 0, -3));
+		ctx.runOnClient(c -> { try { BlueprintMod.load(file2); } catch (Exception e) { throw new IllegalStateException(e); } });
+		cmd("give @a diamond 9", "give @a cobblestone 16", "give @a crafting_table", "give @a totem_of_undying"); ctx.waitTicks(10); clearChat();
+		boolean craftStart = ctx.computeOnClient(c -> printer.start(placement));
+		boolean crafted = false;
+		for (int i = 0; i < 1200 && printer.on() && !crafted; i++) { ctx.waitTick(); if (i % 5 == 0) crafted = ctx.computeOnClient(c -> printer.placed > 0); }
+		if (printer.on()) ctx.runOnClient(c -> printer.stop("test over")); crafted |= printer.placed > 0;
+		check.is("diamond_block_crafted", craftStart && crafted, "started: " + craftStart + ", placed: " + printer.placed + ", " + printer.status + ", " + printer.problems);
 	}
 }

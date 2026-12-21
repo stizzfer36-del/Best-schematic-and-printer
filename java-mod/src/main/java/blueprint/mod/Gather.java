@@ -386,7 +386,7 @@ final class Gather {
 	}
 	/** Something the build needs is in no chest and not in the bag. In survival it is got by itself, when the character is ready for the trip; otherwise it says what is missing and stops. */
 	boolean fetch(){
-		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers())return false;
+		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers()){j.say("fetch","no: busy "+busy+", short "+(j.shortOf==null?"none":j.shortOf)+", creative "+j.mc.player.getAbilities().instabuild+", gathers "+j.pr().gathers());return false;}
 		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf);
 		if(!miss.isEmpty()){Ready.tell(j,"Needs "+Math.max(1,j.shortBy)+" more "+new ItemStack(j.shortOf).getHoverName().getString()+". To get it "+(trip==Ready.Trip.SURFACE?"near home":"under ground")+" it is missing: "+String.join(", ",miss));return false;}
 		if(ore!=null)return mine(ore);
@@ -466,7 +466,9 @@ final class Gather {
 			else if(need==Items.BRICKS)in=Items.BRICK;
 			else if(need==Items.GLOWSTONE)in=Items.GLOWSTONE_DUST;
 			else if(need==Items.QUARTZ_BLOCK)in=Items.QUARTZ;
-			if(in==null||!obtain(in,slots.length,depth+1)||!craft(in,need,slots))return false;
+			else if(need==Items.DIAMOND_BLOCK){in=Items.DIAMOND;slots=new int[]{1,2,3,4,5,6,7,8,9};}
+			j.say("craft plan",name+": "+(in==null?"no recipe line":in)+", have "+(in==null?0:j.count(in))+" of "+slots.length);
+			if(in==null||!obtain(in,slots.length,depth+1)||!craft(in,need,slots)){j.say("craft gave up",name);return false;}
 		}
 		return j.count(need)>=amount;
 	}

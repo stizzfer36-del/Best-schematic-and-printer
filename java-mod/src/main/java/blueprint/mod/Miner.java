@@ -46,7 +46,7 @@ final class Miner {
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		BlockState ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
-		if (j.count(Items.TORCH) < 16) pick.craftTorches(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
+		if (j.count(Items.TORCH) < 16) pick.craftTorches(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
 		if (pick.tool(ore) < 0) throw new Home("needs a pickaxe that can mine " + target.key() + " and is not worn out"); if (j.count(Items.TORCH) < 8) pick.craftTorches(); if (j.count(Items.TORCH) == 0) throw new Home("needs torches, or coal and sticks: without light nothing can be seen down there");
 	}
 

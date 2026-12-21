@@ -253,7 +253,9 @@ final class Survival {
 			if(!m.getSlot(0).getItem().is(result)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
 			click(0,0,ContainerInput.QUICK_MOVE);
 		}finally{close();}
-		j.ticks(3);return j.count(result)>before;
+		// the server may answer late: wait for the result in the bag before saying it failed
+		for(int t=0;t<20&&j.count(result)<=before;t++)j.tick();
+		return j.count(result)>before;
 	}
 	boolean tool(Item head,Item pick){
 		if(j.count(pick)>0)return true;
@@ -340,7 +342,7 @@ final class Survival {
 	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. */
 	Item[] book(Item want){
 		var server=j.mc.getSingleplayerServer();
-		if(server==null)return null;
+		if(server==null){j.say("book","no server, no recipe book");return null;}
 		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);
 		for(var holder:server.getRecipeManager().getRecipes()){
 			if(!(holder.value() instanceof net.minecraft.world.item.crafting.CraftingRecipe))continue;
@@ -361,6 +363,7 @@ final class Survival {
 				}
 			}
 		}
+		j.say("book","no recipe for "+want);
 		return null;
 	}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
