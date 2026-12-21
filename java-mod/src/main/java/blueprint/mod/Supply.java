@@ -194,7 +194,7 @@ final class Supply {
 		if (j.deck != null) { BlueprintMod.LOG.info("Printer supply: down from the platform at {}", j.feet().toShortString()); j.decked.remove(j.deck); j.comeDown(); } // up on a platform: down first, and up again later
 		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.moved(5);
 		for (int n = 0; n <= marks.size(); n++) { BlockPos c = choose(ask, least, must, was); if (c == null) break; j.say("fetch", what + " and what comes next, from the chest at " + c.toShortString()); looked.add(c); visit(c, ask, least); }
-		onTheWay(); boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
+		onTheWay(); boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0); Sorting.fetched(j.home, got);
 		run.end(sum(ask) > was, got.values().stream().mapToInt(n -> Math.max(0, n)).sum(), 0, j.age); if (whole != Integer.MIN_VALUE && j.things != null) BlueprintMod.LOG.info("Printer supply: enough on board up to thing {} of {}", whole + 1, j.things.order.size());
 		printer.supplyTicks += j.age - began; BlueprintMod.LOG.info("Printer supply: trip {} for {}, {} chests opened, {} s, brought {}{}{}", printer.supplyTrips, what, printer.chestsOpened - opened, (j.age - began) / 20.0, got, trouble.isEmpty() ? "" : ", trouble " + trouble, back ? "" : ", no way back");
 		if (!back) printer.problems.add("no way back from the chests to the build");
@@ -280,14 +280,33 @@ final class Supply {
 		return moved;
 	}
 	/** Is there a stack that may go? */
-	private boolean over(Map<Item, Integer> stays) { for (ItemStack s : j.bag()) if (goes(s, stays)) return true; return false; }
+	boolean over(Map<Item, Integer> stays) { for (ItemStack s : j.bag()) if (goes(s, stays)) return true; return false; }
 	private boolean goes(ItemStack s, Map<Item, Integer> stays) { return !s.isEmpty() && stays.containsKey(s.getItem()) && ItemStack.isSameItemSameComponents(s, new ItemStack(s.getItem())) && j.count(s.getItem()) - s.getCount() >= stays.get(s.getItem()); }
-	private int put(BlockPos c, Map<Item, Integer> stays) {
+	/** For sorting: into this chest alone. The bigger stacks first, so that a stack that was in the backpack before and was not full stays. */
+	int stow(BlockPos c, Map<Item, Integer> stays) { return put(c, stays, true); }
+	/** For sorting: whole ordinary stacks out of this marked chest, no more of each than this, as long as more than so many slots are free. Returns what came. */
+	Map<Item, Integer> take(BlockPos c, Map<Item, Integer> most, int spare) {
+		Map<Item, Integer> got = new LinkedHashMap<>(); if (!marks.contains(c)) return got;
+		String bad = goOpen(c); if (bad != null) { lost(c, bad); return got; }
+		try {
+			ChestMenu m = open.getMenu(); int size = rows * 9;
+			for (int k = 0; k < size && open != null && free() > spare; k++) {
+				ItemStack s = m.getSlot(k).getItem(); Item i = s.getItem();
+				if (s.isEmpty() || got.getOrDefault(i, 0) + s.getCount() > most.getOrDefault(i, 0) || !ItemStack.isSameItemSameComponents(s, new ItemStack(i))) continue;
+				int had = j.count(i); shift(m, k); j.countChanged(i, had, 6); int n = j.count(i) - had; if (n <= 0) break;
+				got.merge(i, n, Integer::sum);
+			}
+			if (open != null) saw(c, contents(m, size));
+		} finally { if (open != null) close(); }
+		return got;
+	}
+	private int put(BlockPos c, Map<Item, Integer> stays) { return put(c, stays, false); }
+	private int put(BlockPos c, Map<Item, Integer> stays, boolean big) {
 		if (!marks.contains(c)) return 0; String bad = goOpen(c); if (bad != null) { lost(c, bad); return 0; } int moved = 0;
 		try {
 			ChestMenu m = open.getMenu(); int size = rows * 9; Set<Item> no = new HashSet<>();
 			// the smaller stacks first: of 64 and 36 with 64 to stay it is the 36 that go
-			List<Integer> slots = new ArrayList<>(); for (int k = size; k < m.slots.size(); k++) slots.add(k); slots.sort(Comparator.comparingInt(k -> m.getSlot(k).getItem().getCount()));
+			List<Integer> slots = new ArrayList<>(); for (int k = size; k < m.slots.size(); k++) slots.add(k); slots.sort(Comparator.comparingInt(k -> (big ? -1 : 1) * m.getSlot(k).getItem().getCount()));
 			for (int slot : slots) {
 				if (open == null) break; ItemStack s = m.getSlot(slot).getItem(); if (!goes(s, stays) || no.contains(s.getItem())) continue;
 				Item i = s.getItem(); int had = j.count(i); shift(m, slot); j.countChanged(i, had, 6); int n = had - j.count(i); if (n <= 0) no.add(i); else moved += n;
@@ -389,7 +408,7 @@ final class Supply {
 		}
 		return null;
 	}
-	private boolean back() {
+	boolean back() {
 		for (int n = 0; n < 3; n++) { if (j.around(j.feet(), null, j.home).contains(j.home)) return true; Planner.Flood f = way(j.feet(), j.home, 2, q -> q.contains(j.home)); if (f == null) return false; j.say("walk back", "to the build"); j.walk(j.home, f); }
 		return j.around(j.feet(), null, j.home).contains(j.home);
 	}

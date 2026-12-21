@@ -119,7 +119,8 @@ public final class MenuScreen extends McScreen {
 		group("g.mine").row(b(1, "mineOre", true, () -> Miner.target = Ore.values()[(Miner.target.ordinal() + 1) % Ore.values().length], Miner.target.key()), b(1, "mineWay", true, () -> Miner.method = Miner.Way.values()[(Miner.method.ordinal() + 1) % 3], low(Miner.method)))
 			.row(slider(1, "mineAmount", 1, 128, 1, () -> Miner.amount, v -> Miner.amount = v)).row(toggle(1, "mineOthers", () -> Miner.others, v -> Miner.others = v), toggle(1, "mineBack", () -> Miner.back, v -> Miner.back = v))
 			.row(b(1.4, "mine", permission.allowed() && !printer.on(), () -> { onClose(); mine = true; }), b(1, "mineHome", permission.allowed() && !printer.on() && Miner.lastHome != null, () -> { onClose(); mineHome = true; }));
-		group("g.chests").row(b(1, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }), b(1, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size()));
+		group("g.chests").row(b(1, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }), b(1, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size()))
+			.row(b(1, "chestSort", printer.supplies.size() > 1 && permission.allowed() && !BlueprintMod.busy(), () -> after(() -> Sorting.start(true))));
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
 		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));
 		place();

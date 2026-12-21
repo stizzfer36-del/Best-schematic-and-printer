@@ -41,6 +41,7 @@ import net.minecraft.world.phys.AABB;
  *   @site compare [radius] | @site list | @site use <number> | @site ground
  *                                      -> the best place for the loaded blueprint, put it there, dig the ground out of its way
  *   @repair [extras]                   -> take wrong blocks out and put in what is missing; extras: also what stands in the blueprint's air
+ *   @supply sort                       -> carry what is fetched often into marked chests nearer to the work, when that saves more walking than it costs
  *   @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost of one more] | list
  *                                      -> what the finished farm of the loaded blueprint gives, whether it moves, where items get stuck, whether one more pays
  *   @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
@@ -50,7 +51,7 @@ import net.minecraft.world.phys.AABB;
  */
 public final class CommandInbox {
 	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
-	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
+	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @supply sort | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
 	private CommandInbox() {}
@@ -172,6 +173,13 @@ public final class CommandInbox {
 				case "diag" -> reply(WorkflowPlugins.diagnose(mc) + (Workflow.active() ? " | " + Workflow.diagnose(mc) : ""));
 				case "repair" -> begun(mc, "repair", () -> BlueprintMod.printer.repair(BlueprintMod.placement, a.length > 1 && a[1].equalsIgnoreCase("extras")));
 				case "farm" -> farm(mc, a);
+				case "supply" -> {
+					if (a.length < 2 || !a[1].equalsIgnoreCase("sort")) reply("! usage @supply sort");
+					else if (BlueprintMod.busy()) reply("! supply sort: another job is active");
+					else if (mc.gui.screen() != null) reply("! supply sort: a screen is open");
+					else if (BlueprintMod.printer.supplies.size() < 2) reply("! supply sort: mark at least two chests first");
+					else reply(Sorting.start(true) ? "supply sort started" : "! supply sort did not start: " + BlueprintMod.printer.status);
+				}
 				case "site" -> { if (a.length > 1) { site(mc, a); return; } SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, mc.player == null ? 0 : mc.player.blockPosition().getY()); reply("site ok=" + r.ok() + " why=" + r.why() + " originDy=" + r.originDy() + " standable=" + r.standable() + " loaded=" + r.loaded()); }
 				case "workflow" -> {
 					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
