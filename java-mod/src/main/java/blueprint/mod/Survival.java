@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.core.Cell;
+import blueprint.mod.core.PerDimension;
 import blueprint.mod.core.plan.*;
 import java.util.*;
 import net.minecraft.core.*;
@@ -38,7 +39,11 @@ final class Survival {
 		lastSurvey=j.age;
 		var player=j.mc.player;
 		// low health is answered in one place, Printer.Job.care(), and fire, lava, breath and falls in Perils
-		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight()){ j.say("recover","hostile nearby: fighting back"); BlueprintMod.care.fight(true); }
+		if(!BlueprintMod.care.fight()){ // for the moment only: the player's own switch stays as it is
+			boolean moment=BlueprintMod.care.fighting(),near=!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty();
+			if(near&&!moment)j.say("recover","hostile nearby: fighting back");
+			if(near||moment&&j.fight.busy())BlueprintMod.care.fightNow(200); // a fight that has begun is brought to its end
+		}
 		if(darkUnsafe()) j.say("recover","dark outside: looking for light");
 		if(j.age-lastField>=200)field();
 	}
@@ -198,12 +203,11 @@ final class Survival {
 		return null;
 	}
 	// ---- tables and furnaces: the ones that stand are used again, also in later jobs ----
-	private static Stations stood;private static java.nio.file.Path stoodFor;
-	/** What is remembered of this world; its own ones are known to the rest of the mod again. */
-	static Stations stood(){
-		if(stood==null||!Objects.equals(stoodFor,Mind.here)){stoodFor=Mind.here;stood=new Stations(Mind.here==null?null:Mind.here.resolve("stations.json"));}
-		return stood;
-	}
+	private static final PerDimension<Stations> stood=new PerDimension<>("stations",Stations::new);
+	/** What is remembered of this dimension of this world; its own ones are known to the rest of the mod again. */
+	static Stations stood(){return stood.in(Mind.here,dimension());}
+	/** Null outside a world. */
+	static String dimension(){var l=net.minecraft.client.Minecraft.getInstance().level;return l==null?null:l.dimension().identifier().toString();}
 	static BlockPos pos(Cell c){return new BlockPos(c.x(),c.y(),c.z());}
 	static Cell cell(BlockPos p){return new Cell(p.getX(),p.getY(),p.getZ());}
 	private final Set<BlockPos> outOfReach=new HashSet<>();
@@ -454,7 +458,22 @@ final class Survival {
 		return true;
 	}
 	/** Back at the loaded furnace: waits there only for what is still cooking (health and fire still stop the wait), then takes the result and any unsmelted rest. */
-	boolean take(){
+	boolean take(){return take(false);}
+	/**
+	 * Empties a furnace that an earlier job loaded, perhaps before a restart: goes there, waits until the bag can hold target of the result or as long as something still burns, and takes the unsmelted rest too.
+	 * True when nothing is left to fetch there, also when the furnace is gone: what came shows in the bag. False: there is no way to it or it does not open.
+	 */
+	boolean resume(BlockPos f,Item result,int target){
+		if(cooking!=null&&!take()&&cooking!=null)return false; // what this job loaded itself comes first
+		if(j.feet().distManhattan(f)>16&&!Projects.travel(j,f,12))return false;
+		cooking=f.immutable();cookingResult=result;cookingFor=target;cookingDone=Long.MAX_VALUE;cookingFrom=null; // known when it is open
+		try{
+			take(true);
+			return cooking==null;
+		}finally{cooking=null;} // it is no furnace of this job: the next load may go into another one
+	}
+	/** strange: loaded by another job, so when it will be done is read off what lies in it. */
+	private boolean take(boolean strange){
 		if(cooking==null)return false;
 		Item result=cookingResult;int target=cookingFor;
 		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");cooking=null;return false;}
@@ -463,18 +482,23 @@ final class Survival {
 		if(!open(cooking,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+cooking.toShortString());return false;}
 		try{
 			var m=j.mc.player.containerMenu;int need=target-j.count(result);
+			if(strange)cookingDone=j.age+m.getSlot(0).getItem().getCount()*200L;
+			int left=-1;long since=j.age;
 			while(j.age<cookingDone+100){
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
+				int in=m.getSlot(0).getItem().getCount();
+				if(in!=left){left=in;since=j.age;}
+				if(strange&&j.age-since>300)break; // it does not burn any more
 				if(m.getSlot(2).getItem().getCount()>=need||m.getSlot(0).getItem().isEmpty())break; // all there, or nothing left to smelt
 				j.tick();
 			}
 			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE); // what is left unsmelted goes back to the bag
-			Mind.events.fire(blueprint.mod.core.run.Events.Type.FURNACE_DONE,j.age,id(result),cell(cooking).toString(),j.count(result)-had);
+			if(!strange)Mind.events.fire(blueprint.mod.core.run.Events.Type.FURNACE_DONE,j.age,id(result),cell(cooking).toString(),j.count(result)-had);
 			cooking=null;
 		}finally{close();}
 		boolean ok=j.until(()->j.count(result)>=target,5);
-		new Mind.Run("smelt",id(result),from-loading).end(ok,j.count(result)-had,0,j.age); // only the time it was busy with the furnace, not what it did meanwhile
+		if(!strange)new Mind.Run("smelt",id(result),from-loading).end(ok,j.count(result)-had,0,j.age); // only the time it was busy with the furnace, not what it did meanwhile
 		return ok;
 	}
 	// ---- who may use what ----
@@ -664,7 +688,7 @@ final class Survival {
 	private double guess(String id){
 		Item it=BlueprintAccounting.item(id);
 		if(id.endsWith("_log")||id.endsWith("_stem")){
-			if(id.contains("stripped_"))return 3600;
+			if(id.contains("stripped_"))return found(id);
 			if(seenLogs==null){seenLogs=new HashMap<>();for(BlockPos p:g.candidates(null,true))seenLogs.merge(Gather.drop(j.level.getBlockState(p)),1,Integer::sum);}
 			double taste=id.equals("minecraft:oak_log")?0:id.equals("minecraft:spruce_log")?1:id.equals("minecraft:birch_log")?2:4; // as before: oak rather than spruce, spruce rather than birch
 			return seenLogs.containsKey(it)?5+taste*.2:60+taste;
@@ -676,8 +700,10 @@ final class Survival {
 		if(ore!=null)return ore==Ore.DIAMOND||ore==Ore.EMERALD?400:60;
 		if(it==Items.WHEAT||it==Items.CARROT||it==Items.POTATO)return 40;
 		if(it==Items.WHEAT_SEEDS)return 6;
-		return 3600;
+		return found(id);
 	}
+	/** What is made does not lie about: only what has no recipe is worth a long search. Asked while a plan is made, so the recipes were read just now. */
+	private static double found(String id){return GameBook.known().basic(id)?3600:Double.POSITIVE_INFINITY;}
 	/** One step of a plan, all its sets, in as few goes as the grid and the bag allow. */
 	private boolean craft(Kitchen.Step s){
 		GameBook book=GameBook.of(j);
@@ -948,9 +974,18 @@ final class Survival {
 			double gain=Rations.carried(foods())-had;
 			run.end(gain>0,Math.max(0,gain),0,j.age);
 		}
+		packer=this;
 		Mind.reserve.hold(FOOD,pack.take());
 		j.say("food",pack.take()+(pack.enough()?" for ":", too little for ")+Math.round(seconds)+" s");
 		return pack.enough();
+	}
+	/** Whose trip the food is held for. */
+	private static volatile Survival packer;
+	/** The job is over, however it ended: the food it packed is free again, unless a later job packed since. */
+	void over(){
+		if(packer!=this)return;
+		packer=null;
+		Mind.reserve.drop(FOOD);
 	}
 	/** Raw meat, potatoes and wheat in the bag become food, when nobody else holds them and there is fuel. */
 	private void cookFood(){
@@ -1020,28 +1055,6 @@ final class Survival {
 
 	/** Tools and buckets that serve a whole farm, however many modules it has. */
 	static final Set<String> LASTING=Set.of("minecraft:water_bucket","minecraft:lava_bucket","minecraft:bucket","minecraft:iron_hoe","minecraft:iron_shovel");
-	/** All that one module of this blueprint takes, on empty ground. */
-	Kit kit(Placement p){
-		BlockState air=Blocks.AIR.defaultBlockState();
-		Map<String,Integer> m=new HashMap<>();
-		p.materials(j.level,q->air).forEach((it,n)->{if(n>0)m.put(id(it),it==Items.WATER_BUCKET?Math.min(n,Tasks.WATER_BUCKETS):n);});
-		return new Kit(p.bp.name,m);
-	}
-	/** How many modules the bag is good for, and what the rest would take. */
-	Kit.Check kitCheck(Placement p,int modules){
-		seenLogs=null;
-		return kit(p).check(modules,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort,j::breathe);
-	}
-	/** Makes and gathers everything for so many modules; it is held for them until the hold "kit:name" is dropped. True when all of it is in the bag. */
-	boolean prepareKit(Placement p,int modules){
-		Kit k=kit(p);
-		String hold="kit:"+k.name();
-		Map<Item,Integer> goal=new LinkedHashMap<>();
-		k.bill(modules,LASTING).forEach((i,n)->goal.put(BlueprintAccounting.item(i),n));
-		boolean ok=make(goal);
-		Mind.reserve.hold(hold,Share.there(k.bill(modules,LASTING),bag()));
-		return ok;
-	}
 	/** Makes everything the blueprint still needs that can be made from the bag right now, all in one go: work for the dark hours, and shared parts are made once. */
 	boolean parts(Map<Item,Integer> bill){
 		long empty=j.bag().stream().filter(ItemStack::isEmpty).count();
@@ -1108,12 +1121,24 @@ final class Survival {
 			default->{if(!bill.isEmpty())parts(bill);}
 		}
 	}
+	/** What the blueprint still takes. Large ones are counted in pieces, so that the game goes on meanwhile. */
+	private Map<Item,Integer> bill(){
+		int[] n={0};
+		return j.pl.materials(j.level,p->{if((++n[0]&1023)==0)j.breathe();return j.level.getBlockState(p);});
+	}
+	/** The same without what comes out of the ground, when the site is dug first. */
+	private Map<Item,Integer> toGet(Map<Item,Integer> bill){
+		if(bill.isEmpty()||!j.pr().digFirst)return bill;
+		Map<Item,Integer> gives=Plot.recoverable(j.level,j.pl,s->!s.requiresCorrectToolForDrops()||j.miner.pick.tool(s)>=0,j::breathe),rest=new LinkedHashMap<>();
+		bill.forEach((it,k)->{int left=k-gives.getOrDefault(it,0);if(left>0)rest.put(it,left);});
+		return rest;
+	}
 	String run(){
 		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
 		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
 		vitals();
-		int needs=0;
-		Map<Item,Integer> bill=j.pl==null?Map.of():j.pl.materials(j.level);
+		int needs=0,missing=0;
+		Map<Item,Integer> whole=j.pl==null?Map.of():bill(),bill=toGet(whole);
 		holdBuild(true);
 		if(!bill.isEmpty()){
 			Map<String,Integer> all=new LinkedHashMap<>();
@@ -1122,8 +1147,9 @@ final class Survival {
 			Kit.Check c=new Kit(j.pl.bp.name,all).check(1,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort,j::breathe);
 			j.say("stock plan",(c.ready()>0?"everything can be made from the bag":"to get: "+c.missing())+", to make: "+c.plan().steps());
 		}
-		for(var entry:bill.entrySet())needs+=Math.max(0,entry.getValue()-j.count(entry.getKey()));
-		j.say("survival",j.level.getDefaultClockTime()%24000+" ticks, health "+j.mc.player.getHealth()+", food "+j.mc.player.getFoodData().getFoodLevel()+", missing "+needs+" across "+bill.size()+" materials");
+		for(var entry:whole.entrySet())needs+=Math.max(0,entry.getValue()-j.count(entry.getKey())); // all of it has to be placed, wherever it comes from
+		for(var entry:bill.entrySet())missing+=Math.max(0,entry.getValue()-j.count(entry.getKey()));
+		j.say("survival",j.level.getDefaultClockTime()%24000+" ticks, health "+j.mc.player.getHealth()+", food "+j.mc.player.getFoodData().getFoodLevel()+", missing "+missing+" across "+bill.size()+" materials");
 		j.eat();
 		if(wheatPlan()&&j.want.values().stream().allMatch(s->s.is(Blocks.WHEAT)||s.is(Blocks.FARMLAND)))return wheatFarm();
 		g.busy=true;

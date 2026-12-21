@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.core.Cell;
+import blueprint.mod.core.PerDimension;
 import blueprint.mod.core.plan.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.screen.v1.*;
@@ -85,9 +86,9 @@ final class Supply {
 	int stock(Item i) { int n = 0; for (BlockPos c : marks) if (usable(c)) n += holds(c).getOrDefault(i, 0); return n; }
 
 	// ---- what was seen, also on earlier days ----
-	private static StoreBook book; private static java.nio.file.Path bookFor;
-	/** The chests of this world as they were last seen. */
-	static StoreBook book() { if (book == null || !Objects.equals(bookFor, Mind.here)) { bookFor = Mind.here; book = new StoreBook(Mind.here == null ? null : Mind.here.resolve("chests.json")); } return book; }
+	private static final PerDimension<StoreBook> book = new PerDimension<>("chests", StoreBook::new);
+	/** The chests of this dimension of this world as they were last seen. */
+	static StoreBook book() { return book.in(Mind.here, Survival.dimension()); }
 	private final Map<BlockPos, Map<Item, Integer>> before = new HashMap<>();
 	/** From this run, else from the last time somebody looked; empty when nobody ever did. */
 	private Map<Item, Integer> holds(BlockPos c) {

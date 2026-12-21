@@ -333,23 +333,6 @@ final class Projects {
    if(j.level.getBlockState(p).is(Blocks.FURNACE)&&(j.survival.stations.contains(p)||Gather.ours.contains(p))&&(best==null||p.distSqr(at)<best.distSqr(at)))best=p.immutable();
   return best;
  }
- /** Takes out what is done, and what is not. False: it could not be opened. Survival.take() does the same for a furnace that was loaded in the same job; here another job loaded it, perhaps before a restart. */
- private static boolean collect(Printer.Job j,BlockPos f,Item result){
-  if(dist(j.feet(),f)>16&&!travel(j,f,12))return false;
-  if(!j.level.getBlockState(f).is(Blocks.FURNACE)||!j.survival.open(f,FurnaceMenu.class))return false;
-  try{
-   var m=j.mc.player.containerMenu;
-   for(int i=0,same=0,left=-1;i<64*210&&!m.getSlot(0).getItem().isEmpty()&&same<230;i++){ // the last ones are waited for, as long as it burns
-    if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
-    int n=m.getSlot(0).getItem().getCount();
-    same=n==left?same+1:0;left=n;
-    j.tick();
-   }
-   if(m.getSlot(2).getItem().is(result))j.survival.click(2,0,ContainerInput.QUICK_MOVE);
-   if(!m.getSlot(0).getItem().isEmpty())j.survival.click(0,0,ContainerInput.QUICK_MOVE);
-  }finally{j.survival.close();}
-  return true;
- }
  static String smelt(Printer.Job j,Task t){
   Work w=t.work;Item from=raw.get(t.item);boolean job=!t.project.plain;
   j.survival.active=true;j.gather.busy=true;
@@ -357,7 +340,8 @@ final class Projects {
    if(w.phase==1){
     BlockPos f=pos(w.place);int had=j.count(t.item);
     boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
-    if(!gone&&!collect(j,f,t.item))return "cannot get at the furnace at "+f.toShortString();
+    int loaded=Math.clamp(job?t.amount-w.gained:t.goal-had,0,64);
+    if(!gone&&!j.survival.resume(f,t.item,had+loaded))return "cannot get at the furnace at "+f.toShortString();
     j.until(()->j.count(t.item)>had,10);
     int got=j.count(t.item)-had;
     w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;

@@ -286,6 +286,7 @@ public final class Printer {
 			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); if(survival.owns(mc.gui.screen()) || inventory && mc.gui.screen() instanceof InventoryScreen)later(()->mc.player.closeContainer()); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
+			finally { survival.over(); }
 		}
 		/** The build itself, from wherever the character stands: walks there, puts everything in order, builds what is missing, takes its own temporary blocks away. Goes on with a build that was begun. Returns how it ended. An errand with a placement may call it once. */
 		String construct() {
