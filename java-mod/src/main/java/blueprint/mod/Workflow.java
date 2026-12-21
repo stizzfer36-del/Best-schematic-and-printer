@@ -46,7 +46,7 @@ public final class Workflow {
 	private static final class State {
 		String key = "", phase = "PRECHECK", sub = "", homeName = "build", lastError = "", sellForm = "", resumePhase = "";
 		int referenceY, anchorFeetX, anchorFeetY, anchorFeetZ, anchorFloorX, anchorFloorY, anchorFloorZ;
-		double rawBalance = -1;
+		double rawBalance = -1, earned = 0; long activeTicks = 0; // what was sold since the start, and all the time worked for it
 		boolean platformBuilt, sellVerified, scanned;
 		int platformRetries;
 		int retries, harvestFails, buildFails;
@@ -126,6 +126,7 @@ public final class Workflow {
 	/** Called every client start tick from BlueprintMod. */
 	public static void tick(Minecraft mc) {
 		if (!active || mc.player == null || mc.level == null) return;
+		s.activeTicks++;
 		if (BlueprintMod.placement == null || !key(BlueprintMod.placement).equals(s.key)) { fail("blueprint changed or missing"); return; }
 		try {
 			if (!mc.player.isAlive()) { cmdTag=""; cmdFail=""; jobPending=jobFinished=false; if (BlueprintMod.printer.on()) BlueprintMod.printer.stop("died"); if (!Phase.RECOVERY.name().equals(s.phase)) { s.resumePhase = s.phase; setPhase(Phase.RECOVERY); s.sub = "wait_respawn"; } }
@@ -438,7 +439,7 @@ public final class Workflow {
 		if (mc.player == null || mc.level == null) return "workflow diag: no world";
 		Map<String, Integer> need = currentNeed(mc), deficits = currentDeficits(mc), surplus = pureSurplus(mc);
 		StringBuilder b = new StringBuilder("workflow diag: phase=").append(s.phase).append(" sub=").append(s.sub)
-			.append(" rawBalance=").append(s.rawBalance)
+			.append(" rawBalance=").append(s.rawBalance).append(" perHour=").append(String.format(Locale.ROOT, "%.0f", Economy.perHour(s.earned, s.activeTicks / 20.0)))
 			.append(" platformBuilt=").append(s.platformBuilt).append(" chests=").append(s.chests.size());
 		b.append(" | deficits=").append(deficits);
 		b.append(" | surplus=").append(surplus);
@@ -548,7 +549,7 @@ public final class Workflow {
 				urgent.addAll(WorkflowStorage.missingItems(mc, currentLayout(mc), s.stored).keySet());
 				if (helperDirt(mc) < DIRT_HELP) urgent.add(BlueprintAccounting.id(Items.DIRT));
 			}
-			lastPlan = Economy.plan(deficits, s.buyUnit, s.buyCost, s.buyCan, surplus, s.sellUnit, s.sellFailed, s.rawBalance, hasDiamond, urgent);
+			lastPlan = Economy.plan(deficits, s.buyUnit, s.buyCost, s.buyCan, surplus, s.sellUnit, s.sellFailed, s.rawBalance, Economy.perHour(s.earned, s.activeTicks / 20.0), s.rescanned, hasDiamond, urgent);
 			save();
 			if (lastPlan.isEmpty()) { fail("no economy task available; missing " + deficits); return; }
 			Economy.Task t = lastPlan.get(0); actionItem = t.id(); actionNeed = t.amount(); actionCost = t.cost();
@@ -663,7 +664,7 @@ public final class Workflow {
 				s.sellFailed.add(actionItem);
 				log("sell produced nothing: item=" + actionItem + " transferred=" + transferred + " balance " + before + " -> " + after + " msgs=" + sellMsgs);
 			} else {
-				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit);
+				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit); s.earned += proceeds;
 				s.sellVerified=true; s.sellForm="sell_gui";
 				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ")");
 			}

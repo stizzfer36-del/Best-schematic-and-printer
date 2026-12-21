@@ -39,3 +39,13 @@ Updated 2026-12-20 by OpenCode. Current HEAD at recovery: `e6064fe3cc0d1db732186
 - A long crop wait is not accepted as idle. The scored survival run must continue useful gathering/build work while natural crop growth proceeds, with actual random tick speed 3 and no command-forced growth.
 - `gather` diagnostic run on source WIP: `java-client-gather-tiny_nbt-mouse25-s1-20261220180236`, actual Minecraft 26.4.1, fixture SHA-256 `4b6b6f19402b9f53c77af7d20c42d454cafe26b5fc594deb38ab6a137ed5f12e`, speed 10, 157 game seconds / 27 wall seconds. All 15 checks passed. This is controlled setup (teleport/setblock/give) and is **not** evidence for natural survival or forecast-vs-live matching. Logs: `round2/base/runs/<run-id>/`; result JSON SHA-256 `8FF201734AD1C8A7BA1B92E4B0ED9595AD8B0C87D80BE495029861BDA1D5488C`; client log SHA-256 `E67CC80A4419EB99236C370198090C0B01B969D92F331641773C015582E08B48`.
 - Speedrun guide read: [Metacor Minecraft-Speedrun-Guide](https://github.com/Metacor/Minecraft-Speedrun-Guide), for 1.16.1. Reused high-level principles only: minimum useful wood/tool kit, stone/cave iron, gather food along the route, prioritize high-yield village/hay-bale supplies, and don't idle for crops. Also inspected Baritone's 26.3 `MineProcess.java`; use only its nearest known target, exposed resource, drop pickup, and inaccessible-target blacklist ideas. No Baritone dependency or GPL code copied.
+
+
+# Full plan ledger (branch feature/09-full-plan, from 2026-12-21)
+
+Three words are used. **Written**: the code is there and passes logs/nogame-check.py (own types and names; the game's API only as far as older code uses it). **Tested here**: the part without the game passes its checks in logs/core.sh. **Proven**: seen working in the game, with the run named. Nothing below is proven until a run is named.
+
+| Part | Where | State | What the game still has to show |
+|---|---|---|---|
+| No overpaying for things that can be gathered | `Economy.worthBuying`, `Economy.perHour`, `Workflow` | Written, rule tested here (`EconomyTest`) | A scan with dear dirt and cobblestone ends in gathering, not buying |
+| Water in the shared material list | `Tasks.buildNeeds`, `BlueprintAccounting.deficitsWithBuckets` | Written | Two queued builds with water: list shows 2 water buckets and the right number of fills |

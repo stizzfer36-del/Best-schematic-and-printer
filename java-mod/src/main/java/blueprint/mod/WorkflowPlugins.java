@@ -331,7 +331,8 @@ public final class WorkflowPlugins {
         }
         @Override public ProjectStock queuedBuildStock() {
             checkWorker();
-            var need = Tasks.buildNeeds(j.mc);
+            int[] fills = new int[1];
+            var need = Tasks.buildNeeds(j.mc, fills);
             Map<String, Integer> stored = new LinkedHashMap<>();
             List<Position> unread = new ArrayList<>();
             Set<BlockPos> visited = new HashSet<>();
@@ -350,7 +351,7 @@ public final class WorkflowPlugins {
             }
             if (!j.feet().equals(start) && !j.reach(start)) throw j.end("Could not return from supply scan");
             var bag = BlueprintAccounting.bag(j.mc);
-            return new ProjectStock(need, bag, stored, BlueprintAccounting.deficits(need, bag, stored), unread);
+            return new ProjectStock(need, bag, stored, BlueprintAccounting.deficitsWithBuckets(need, bag, stored), unread, fills[0]);
         }
         @Override public boolean eat() {
             checkWorker();

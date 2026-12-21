@@ -60,9 +60,13 @@ final class Tasks {
  }
  static final List<Task> queue=new ArrayList<>();
 
- static Map<String,Integer> buildNeeds(Minecraft mc) {
+ /** Buckets to carry for water: with two it can make and refill its own endless pool. More fills than that go back and forth with the same buckets. */
+ static final int WATER_BUCKETS=2;
+ /** What the queued builds still need, in order; the water is in it as buckets to carry. fills (may be null) gets the number of times a bucket is emptied. */
+ static Map<String,Integer> buildNeeds(Minecraft mc,int[] fills) {
   Map<String,Integer> total=new LinkedHashMap<>();
   if(mc.level==null)return total;
+  int wet=0;
   var projected=new HashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
   for(Task task:queue) {
    if(task.kind==Kind.EXCAVATE){
@@ -77,6 +81,7 @@ final class Tasks {
     var state=projected.get(pos);
     return state==null?mc.level.getBlockState(pos):state;
    });
+   wet+=Math.max(0,materials.getOrDefault(Items.WATER_BUCKET,0));
    materials.forEach((item,count)->{
     if(item==Items.WATER_BUCKET || count<=0)return;
     String id=BlueprintAccounting.id(item);
@@ -87,6 +92,8 @@ final class Tasks {
     if(mc.level.hasChunkAt(pos)&&Placement.buildable(state)!=null)projected.put(pos,state);
    });
   }
+  if(wet>0)total.put(BlueprintAccounting.id(Items.WATER_BUCKET),Math.min(wet,WATER_BUCKETS));
+  if(fills!=null&&fills.length>0)fills[0]=wet;
   return total;
  }
 

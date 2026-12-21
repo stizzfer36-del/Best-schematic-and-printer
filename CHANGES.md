@@ -1,5 +1,13 @@
 # Versions
 
+## 0.8.12 (2026-12-21) for Minecraft 26.4.1
+
+Written in the cloud, where the game's files are not at hand: checked with logs/nogame-check.py and logs/core.sh, not run in the game.
+
+- Buying: dirt, cobblestone, wood and other things it can gather are bought only when the time saved earns more than they cost, or when gathering them failed twice. The income that counts is everything sold divided by all the time worked, and only after ten minutes of work. Until then such things are always gathered. Redstone, glowstone and the like no longer count as stone.
+- The shared material list of queued builds has water in it: two buckets to carry at most, plus the number of fills. An empty bucket counts for a missing water bucket.
+- Codex's plugin actions (walk, aim, survey, collect, excavate, smelt, mine, eat, refill water, queued build stock) are in this version. The version number is new, so this jar is not mixed up with the released 0.8.11.
+
 ## Unreleased (not compiled yet) for Minecraft 26.4.1
 
 - Game numbers in one place (Game.java): the game's break-time formula (on the ground, under water, Haste, Mining Fatigue table, instant breaks), ore heights and the air rule, lava lakes at -55, the iron gap 73-79, monsters at block light 0. Ores without a lab plan go to their own height (iron 16, gold -16, lapis 0, copper 48, coal 96, never above the start), not all to -53.

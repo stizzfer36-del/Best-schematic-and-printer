@@ -39,6 +39,15 @@ public final class BlueprintAccounting {
 		return m;
 	}
 
+	/** The same, where an empty bucket that nothing else asks for counts as a water bucket: it is filled at the pool. */
+	public static Map<String, Integer> deficitsWithBuckets(Map<String, Integer> need, Map<String, Integer> bag, Map<String, Integer> stored) {
+		Map<String, Integer> m = deficits(need, bag, stored); String water = id(Items.WATER_BUCKET), empty = id(Items.BUCKET); Integer miss = m.get(water);
+		if (miss == null) return m;
+		int spare = Math.max(0, bag.getOrDefault(empty, 0) + stored.getOrDefault(empty, 0) - need.getOrDefault(empty, 0));
+		if (miss <= spare) m.remove(water); else m.put(water, miss - spare);
+		return m;
+	}
+
 	public static Map<String, Integer> surplus(Map<String, Integer> need, Map<String, Integer> bag, Map<String, Integer> stored) {
 		Map<String, Integer> m = new LinkedHashMap<>();
 		Map<String, Integer> have = new LinkedHashMap<>(bag);

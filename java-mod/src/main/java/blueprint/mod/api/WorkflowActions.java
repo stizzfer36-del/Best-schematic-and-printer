@@ -7,9 +7,10 @@ import java.util.Set;
 /** Host operations available inside a WorkflowErrand body. */
 public interface WorkflowActions {
 	record Position(int x, int y, int z) {}
+    /** required has water as the buckets to carry ("minecraft:water_bucket", two at most); waterFills is how often one is emptied. An empty bucket counts for a missing water bucket. */
     record ProjectStock(Map<String,Integer> required, Map<String,Integer> carried,
                         Map<String,Integer> stored, Map<String,Integer> missing,
-                        List<Position> unreadContainers) {
+                        List<Position> unreadContainers, int waterFills) {
         public ProjectStock {
             required = Map.copyOf(required);
             carried = Map.copyOf(carried);
