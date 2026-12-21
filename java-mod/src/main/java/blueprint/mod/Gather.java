@@ -855,6 +855,8 @@ final class Gather {
 			return "too far";
 		}finally{if(!j.dead)Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}
 	}
+	private record NoShore(BlockPos from,BlockPos to){}
+	/** Where it did not get across in this run, and from where: not planned and tried again on the next trip. */ private final List<NoShore> noShore=new ArrayList<>();
 	/** On by swimming, climbing or jumping, where walking ends: to ground it has seen, at least 5 blocks nearer to the goal, and over open water when no shore is in view. Three places are tried. */
 	private boolean across(BlockPos me,BlockPos goal,Set<BlockPos> been){
 		record Shore(BlockPos at,double v){}
@@ -875,13 +877,14 @@ final class Gather {
 		}
 		l.sort(Comparator.comparingDouble(Shore::v));List<BlockPos> tried=new ArrayList<>();
 		for(Shore k:l){
-			if(tried.stream().anyMatch(q->flat(q,k.at)<8))continue;
+			if(tried.stream().anyMatch(q->flat(q,k.at)<8)||noShore.stream().anyMatch(q->flat(q.from,me)<12&&flat(q.to,k.at)<4))continue;
 			boolean wet=!j.level.getFluidState(k.at).isEmpty();
 			if(tried.size()>=3||j.dead)return false;
 			if(tried.size()==2&&!wet&&l.stream().anyMatch(q->!j.level.getFluidState(q.at).isEmpty()))continue; // the last try is for the open water
 			tried.add(k.at);j.say("across",k.at.toShortString());
 			if(over(k.at)&&flat(j.feet(),goal)<now-3)return true;
 			if(flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
+			if(!j.dead&&noShore.size()<200)noShore.add(new NoShore(me,k.at));
 		}
 		return false;
 	}
