@@ -154,6 +154,10 @@ final class Miner {
 			if (!clear(need, Shaft.cells(path.get(i), path.get(i + 1)))) return false; BlockPos b = path.get(i + 1);
 			if (!shaft.floor(b)) { if (s.get(b.below()) == null) glance(b.below()); if (!shaft.floor(b) && s.get(b.below()) != null && (!pick.put(b.below()) || !shaft.floor(b))) { shaft.noFill.add(b.below()); return off("no floor at " + b.toShortString()); } }
 			if (!shaft.walks(path.get(i), b)) { if (s.get(b.below()) == null) { glance(b.below()); if (s.get(b.below()) == null) { j.ticks(2); glance(b.below()); } if (s.get(b.below()) == null) return off("too dark to see the floor at " + b.below().toShortString() + ", light " + light(b.below()) + " " + light(b)); } for (BlockPos c : Shaft.cells(path.get(i), b)) if (!s.knows(c)) glance(c); if (!shaft.walks(path.get(i), b)) return off("cannot step to " + b.toShortString()); }
+			// on the move, on the way down: it walks on into the next stair while it already breaks the one after, as a player does, instead of clear, stop, step
+			if (dy < 0 && !homing && i + 2 < path.size() && Shaft.way(b, path.get(i + 2)) == d && path.get(i + 2).getY() < b.getY() && shaft.walks(path.get(i), b)) {
+				List<BlockPos> ahead = Shaft.cells(b, path.get(i + 2)); j.hold(j.mc.options.keyUp); try { clear(ahead, List.of()); } finally { j.release(j.mc.options.keyUp); }
+			}
 		}
 		return j.feet().equals(path.getLast());
 	}

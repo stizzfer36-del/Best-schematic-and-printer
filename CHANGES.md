@@ -9,6 +9,9 @@
 - Mining places no torches and does not need them: it makes out blocks within about 4 blocks of its eyes in the dark.
 - Mining started next to ore takes the ore in sight (within 24 blocks) first, then goes down.
 - Mining picks one of the 4 chunks it can walk to for its task (ore of that kind seen there, other ore, lava near the level, chunks done before, the way there), goes down in one straight staircase towards it, clearing up to 3 steps from where it stands, and centres its tunnels on that chunk. Every score is in the log.
+- Mining on the way down walks on into the next stair while it already breaks the one after, instead of clear, stop, step.
+- Powder snow is placed from a powder snow bucket; buckets of every kind are brought up to the hotbar in a row.
+- Full cauldrons (lava, water, powder snow): the empty cauldron is placed, then its bucket goes in, only with the crosshair on the cauldron and standing up, so lava never lands beside it. The bill of materials counts the buckets.
 - Shop: /ah <item>, sorts cheapest first, reads prices and the balance. It pays there only in single-player, LAN or as an operator; elsewhere it lists the 5 cheapest offers for you. Watch me buy records every command, click and screen, not only the purchase.
 
 ## 0.8.5 (2026-12-20) for Minecraft 26.4.1

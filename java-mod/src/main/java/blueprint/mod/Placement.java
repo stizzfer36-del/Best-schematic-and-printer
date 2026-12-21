@@ -61,7 +61,7 @@ public final class Placement {
 		return diff(l.getBlockState(p), want);
 	}
 	static Diff diff(BlockState s, BlockState want) {
-		return done(s, want) ? Diff.CORRECT : s.isAir() || (s.canBeReplaced() && s.getBlock() != want.getBlock()) ? Diff.MISSING : s.getBlock() == want.getBlock() ? Diff.STATE : Diff.WRONG;
+		return done(s, want) ? Diff.CORRECT : Steps.fills(s, want) ? Diff.STATE : s.isAir() || (s.canBeReplaced() && s.getBlock() != want.getBlock()) ? Diff.MISSING : s.getBlock() == want.getBlock() ? Diff.STATE : Diff.WRONG;
 	}
 	public EnumMap<Diff, List<BlockPos>> verify(Level l) {
 		EnumMap<Diff, List<BlockPos>> m = new EnumMap<>(Diff.class); for (Diff d : Diff.values()) m.put(d, new ArrayList<>());
@@ -82,13 +82,14 @@ public final class Placement {
 		return 1;
 	}
 	/** Items still to be clicked on here: a lichen with one of its two sides, or half of a double slab, needs one more. */
-	public static int lacking(BlockState now, BlockState want) { return now.getBlock() != want.getBlock() ? count(want) : Steps.canGrow(now, want) ? count(want) - count(now) : 0; }
+	public static int lacking(BlockState now, BlockState want) { return Steps.fills(now, want) ? 0 : now.getBlock() != want.getBlock() ? count(want) : Steps.canGrow(now, want) ? count(want) - count(now) : 0; }
 	public Map<Item, Integer> materials(Level l) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
 		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || diff(l, p, s) == Diff.CORRECT || diff(l, p, s) == Diff.STATE && lacking(l.getBlockState(p), s) == 0) return; Item i = Steps.till(l.getBlockState(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, Math.max(1, lacking(l.getBlockState(p), s)), Integer::sum); });
 		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(l.getBlockState(e.getKey()))) wet++;
 		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(l.getBlockState(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
 		if (visible.values().stream().anyMatch(s -> s.is(Blocks.FARMLAND))) m.merge(Items.IRON_HOE, 1, Integer::sum); if (visible.values().stream().anyMatch(s -> s.is(Blocks.DIRT_PATH))) m.merge(Items.IRON_SHOVEL, 1, Integer::sum); // any hoe or shovel will do
+		for (var e : visible.entrySet()) if (Steps.filled(e.getValue()) && !Placement.done(l.getBlockState(e.getKey()), e.getValue())) if (e.getValue().is(Blocks.WATER_CAULDRON)) wet++; else m.merge(Steps.fillBucket(e.getValue()), 1, Integer::sum); // the full bucket for each cauldron
 		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
 		return m;
 	}

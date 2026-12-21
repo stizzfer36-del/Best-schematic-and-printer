@@ -25,8 +25,14 @@ final class Steps {
 	static boolean till(BlockState now, BlockState want) { return worked(want) && (now.is(Blocks.DIRT) || now.is(Blocks.GRASS_BLOCK)); }
 	/** Plants that change their block while they grow: the young one is what a hand can place. */
 	private static final Map<Block, Block> YOUNG = Map.of(Blocks.ATTACHED_MELON_STEM, Blocks.MELON_STEM, Blocks.ATTACHED_PUMPKIN_STEM, Blocks.PUMPKIN_STEM, Blocks.BAMBOO_SAPLING, Blocks.BAMBOO, Blocks.TWISTING_VINES_PLANT, Blocks.TWISTING_VINES, Blocks.WEEPING_VINES_PLANT, Blocks.WEEPING_VINES, Blocks.CAVE_VINES_PLANT, Blocks.CAVE_VINES);
-	static boolean kin(Block a, Block b) { return a == b || YOUNG.getOrDefault(a, a) == YOUNG.getOrDefault(b, b); }
-	static net.minecraft.world.item.Item item(BlockState w) { return worked(w) ? net.minecraft.world.item.Items.DIRT : YOUNG.getOrDefault(w.getBlock(), w.getBlock()).asItem(); }
+	static boolean kin(Block a, Block b) { return a == b || YOUNG.getOrDefault(a, a) == YOUNG.getOrDefault(b, b) || a == Blocks.CAULDRON && FILLED.contains(b) || b == Blocks.CAULDRON && FILLED.contains(a); }
+	static net.minecraft.world.item.Item item(BlockState w) { return worked(w) ? net.minecraft.world.item.Items.DIRT : filled(w) ? net.minecraft.world.item.Items.CAULDRON : w.is(Blocks.POWDER_SNOW) ? net.minecraft.world.item.Items.POWDER_SNOW_BUCKET : YOUNG.getOrDefault(w.getBlock(), w.getBlock()).asItem(); }
+	/** A full cauldron is an empty one first, then its bucket: lava, water or powder snow. */
+	private static final Set<Block> FILLED = Set.of(Blocks.LAVA_CAULDRON, Blocks.WATER_CAULDRON, Blocks.POWDER_SNOW_CAULDRON);
+	static boolean filled(BlockState w) { return FILLED.contains(w.getBlock()); }
+	/** The empty cauldron stands where a full one is wanted: the bucket still has to go in. */
+	static boolean fills(BlockState now, BlockState want) { return filled(want) && now.is(Blocks.CAULDRON); }
+	static net.minecraft.world.item.Item fillBucket(BlockState w) { return w.is(Blocks.LAVA_CAULDRON) ? net.minecraft.world.item.Items.LAVA_BUCKET : w.is(Blocks.POWDER_SNOW_CAULDRON) ? net.minecraft.world.item.Items.POWDER_SNOW_BUCKET : net.minecraft.world.item.Items.WATER_BUCKET; }
 	private static boolean grows(Block b) { return YOUNG.containsKey(b) || YOUNG.containsValue(b) || b instanceof CropBlock || b instanceof StemBlock || b instanceof NetherWartBlock || b instanceof SweetBerryBushBlock || b instanceof CocoaBlock || b instanceof SaplingBlock || b instanceof BeehiveBlock || b instanceof FarmlandBlock || b instanceof SugarCaneBlock || b instanceof CactusBlock; }
 	private static final Set<String> GROWTH = Set.of("age", "moisture", "stage", "honey_level", "leaves");
 	/** The same but for what only time sets (age, moisture, honey): no hand can set it, so it is not a mistake. */
@@ -38,6 +44,7 @@ final class Steps {
 	static BlockState next(net.minecraft.world.level.Level l, net.minecraft.core.BlockPos p, BlockState now, BlockState want) {
 		if (pair(want)) { BlockState o = l.getBlockState(p.relative(ChestBlock.getConnectedDirection(want))); if (o.getBlock() != want.getBlock()) return want.setValue(ChestBlock.TYPE, ChestType.SINGLE); }
 		if (worked(want)) return Blocks.DIRT.defaultBlockState();
+		if (filled(want) && !now.is(want.getBlock())) return Blocks.CAULDRON.defaultBlockState(); // the cauldron first, its bucket after
 		if (want.getBlock() instanceof MultifaceBlock) return side(l, p, now, want);
 		return next(now, want);
 	}
@@ -74,6 +81,7 @@ final class Steps {
 	}
 	/** A right-click setting that still differs, or null. */
 	static Property<?> tune(BlockState now, BlockState want) {
+		if (fills(now, want)) return BlockStateProperties.LEVEL_CAULDRON; // stands for "the bucket goes in"; Printer.tune fills it
 		if (now.getBlock() != want.getBlock()) return null;
 		if (wet(want) && !wet(now)) return BlockStateProperties.WATERLOGGED;
 		for (Property<?> p : want.getProperties()) if (TUNED.contains(p.getName()) && !now.getValue(p).equals(want.getValue(p))) {

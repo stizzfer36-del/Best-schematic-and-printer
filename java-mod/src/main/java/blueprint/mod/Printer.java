@@ -650,7 +650,7 @@ public final class Printer {
 			for (int i = 0; i < 9 && to < 0; i++) if (inv.getItem(i).isEmpty()) to = i;
 			if (to < 0) {
 				Set<Item> need = new HashSet<>(Set.of(HELPER.asItem()));
-				want.forEach((p, s) -> { if (!s.equals(level.getBlockState(p))) need.add(Steps.item(s)); if (Steps.wet(s)) need.add(Items.WATER_BUCKET); if (Steps.source(s)) need.add(Steps.bucket(s)); });
+				want.forEach((p, s) -> { if (!s.equals(level.getBlockState(p))) need.add(Steps.item(s)); if (Steps.wet(s)) need.add(Items.WATER_BUCKET); if (Steps.source(s)) need.add(Steps.bucket(s)); if (Steps.fills(level.getBlockState(p), s)) need.add(Steps.fillBucket(s)); });
 				for (int i = 8; i >= 0 && to < 0; i--) if (!need.contains(inv.getItem(i).getItem())) to = i;
 			}
 			if (to < 0) { // the one that is needed last, or least
@@ -663,7 +663,7 @@ public final class Printer {
 			final int f = from, t = to;
 			input(); ticks(rhythm.ticks(feel().bag(), 1, age)); // the same request the game sends for a number key pressed over a slot
 			forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, f, t, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag(), 1, age));
-			if ((it == Items.BUCKET || it == Items.WATER_BUCKET)) for (int i = 0, j = 9; i < 9; i++) { // buckets hardly stack: bring up a whole row while the inventory is open
+			if ((it == Items.BUCKET || it == Items.WATER_BUCKET || it == Items.LAVA_BUCKET || it == Items.POWDER_SNOW_BUCKET)) for (int i = 0, j = 9; i < 9; i++) { // buckets hardly stack: bring up a whole row while the inventory is open
 				if (i == t || inv.getItem(i).is(it)) continue; while (j < 36 && (j == f || !inv.getItem(j).is(it))) j++; if (j >= 36) break;
 				final int a = j++, b = i; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag() / 2.0, 1, age));
 			}
@@ -1544,7 +1544,22 @@ public final class Printer {
 			return fail(t, "reach", "cannot work this ground: " + lookWhy);
 		}
 		/** Settings made by right-clicking a placed block: repeater delay, comparator mode, open doors and gates. */
+		/** A full cauldron: the empty one stands, now its bucket goes in. Pours only with the crosshair on the cauldron itself and standing up (crouched, a bucket empties beside the block), so lava never lands outside it. */
+		boolean fillCauldron(BlockPos t, BlockState w) {
+			Item b = Steps.fillBucket(w); if (count(b) == 0 && !(b == Items.WATER_BUCKET && refill())) { shortOf = b; return fail(t, "item", "needs a " + new ItemStack(b).getHoverName().getString() + " for the cauldron"); }
+			say("fill", name(w) + " at " + t.toShortString());
+			try { for (int i = 0; i < 8; i++) {
+				if (Placement.done(level.getBlockState(t), w)) return true; if (!Steps.fills(level.getBlockState(t), w)) return fail(t, "tune", "the cauldron is not empty: " + name(level.getBlockState(t)));
+				if (!goLook(t)) { if (i < 4) continue; return fail(t, "reach", "cannot reach the cauldron: " + lookWhy); }
+				release(mc.options.keyShift); ticks(3); Planner.Click up = Planner.line(level, mc.player, t, feet(), mc.player.getEyePosition()); if (up != null) { turn(up.yaw(), up.pitch(), 60, .12); tick(); }
+				if (!select(b)) return fail(t, "item", "the bucket is gone"); tick();
+				if (mc.player.isCrouching() || !(mc.hitResult instanceof BlockHitResult h) || !h.getBlockPos().equals(t)) { lookWhy = "crosshair not on the cauldron"; continue; }
+				clicks++; click(mc.options.keyUse); settle(t); for (int k = 0; k < 10 && !Placement.done(level.getBlockState(t), w); k++) tick();
+			} } finally { if (!dead) lower(); }
+			return Placement.done(level.getBlockState(t), w) || fail(t, "tune", "the bucket did not go into the cauldron");
+		}
 		boolean tune(BlockPos t, BlockState w) {
+			if (Steps.fills(level.getBlockState(t), w)) return fillCauldron(t, w);
 			try { if (Steps.tune(level.getBlockState(t), w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { rows.computeIfAbsent(t.getY(), k -> new ArrayList<>(List.of(t))); boolean ok = fill(t); shortOf = null; return ok; }
 				for (int i = 0; i < 30; i++) { // a note block goes round through 25 tones
 				BlockState s = level.getBlockState(t);
