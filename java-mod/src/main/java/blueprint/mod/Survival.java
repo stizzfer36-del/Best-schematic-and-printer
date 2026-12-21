@@ -298,17 +298,45 @@ final class Survival {
 			if(!smelt(3)||!recipe(Items.BUCKET,Items.IRON_INGOT,null,Items.IRON_INGOT,null,Items.IRON_INGOT))return false;
 		}
 		if(it==Items.STICK)return sticks(n);
-		var pattern=Recipes.book.get(it);
-		if(pattern!=null){
+		Item[] book=book(it);
+		if(book!=null){
 			if(!bench())return false;
 			int attempts=0;
 			while(j.count(it)<n&&attempts++<16){
-				for(var e:pattern.ingredients().entrySet())if(!supply(e.getKey(),e.getValue()))return false;
-				if(!recipe(it,pattern.grid()))return false;
+				Map<Item,Integer> need=new LinkedHashMap<>();
+				for(Item in:book)if(in!=null)need.merge(in,1,Integer::sum);
+				for(var e:need.entrySet())if(!supply(e.getKey(),e.getValue()))return false;
+				if(!recipe(it,book))return false;
 			}
 			return j.count(it)>=n;
 		}
 		return g.obtain(it,n,0);
+	}
+	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. */
+	Item[] book(Item want){
+		var server=j.mc.getSingleplayerServer();
+		if(server==null)return null;
+		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);
+		for(var holder:server.getRecipeManager().getRecipes()){
+			if(!(holder.value() instanceof net.minecraft.world.item.crafting.CraftingRecipe))continue;
+			for(var display:holder.value().display()){
+				if(display.result().resolveForStacks(context).stream().noneMatch(s->s.is(want)))continue;
+				if(display instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay d){
+					Item[] grid=new Item[9];
+					for(int y=0;y<d.height();y++)for(int x=0;x<d.width();x++){
+						var stack=d.ingredients().get(y*d.width()+x).resolveForFirstStack(context);
+						if(!stack.isEmpty())grid[y*3+x]=stack.getItem();
+					}
+					return grid;
+				}
+				if(display instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay d){
+					Item[] grid=new Item[9];int at=0;
+					for(var slot:d.ingredients()){var stack=slot.resolveForFirstStack(context);if(!stack.isEmpty())grid[at++]=stack.getItem();}
+					return grid;
+				}
+			}
+		}
+		return null;
 	}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
 	boolean wheatPlan(){return j.want.values().stream().anyMatch(s->s.is(Blocks.WHEAT));}

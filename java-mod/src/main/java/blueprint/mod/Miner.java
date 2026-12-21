@@ -224,15 +224,72 @@ final class Miner {
 	private void side(int n) { for (Direction d : Direction.Plane.HORIZONTAL) { BlockPos g = j.feet().relative(Direction.from2DDataValue(d.get2DDataValue() + n), 4 + n % 8); List<BlockPos> p = shaft.find(j.feet(), g::equals, Shaft.to(g), true, 2000, 2000); if (p != null && calmly(() -> follow(p))) return; } }
 
 	int rows, length;
-	/** One tunnel out, a short link, the next one back, and so on: no step is walked twice. */
+	// ---- chunks: every block shown once, every chunk once ----
+	/** The chunk a block is in. floorDiv, not plain division: block -1 is in chunk -1 at spot 15. */
+	static int chunk(int v) { return Math.floorDiv(v, 16); }
+	/** The spot inside the chunk (0 to 15). */
+	static int spot(int v) { return v & 15; }
+	/** A tunnel row every third world Z: a 1-wide tunnel covers its own row and one wall block on each side, so nothing is missed and no row is seen twice. */
+	static boolean tunnelRow(int z) { return Math.floorMod(z, 3) == 0; }
+	/** Chunk offsets of a spiral: legs of 1, 1, 2, 2, 3, 3..., turning east, south, west, north. Each lands on a chunk that touches the last. */
+	static List<int[]> spiral(int rings) {
+		List<int[]> out = new ArrayList<>(List.of(new int[]{0, 0}));
+		int[][] dir = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+		int x = 0, z = 0, d = 0, total = (2 * rings + 1) * (2 * rings + 1);
+		for (int leg = 1; out.size() < total; leg++)
+			for (int rep = 0; rep < 2; rep++, d = (d + 1) % 4)
+				for (int i = 0; i < leg && out.size() < total; i++) {
+					x += dir[d][0]; z += dir[d][1];
+					if (Math.max(Math.abs(x), Math.abs(z)) <= rings) out.add(new int[]{x, z});
+				}
+		return out;
+	}
+	/** Chunks already finished, by world, dimension, Y and chunk X and Z. */
+	private static Set<String> done; private static java.nio.file.Path doneFile;
+	private String chunkKey(BlockPos p) { return j.place + "|" + j.level.dimension().identifier() + "|" + p.getY() + "|" + chunk(p.getX()) + "|" + chunk(p.getZ()); }
+	private static void readDone() {
+		if (done != null) return; done = new HashSet<>(); doneFile = BlueprintMod.dir.resolve("mined-chunks.json");
+		try { if (java.nio.file.Files.exists(doneFile)) for (var e : com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(doneFile)).getAsJsonObject().getAsJsonArray("done")) done.add(e.getAsString()); }
+		catch (Exception e) { BlueprintMod.LOG.warn("Could not read {}: every chunk is mined again", doneFile, e); done.clear(); }
+	}
+	private static void writeDone() {
+		var o = new com.google.gson.JsonObject(); var a = new com.google.gson.JsonArray(); done.stream().sorted().forEach(a::add); o.add("done", a);
+		try { java.nio.file.Files.createDirectories(doneFile.getParent()); var t = doneFile.resolveSibling(doneFile.getFileName() + ".tmp"); java.nio.file.Files.writeString(t, o.toString()); java.nio.file.Files.move(t, doneFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE); }
+		catch (java.io.IOException e) { BlueprintMod.LOG.warn("Could not save {}", doneFile, e); }
+	}
+	private boolean finished(BlockPos p) { readDone(); return done.contains(chunkKey(p)); }
+	private void finish(BlockPos p) { readDone(); if (done.add(chunkKey(p))) writeDone(); }
+
+	/** Chunk by chunk in a spiral: in each one the tunnels every third row, snaked from the corner nearest to the character. */
 	private String rows(Direction d) {
-		Direction out = d; Direction on = d.getClockWise(); BlockPos at = j.feet(); int bad = 0, gap = plan.between() + 1; j.say("tunnels", plan.length() + " long, " + plan.between() + " blocks of rock between, level " + plan.level() + " (" + plan.from() + ")");
-		for (rows = 0; rows < 400; rows++) {
-			int n = tunnel(rows % 2 == 0 ? out : out.getOpposite(), plan.length()); length += n; bad = n < 8 ? bad + 1 : 0; if (bad > 6) return "no room for more tunnels here"; if (sculk()) { Direction t = on; on = on.getOpposite(); if (bad > 2) return "sculk seen: this is where the warden lives"; }
-			BlockPos me = j.feet(), next = null; for (int k = 0; k < 6 && next == null; k++) { BlockPos g = me.relative(on, gap * (1 + k / 3)).relative(rows % 2 == 0 ? out : out.getOpposite(), -6 * (k % 3)).atY(plan.level()); if (go(g::equals, Shaft.to(g), 4000)) next = g; veins(); } if (next == null) { on = on.getOpposite(); bad++; }
+		BlockPos start = j.feet(); j.say("tunnels", "chunks in a spiral of 2 rings, every third row, level " + plan.level() + " (" + plan.from() + ")");
+		for (int[] off : spiral(2)) {
+			BlockPos corner = new BlockPos((chunk(start.getX()) + off[0]) * 16, plan.level(), (chunk(start.getZ()) + off[1]) * 16);
+			if (finished(corner)) { j.say("chunk done before", corner.toShortString()); continue; }
+			String end = chunk(corner);
+			if (!end.equals("done")) return end;
+			finish(corner);
 		}
 		return "done";
 	}
+	/** One chunk at this level: rows every third Z, snaked, starting at the corner nearest to the character. */
+	private String chunk(BlockPos corner) {
+		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ();
+		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z)) zs.add(z);
+		boolean north = me.getZ() <= z0 + 7, west = me.getX() <= x0 + 7;
+		if (!north) java.util.Collections.reverse(zs);
+		j.say("chunk", corner.toShortString() + ": " + zs.size() + " tunnels, " + (north ? "from the north" : "from the south") + ", " + (west ? "from the west" : "from the east") + ", I am at " + me.toShortString() + " spot " + spot(me.getX()) + "," + spot(me.getZ()));
+		int bad = 0; boolean atWest = west;
+		for (int i = 0; i < zs.size(); i++) {
+			int z = zs.get(i); BlockPos from = new BlockPos(atWest ? x0 : x0 + 15, plan.level(), z);
+			if (!j.feet().equals(from) && !go(from::equals, Shaft.to(from), 6000)) return "could not reach the tunnel at " + from.toShortString();
+			chores(); int n = tunnel(atWest ? Direction.EAST : Direction.WEST, 16); length += n; rows++;
+			bad = n < 8 ? bad + 1 : 0; if (bad > 3) return "no room for more tunnels here"; if (sculk()) return "sculk seen: this is where the warden lives";
+			veins(); atWest = !atWest;
+		}
+		return "done";
+	}
+
 	/** Straight on at this level as far as it goes. Small things in the way are passed, caves and lava are shut off. Returns how many blocks it got. */
 	int tunnel(Direction d, int len) {
 		BlockPos from = j.feet(); int done = 0, fails = 0, open = 0;
