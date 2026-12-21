@@ -46,24 +46,30 @@ public final class Kitchen {
 			breathe.run();
 			for (Recipe r : book.ways(i)) for (List<String> p : r.parts().keySet()) open.addAll(p);
 		}
-		// recipes lead back to themselves (block and ingot), so the numbers are improved in rounds until nothing changes
-		boolean better = true;
-		for (int round = 0; better && round < 40; round++) {
-			better = false;
-			breathe.run();
-			for (var e : cost.entrySet()) for (Recipe r : book.ways(e.getKey())) {
-				double c = book.seconds(r);
-				for (var p : r.parts().entrySet()) {
-					double least = Double.POSITIVE_INFINITY;
-					for (String o : p.getKey()) least = Math.min(least, cost.getOrDefault(o, Double.POSITIVE_INFINITY));
-					c += least * p.getValue();
-				}
-				c /= r.yield();
-				if (c < e.getValue() - 1e-9) {
-					e.setValue(c);
-					better = true;
-				}
+		// recipes lead back to themselves (block and ingot): whatever got cheaper by a hundredth or more is looked at again wherever it is used
+		record Way(String out, Recipe r, Map<List<String>, Integer> parts) {}
+		Map<String, List<Way>> usedIn = new HashMap<>();
+		ArrayDeque<Way> again = new ArrayDeque<>();
+		Set<Way> waiting = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (String i : cost.keySet()) for (Recipe r : book.ways(i)) {
+			Way w = new Way(i, r, r.parts());
+			for (List<String> p : w.parts().keySet()) for (String o : p) usedIn.computeIfAbsent(o, x -> new ArrayList<>()).add(w);
+			if (waiting.add(w)) again.add(w);
+		}
+		for (int n = 0; !again.isEmpty() && n < 400_000; n++) {
+			if ((n & 1023) == 0) breathe.run();
+			Way w = again.poll();
+			waiting.remove(w);
+			double c = book.seconds(w.r());
+			for (var p : w.parts().entrySet()) {
+				double least = Double.POSITIVE_INFINITY;
+				for (String o : p.getKey()) least = Math.min(least, cost.getOrDefault(o, Double.POSITIVE_INFINITY));
+				c += least * p.getValue();
 			}
+			c /= w.r().yield();
+			if (!(c < cost.get(w.out()) * .99 || Double.isInfinite(cost.get(w.out())) && Double.isFinite(c))) continue;
+			cost.put(w.out(), c);
+			for (Way u : usedIn.getOrDefault(w.out(), List.of())) if (waiting.add(u)) again.add(u);
 		}
 		return cost;
 	}
@@ -85,6 +91,7 @@ public final class Kitchen {
 		final Cookbook book;
 		final ToDoubleFunction<String> effort;
 		final Map<String, Double> cost;
+		final Runnable breathe;
 		/** What may still be used: stock, and what earlier steps made too much of. */
 		final Map<String, Integer> pool = new HashMap<>();
 		final Map<String, Integer> raw = new LinkedHashMap<>();
@@ -98,6 +105,7 @@ public final class Kitchen {
 			this.have = have;
 			this.book = book;
 			this.effort = effort;
+			this.breathe = breathe;
 			cost = costs(goal.keySet(), book, effort, breathe);
 			free.forEach((i, n) -> {
 				int all = have.getOrDefault(i, 0), spare = Math.min(n, all - goal.getOrDefault(i, 0));
@@ -121,7 +129,7 @@ public final class Kitchen {
 		int pool(String i) { return pool.getOrDefault(i, 0); }
 		double unit(String i) { return cost.getOrDefault(i, Double.POSITIVE_INFINITY); }
 		/** Seconds for n of it, the stock used first: its own, and that of what it is made of (the birch log in the bag comes before the oak outside). */
-		double price(String i, int n) { return price(i, n, 2); }
+		double price(String i, int n) { return price(i, n, 1); }
 		double price(String i, int n, int deep) {
 			int lack = n - pool(i);
 			if (lack <= 0) return 0;
@@ -158,6 +166,7 @@ public final class Kitchen {
 			if (use > 0) pool.merge(item, -use, Integer::sum);
 			n -= use;
 			if (n <= 0) return;
+			breathe.run();
 			Recipe best = null;
 			double least = effort.applyAsDouble(item) * n;
 			for (Recipe r : book.ways(item)) {

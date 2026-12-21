@@ -492,7 +492,11 @@ final class Survival {
 	private long heldAt=-9999;
 	/** The blueprint's own material is put on hold, so that tools, fuel and sales leave it alone. Looked at again now and then, because it is used up while building. */
 	void holdBuild(boolean now){
-		if(j.pl==null||!now&&j.age-heldAt<600)return;
+		if(j.pl==null){ // no blueprint left to build anywhere: what an unfinished one held is free again
+			if(BlueprintMod.placement==null&&Tasks.queue.stream().noneMatch(t->t.plan!=null))Mind.reserve.drop(BUILD);
+			return;
+		}
+		if(!now&&j.age-heldAt<600)return;
 		heldAt=j.age;
 		Map<String,Integer> need=new HashMap<>();
 		j.supply.stillNeeded().forEach((it,n)->need.put(id(it),n));
@@ -965,7 +969,7 @@ final class Survival {
 	/** How many modules the bag is good for, and what the rest would take. */
 	Kit.Check kitCheck(Placement p,int modules){
 		seenLogs=null;
-		return kit(p).check(modules,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort);
+		return kit(p).check(modules,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort,j::breathe);
 	}
 	/** Makes and gathers everything for so many modules; it is held for them until the hold "kit:name" is dropped. True when all of it is in the bag. */
 	boolean prepareKit(Placement p,int modules){
@@ -1054,7 +1058,7 @@ final class Survival {
 			Map<String,Integer> all=new LinkedHashMap<>();
 			bill.forEach((it,n)->{if(it!=Items.WATER_BUCKET)all.put(id(it),n);});
 			seenLogs=null;
-			Kit.Check c=new Kit(j.pl.bp.name,all).check(1,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort);
+			Kit.Check c=new Kit(j.pl.bp.name,all).check(1,LASTING,bag(),share(who).free(ordinary()),GameBook.of(j),this::effort,j::breathe);
 			j.say("stock plan",(c.ready()>0?"everything can be made from the bag":"to get: "+c.missing())+", to make: "+c.plan().steps());
 		}
 		for(var entry:bill.entrySet())needs+=Math.max(0,entry.getValue()-j.count(entry.getKey()));

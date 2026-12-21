@@ -157,6 +157,34 @@ public final class KitchenTest {
 			q.left().forEach((i, k) -> that(k >= 0, "nothing below zero"));
 			for (Step s : q.steps()) that(!s.uses().containsKey(s.out()), "nothing made of itself");
 		}
+		// a book as large as the game's, with circles in it: still a matter of moments
+		Map<String, List<Cookbook.Recipe>> big = new HashMap<>();
+		for (int i = 0; i < 1500; i++) {
+			List<Cookbook.Recipe> ways = new ArrayList<>();
+			for (int w = r.nextInt(3); w >= 0; w--) {
+				List<List<String>> cells = new ArrayList<>();
+				for (int c = 0; c < 4; c++) {
+					List<String> any = new ArrayList<>();
+					for (int o = r.nextInt(4) == 0 ? 12 : 1; o > 0; o--) any.add("i" + (r.nextInt(10) == 0 ? r.nextInt(1600) : i + 1 + r.nextInt(1599 - i))); // mostly from simpler things, one in ten in a circle
+					cells.add(any);
+				}
+				ways.add(new Cookbook.Recipe("i" + i, 1 + r.nextInt(4), At.TABLE, cells));
+			}
+			big.put("i" + i, ways);
+		}
+		Cookbook large = i -> big.getOrDefault(i, List.of());
+		long t = System.nanoTime();
+		for (int n = 0; n < 20; n++) {
+			Map<String, Integer> have = new HashMap<>();
+			for (int i = 0; i < 30; i++) have.put("i" + r.nextInt(1600), 64);
+			Map<String, Integer> goal = Map.of("i" + r.nextInt(1500), 9, "i" + (1500 + r.nextInt(99)), 3);
+			Plan q = Kitchen.plan(goal, have, large, i -> i.length() > 4 && i.compareTo("i1500") >= 0 && i.length() == 5 ? 5 : 3600);
+			Map<String, Integer> bag = cook(q, have);
+			goal.forEach((i, k) -> that(bag.getOrDefault(i, 0) >= k, "large book: " + i));
+		}
+		double each = (System.nanoTime() - t) / 20e6;
+		that(each < 500, "a plan from a large book took " + each + " ms");
+		System.out.println("  a plan from 1500 items: " + Math.round(each) + " ms");
 		done(KitchenTest.class);
 	}
 }
