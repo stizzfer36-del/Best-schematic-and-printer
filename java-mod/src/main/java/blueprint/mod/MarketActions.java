@@ -19,13 +19,41 @@ final class MarketActions {
 	private static final List<String> MSGS = new ArrayList<>();
 	private static String kind = "", state = "", itemName = "", itemId = "", lastStatus = "idle";
 	private static int amount, wait, startMsg;
+    private static ItemStack listing=ItemStack.EMPTY;
+    private static net.minecraft.world.inventory.AbstractContainerMenu insertMenu;
+    private static boolean field(Minecraft mc,String title,String expected){
+        var screen=mc.gui.screen();
+        if(screen==null||!screen.getTitle().getString().equalsIgnoreCase(title))return false;
+        var box=ScreenControl.findEditBox(screen);
+        return box!=null && expected.equals(box.getValue());
+    }
+    private static boolean sameInsert(Minecraft mc){
+        return mc.gui.screen() instanceof AbstractContainerScreen<?> c && c.getMenu()==insertMenu
+            && mc.player.containerMenu==insertMenu && c.getTitle().getString().equalsIgnoreCase("Insert Item");
+    }
+    private static boolean matchesListing(ItemStack stack){
+        return !listing.isEmpty() && stack.getCount()==listing.getCount() && ItemStack.isSameItemSameComponents(stack,listing);
+    }
+    private static void receipt(Minecraft mc,boolean order){
+        wait++;
+        String label=(order?itemName:listing.getHoverName().getString()).toLowerCase(Locale.ROOT);
+        for(String line:since(startMsg)){
+            String text=line.toLowerCase(Locale.ROOT);
+            if(Sell.failed(line)){done(mc,false,"server refused or interrupted the transaction");return;}
+            if(!java.util.regex.Pattern.compile("(?<![a-z0-9_])"+java.util.regex.Pattern.quote(label)+"(?![a-z0-9_])").matcher(text).find())continue;
+            boolean ok=order?text.contains("order")&&(text.contains("created")||text.contains("placed")):
+                text.contains("you listed "+listing.getCount()+" "+label+" for ")||text.contains(label+" listed for sale");
+            if(ok){done(mc,true,order?"order acknowledged":"listing acknowledged");return;}
+        }
+        if(wait>=100)done(mc,false,"unconfirmed after 5 seconds. Check the market before retrying");
+    }
 	private static double price;
 
 	private MarketActions() {}
 	private static int discarded;
     static void cancel(String reason){
         if(!busy())return;
-        kind=state=""; wait=0; lastStatus="Cancelled: "+reason;
+        kind=state=""; listing=ItemStack.EMPTY;insertMenu=null;wait=0; lastStatus="Cancelled: "+reason;
     }
     static boolean busy() { return !kind.isEmpty(); }
 	static String status() { return lastStatus; }
@@ -52,18 +80,14 @@ final class MarketActions {
 	private static void done(Minecraft mc, boolean ok, String why) {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
-		lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; closeAll(mc);
-	}
-
-	private static void closeAll(Minecraft mc) {
-		for (int i = 0; i < 8 && mc.gui.screen() != null; i++) ScreenControl.closeOne(mc);
+		lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
 	}
 
 	static void tick(Minecraft mc) {
 		if (kind.isEmpty() || mc.player == null || mc.level == null) return;
-		if (mc.gui.screen() != null && !(mc.gui.screen() instanceof AbstractContainerScreen<?>) && state.equals("close")) { /* dialog from earlier */ }
+		if(mc.getConnection()==null || !mc.player.isAlive()){cancel("player unavailable");return;}
 		if (state.equals("close")) {
-			if (mc.gui.screen() != null) { ScreenControl.closeOne(mc); return; }
+			if (mc.gui.screen() != null) { if(++wait>12){cancel("screen would not close");return;} ScreenControl.closeOne(mc); return; }
 			state = kind.equals("order") ? "order_open" : "ah_open"; wait = 0; return;
 		}
 		if (kind.equals("order")) tickOrder(mc); else tickAhList(mc);
@@ -92,12 +116,12 @@ final class MarketActions {
 			}
 			case "search_click" -> {
 				if (++wait < 3) return; wait = 0;
-				if (!ScreenControl.clickButton(mc, "Search")) { done(mc, false, "no Search button in Choose Item"); return; }
+				if (!field(mc,"Choose Item",itemName) || !ScreenControl.clickButtonExact(mc, "Search")) { done(mc, false, "no Search button in Choose Item"); return; }
 				state = "pick_wait"; wait = 0;
 			}
 			case "pick_wait" -> {
 				if (++wait < 15) return; wait = 0;
-				if (mc.gui.screen() == null) { done(mc, false, "dialog closed during search"); return; }
+				if (mc.gui.screen() == null || !mc.gui.screen().getTitle().getString().equalsIgnoreCase("Choose Item")) { done(mc, false, "dialog changed during search"); return; }
 				if (!ScreenControl.clickItemButton(mc, itemName)) { done(mc, false, "item button not found after search: " + itemName + " screen=" + ScreenControl.dump(mc)); return; }
 				state = "amount_wait"; wait = 0;
 			}
@@ -109,7 +133,7 @@ final class MarketActions {
 			}
 			case "next_click" -> {
 				if (++wait < 3) return; wait = 0;
-				if (!ScreenControl.clickButton(mc, "Next")) { done(mc, false, "no Next button"); return; }
+				if (!field(mc,"How many?",Integer.toString(amount)) || !ScreenControl.clickButtonExact(mc, "Next")) { done(mc, false, "no Next button"); return; }
 				state = "price_wait"; wait = 0;
 			}
 			case "price_wait" -> {
@@ -120,21 +144,17 @@ final class MarketActions {
 			}
 			case "review_click" -> {
 				if (++wait < 3) return; wait = 0;
-				if (!ScreenControl.clickButton(mc, "Review Order")) { done(mc, false, "no Review Order button"); return; }
+				if (!field(mc,"Price per item?",Sell.plain(price)) || !ScreenControl.clickButtonExact(mc, "Review Order")) { done(mc, false, "no Review Order button"); return; }
 				state = "review_wait"; wait = 0;
 			}
 			case "review_wait" -> {
 				if (++wait < 15) return; wait = 0;
 				if (mc.gui.screen() == null || !mc.gui.screen().getTitle().getString().equalsIgnoreCase("Review Order")) { done(mc, false, "Review Order dialog did not open"); return; }
 				startMsg = count();
-				if (!ScreenControl.clickButton(mc, "Create Order")) { done(mc, false, "no Create Order button"); return; }
+				if (!ScreenControl.clickButtonExact(mc, "Create Order")) { done(mc, false, "no Create Order button"); return; }
 				state = "create_wait"; wait = 0;
 			}
-			case "create_wait" -> {
-				if (++wait < 25) return; wait = 0;
-				List<String> msgs = since(startMsg); boolean ok = false; for (String l : msgs) if (Sell.success(l) && !Sell.failed(l)) ok = true;
-				done(mc, ok, "Create Order clicked"); closeAll(mc);
-			}
+			case "create_wait" -> receipt(mc,true);
 			default -> done(mc, false, "unknown state " + state);
 		}
 	}
@@ -159,10 +179,15 @@ final class MarketActions {
 			case "insert_wait" -> {
 				if (++wait < 18) return; wait = 0;
 				if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> c) || !c.getTitle().getString().equalsIgnoreCase("Insert Item")) { done(mc, false, "Insert Item screen did not open: " + (mc.gui.screen() == null ? "none" : mc.gui.screen().getTitle().getString())); return; }
-				Item want = BlueprintAccounting.item(itemId); int own = -1;
+				insertMenu=c.getMenu();
+                if(mc.player.containerMenu!=insertMenu || !insertMenu.getCarried().isEmpty() || insertMenu.slots.size()<5
+                    || insertMenu.getSlot(2).container instanceof net.minecraft.world.entity.player.Inventory
+                    || insertMenu.getSlot(4).container instanceof net.minecraft.world.entity.player.Inventory
+                    || !insertMenu.getSlot(2).getItem().isEmpty()){done(mc,false,"unexpected insertion grid");return;}
+                int own = -1;
 				for (var sl : c.getMenu().slots) if (sl.container instanceof net.minecraft.world.entity.player.Inventory && !sl.getItem().isEmpty()) {
 					ItemStack st = sl.getItem(); String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
-					if (id.equals(itemId) || st.getHoverName().getString().equalsIgnoreCase(itemId)) { own = sl.index; break; }
+					if (id.equals(itemId) && ItemStack.isSameItemSameComponents(st,new ItemStack(st.getItem()))) { listing=st.copy();own = sl.index; break; }
 				}
 				if (own < 0) { done(mc, false, "item not in inventory: " + itemId); return; }
 				ScreenControl.clickSlot(mc, own, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
@@ -170,12 +195,14 @@ final class MarketActions {
 			}
 			case "insert_place" -> {
 				if (++wait < 5) return; wait = 0;
-				ScreenControl.clickSlot(mc, 2, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
+				if(!sameInsert(mc)||!matchesListing(insertMenu.getCarried())||!insertMenu.getSlot(2).getItem().isEmpty()){done(mc,false,"listing pickup changed");return;}
+                ScreenControl.clickSlot(mc, 2, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 				state = "insert_confirm"; wait = 0;
 			}
 			case "insert_confirm" -> {
 				if (++wait < 8) return; wait = 0;
-				ScreenControl.clickSlot(mc, 4, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
+				if(!sameInsert(mc)||!insertMenu.getCarried().isEmpty()||!matchesListing(insertMenu.getSlot(2).getItem())||insertMenu.getSlot(4).getItem().isEmpty()){done(mc,false,"inserted item unverified");return;}
+                ScreenControl.clickSlot(mc, 4, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 				state = "price_wait"; wait = 0;
 			}
 			case "price_wait" -> {
@@ -187,32 +214,20 @@ final class MarketActions {
 			case "continue_click" -> {
 				if (++wait < 3) return; wait = 0;
 				startMsg = count();
-				if (!ScreenControl.clickButton(mc, "Continue")) { done(mc, false, "no Continue button"); return; }
+				if (!field(mc,"Type price",Sell.plain(price)) || !ScreenControl.clickButtonExact(mc, "Continue")) { done(mc, false, "no Continue button"); return; }
 				state = "listing_wait"; wait = 0;
 			}
 			case "listing_wait" -> {
 				if (++wait < 18) return; wait = 0;
 				String title = mc.gui.screen() == null ? "" : mc.gui.screen().getTitle().getString();
-				if (title.contains("Are you sure")) {
-					if (!ScreenControl.clickButton(mc, "Yes")) { done(mc, false, "no Yes button on listing confirmation"); return; }
+				if (title.toLowerCase(Locale.ROOT).startsWith("are you sure")) {
+					if (!ScreenControl.clickButtonExact(mc, "Yes")) { done(mc, false, "no Yes button on listing confirmation"); return; }
 					state = "listing_yes"; return;
 				}
-				List<String> msgs = since(startMsg); boolean ok = false; for (String l : msgs) if (Sell.success(l) && !Sell.failed(l)) ok = true;
-				done(mc, ok, "listing flow done"); closeAll(mc);
-			}
-			case "listing_yes" -> {
-				if (++wait < 20) return; wait = 0;
-				List<String> msgs = since(startMsg); boolean failed = false, listed = false;
-				for (String l : msgs) {
-					if (Sell.failed(l)) failed = true;
-					String lo = l.toLowerCase(Locale.ROOT);
-					if (lo.contains("listed") || lo.contains("for sale") || lo.contains("you put")) listed = true;
-				}
-				String title = mc.gui.screen() == null ? "" : mc.gui.screen().getTitle().getString();
-				boolean dialogGone = mc.gui.screen() == null || !title.toLowerCase(Locale.ROOT).contains("are you sure");
-				done(mc, !failed && (listed || dialogGone), "listing confirmed" + (failed ? " (error in chat)" : ""));
-			}
-			default -> done(mc, false, "unknown state " + state);
+				state="listing_yes";wait=0;
+            }
+            case "listing_yes" -> receipt(mc,false);
+            default -> done(mc, false, "unknown state " + state);
 		}
 	}
 }

@@ -30,15 +30,15 @@ final class ScreenControl {
 		}
 	}
 	static boolean clickWidget(AbstractWidget w) {
-		if (w == null || !w.active) return false;
+		if (w == null || !w.active || !w.isVisible()) return false;
 		var e = new MouseButtonEvent(w.getX() + Math.min(10, w.getWidth() / 2.0), w.getY() + w.getHeight() / 2.0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
-		w.mouseClicked(e, false); w.mouseReleased(e); return true;
+		if(!w.mouseClicked(e, false))return false; w.mouseReleased(e); return true;
 	}
 	static AbstractWidget findButton(Screen s, String needle) {
 		if (s == null || needle == null) return null;
 		String n = needle.toLowerCase(Locale.ROOT);
 		for (AbstractWidget w : widgets(s)) {
-			if (!(w instanceof AbstractButton)) continue;
+			if (!(w instanceof AbstractButton) || !w.active || !w.isVisible()) continue;
 			String t = w.getMessage().getString().trim().toLowerCase(Locale.ROOT);
 			if (!t.isEmpty() && t.contains(n)) return w;
 		}
@@ -51,42 +51,48 @@ final class ScreenControl {
 	static boolean clickButtonExact(Minecraft mc, String text) {
 		Screen s = mc.gui.screen(); if (s == null) return false; String n = text.toLowerCase(Locale.ROOT);
 		for (AbstractWidget w : widgets(s)) {
-			if (!(w instanceof AbstractButton)) continue;
+			if (!(w instanceof AbstractButton) || !w.active || !w.isVisible()) continue;
 			String t = w.getMessage().getString().trim().toLowerCase(Locale.ROOT);
-			if (t.equals(n) || t.endsWith("] " + n) || t.matches(".*\\b" + java.util.regex.Pattern.quote(n) + "$")) { return clickWidget(w); }
+			if ((t.equals(n) || t.endsWith("] "+n)) && clickWidget(w))return true;
 		}
 		return false;
 	}
-	/** Clicks the item button in a Choose Item dialog: exact display label first, then a label that ends with or contains the name. */
+	/** Clicks the item button in a Choose Item dialog: accept only the requested display label. */
 	static boolean clickItemButton(Minecraft mc, String itemName) {
 		Screen s = mc.gui.screen(); if (s == null) return false;
-		String want = itemName.trim().toLowerCase(Locale.ROOT); AbstractWidget contains = null;
+		String want = itemName.trim().toLowerCase(Locale.ROOT);
 		for (AbstractWidget w : widgets(s)) {
-			if (!(w instanceof AbstractButton)) continue;
+			if (!(w instanceof AbstractButton) || !w.active || !w.isVisible()) continue;
 			String t = w.getMessage().getString().trim(); int close = t.lastIndexOf(']');
 			String label = (close >= 0 ? t.substring(close + 1) : t).trim().toLowerCase(Locale.ROOT);
-			if (label.equals(want)) return clickWidget(w);
-			if (contains == null && (label.endsWith(want) || label.contains(want))) contains = w;
+			if (label.equals(want) && clickWidget(w))return true;
 		}
-		return contains != null && clickWidget(contains);
+		return false;
 	}
 	static EditBox findEditBox(Screen s) {
-		for (AbstractWidget w : widgets(s)) if (w instanceof EditBox e) return e;
+		for (AbstractWidget w : widgets(s)) if (w instanceof EditBox e && e.active && e.isVisible()) return e;
 		return null;
 	}
 	static boolean setText(Screen s, String text) {
-		EditBox e = findEditBox(s); if (e == null) return false; e.setValue(text); return true;
+		EditBox e = findEditBox(s); if (e == null) return false; e.setValue(text); return text.equals(e.getValue());
 	}
 	static boolean clickSlot(Minecraft mc, int slot, int button, ContainerInput mode) {
 		Screen s = mc.gui.screen(); if (!(s instanceof AbstractContainerScreen<?> c) || mc.gameMode == null || mc.player == null) return false;
-		if (slot < 0 || slot >= c.getMenu().slots.size()) return false;
+		if (mc.player.containerMenu!=c.getMenu() || slot < 0 || slot >= c.getMenu().slots.size()) return false;
 		mc.gameMode.handleContainerInput(c.getMenu().containerId, slot, button, mode, mc.player);
 		return true;
 	}
 	static boolean clickSlotNamed(Minecraft mc, String needle) {
 		Screen s = mc.gui.screen(); if (!(s instanceof AbstractContainerScreen<?> c)) return false;
 		String n = needle.toLowerCase(Locale.ROOT);
-		for (var sl : c.getMenu().slots) if (!sl.getItem().isEmpty() && sl.getItem().getHoverName().getString().toLowerCase(Locale.ROOT).contains(n)) return clickSlot(mc, sl.index, 0, ContainerInput.PICKUP);
+		int candidate=-1;
+        for(var sl:c.getMenu().slots){
+            if(sl.container instanceof net.minecraft.world.entity.player.Inventory || sl.getItem().isEmpty())continue;
+            String label=sl.getItem().getHoverName().getString().trim().toLowerCase(Locale.ROOT);
+            if(label.equals(n))return clickSlot(mc,sl.index,0,ContainerInput.PICKUP);
+            if(label.startsWith(n+" "))candidate=candidate==-1?sl.index:-2;
+        }
+        if(candidate>=0)return clickSlot(mc,candidate,0,ContainerInput.PICKUP);
 		return false;
 	}
 	static boolean closeOne(Minecraft mc) {

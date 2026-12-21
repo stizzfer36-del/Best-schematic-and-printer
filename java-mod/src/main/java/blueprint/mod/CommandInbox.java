@@ -146,7 +146,7 @@ public final class CommandInbox {
 					if (a.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
 					int amt; double pr;
 					try { amt = Integer.parseInt(a[1]); pr = Double.parseDouble(a[2]); } catch (NumberFormatException e) { reply("! order amount/price must be numbers"); return; }
-					if (amt <= 0 || !Double.isFinite(pr) || pr <= 0) { reply("! order amount/price must be positive"); return; }
+					if (amt <= 0 || !Double.isFinite(pr) || pr <= 0 || pr >= Long.MAX_VALUE || Double.parseDouble(Sell.plain(pr))!=pr) { reply("! order amount and price must be positive with at most two price decimals"); return; }
 					String[] p4 = line.substring(1).trim().split("\\s+", 4);
 					if (p4.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
 					String nm = p4[3].trim();
@@ -156,7 +156,7 @@ public final class CommandInbox {
 					// @ahlist <price> <item_id_or_name>
 					if (a.length < 3) { reply("! usage @ahlist <price> <item_id_or_name>"); return; }
 					double pr; try { pr = Double.parseDouble(a[1]); } catch (NumberFormatException e) { reply("! price must be a number"); return; }
-					if (!Double.isFinite(pr) || pr <= 0) { reply("! price must be positive"); return; }
+					if (!Double.isFinite(pr) || pr <= 0 || pr >= Long.MAX_VALUE || Double.parseDouble(Sell.plain(pr))!=pr) { reply("! price must be positive with at most two decimals"); return; }
 					String raw = a[2].toLowerCase(Locale.ROOT), id = raw.contains(":") ? raw : "minecraft:" + raw;
 					Identifier key = Identifier.tryParse(id); if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) { reply("! unknown item: " + a[2]); return; }
 					if(BlueprintMod.busy()){reply("! another job is active");return;} MarketActions.ahList(id, pr); reply("AH GUI listing workflow started: " + id + " @" + pr);
