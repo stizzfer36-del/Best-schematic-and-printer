@@ -46,7 +46,7 @@ import net.minecraft.world.phys.AABB;
  *   @supply sort                       -> carry what is fetched often into marked chests nearer to the work, when that saves more walking than it costs
  *   @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost of one more] | list
  *                                      -> what the finished farm of the loaded blueprint gives, whether it moves, where items get stuck, whether one more pays
- *   @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
+ *   @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices|resale <item_id>|places|blueprint
  *                                      -> what the mod knows, for a program outside: one line "api <word> <JSON>"; reads only
  * Empty lines and lines starting with # are ignored. Replies are written to config/blueprintmod/replies.log.
  * Only local files are used; there is no network listener. Server permissions still apply.
@@ -274,9 +274,10 @@ public final class CommandInbox {
 			case "events" -> out = ApiRun.recentEvents(whole(a, 2, 50, 512));
 			case "tasks" -> out = ApiRun.queue();
 			case "prices" -> { if (arg.isEmpty()) { reply("! usage @api prices <item_id>"); return; } out = market.price(arg); if (out == null) { reply("! no price of " + arg + (market.pricesReady() ? " was seen on a page yet" : " yet: the pages are being read, ask again")); return; } }
+			case "resale" -> { if (arg.isEmpty()) { reply("! usage @api resale <item_id>"); return; } out = market.resale(arg); if (out == null) { reply("! " + arg + " was not seen on a page yet, or the pages are still being read"); return; } }
 			case "places" -> out = memory.places();
 			case "blueprint" -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("loaded", plan.loaded()); m.put("progress", plan.progress()); m.put("lacking", plan.lacking()); m.put("seconds", plan.estimateSeconds()); out = m; }
-			default -> { reply("! usage @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint"); return; }
+			default -> { reply("! usage @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices|resale <item_id>|places|blueprint"); return; }
 		}
 		reply("api " + what + " " + blueprint.mod.core.Disk.GSON.toJson(out));
 	}

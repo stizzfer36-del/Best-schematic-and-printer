@@ -23,6 +23,7 @@ final class ApiMarket implements MarketApi, TradeApi {
 
 	// ---- prices: the pages are read in the background, they can be many ----
 	private static volatile Map<String, PriceView> prices = Map.of();
+	private static volatile Map<String, MarketStats.Row> rows = Map.of();
 	private static String pricesFor = "";
 	private static int pricesAt = -1;
 	private static CompletableFuture<?> reading;
@@ -30,22 +31,31 @@ final class ApiMarket implements MarketApi, TradeApi {
 	private static void refresh() {
 		String here = place();
 		if (reading != null && !reading.isDone() || here.equals(pricesFor) && pricesAt == Market.pages) return;
-		if (!here.equals(pricesFor)) prices = Map.of();
+		if (!here.equals(pricesFor)) { prices = Map.of(); rows = Map.of(); }
 		pricesFor = here;
 		pricesAt = Market.pages;
 		reading = CompletableFuture.runAsync(() -> {
 			try {
 				Map<String, PriceView> m = new TreeMap<>();
-				MarketStats.of(Market.load(), here).rows.forEach((k, r) -> m.put(k, new PriceView(k, r.low, r.median, r.before, r.order, r.listings, r.gone, r.expired, r.hours)));
+				var all = MarketStats.of(Market.load(), here).rows;
+				all.forEach((k, r) -> m.put(k, new PriceView(k, r.low, r.median, r.before, r.order, r.listings, r.gone, r.expired, r.hours)));
+				rows = all;
 				prices = Collections.unmodifiableMap(m);
 			} catch (IOException | RuntimeException e) { BlueprintMod.LOG.warn("prices for plugins", e); }
 		});
 	}
 	@Override public Map<String, PriceView> prices() { c.check(); refresh(); return prices; }
-	@Override public PriceView price(String item) {
-		String k = item == null ? "" : item.trim();
-		return prices().get(k.contains(" ") ? k : ApiKit.id(ApiKit.item(k))); // "minecraft:diamond_pickaxe [efficiency 5]" is a key of its own
+	@Override public PriceView price(String item) { return prices().get(key(item)); }
+	private static String key(String item) { String k = item == null ? "" : item.trim(); return k.contains(" ") ? k : ApiKit.id(ApiKit.item(k)); } // "minecraft:diamond_pickaxe [efficiency 5]" is a key of its own
+	@Override public ResaleView resale(String item) {
+		c.check();
+		refresh();
+		var q = rows.get(key(item));
+		if (q == null) return null;
+		Resale r = Exposed.resales(c.mc).apply(q);
+		return new ResaleView(r.item(), r.answer().name().toLowerCase(Locale.ROOT), r.why(), r.way() == null ? "" : r.way().name().toLowerCase(Locale.ROOT), r.pieces(), r.cost(), r.income(), r.chance(), r.expected());
 	}
+	@Override public double mostInto(String item) { c.check(); return Exposed.goods(c.mc).most(ApiKit.id(ApiKit.item(item))); }
 	@Override public boolean pricesReady() { c.check(); refresh(); return reading == null || reading.isDone(); }
 
 	// ---- money ----
@@ -216,6 +226,8 @@ final class ApiMarket implements MarketApi, TradeApi {
 		if (stop != null) return stop;
 		if (Journal.unsettled(Journal.ORDER, BlueprintAccounting.name(it))) return ApiKit.no("whether the last order for it went through is not known: read the balance first");
 		if (all > Math.min(limitLeft(), balance() - Economy.RESERVE)) return ApiKit.no("it costs " + Shopper.money(all) + " in advance, more than is left");
+		String much = Exposed.goods(c.mc).order(ApiKit.id(it), amount, all);
+		if (much != null) return ApiKit.no(much);
 		if (!reserve(all)) return ApiKit.no("the file with the limit cannot be written");
 		MarketActions.order(BlueprintAccounting.name(it), amount, priceEach); // paid in advance: it stays counted, whether it is filled or not
 		started.run();

@@ -794,7 +794,7 @@ final class Projects {
   lack.forEach((k,v)->wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),v)));
   p.paying(cap,balance);saveNow(); // written down before anything can be paid
   t.paid=true;
-  if(BlueprintMod.shop.remote(wishes,true,cap,build))return null;
+  if(BlueprintMod.shop.remote(wishes,true,cap,build,Exposed.project()))return null;
   p.pending=0;
   return "! "+String.join(" ",BlueprintMod.shop.answer);
  }

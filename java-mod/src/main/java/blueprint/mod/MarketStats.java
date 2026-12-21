@@ -8,12 +8,18 @@ import java.util.stream.*;
 /** Numbers from the saved pages. Says only what the pages show: a listing that is gone may have been sold, cancelled or taken down. */
 public final class MarketStats {
 	static final long GAP = 120_000;
-	static final class Listing { String item, label, who; double unit; int count; long first, last, gone, ends; boolean fresh; }
+	static final class Listing { String item, label, who; double unit; int count; long first, last, gone, ends; boolean fresh; /** Worn, filled or dyed: not the plain thing. */ boolean odd; }
 	static final class Row { String item, label; double low, median, before, order; int listings, fresh, gone, expired; double hours = Double.NaN; List<Double> units = new ArrayList<>(); final List<Lot> lots = new ArrayList<>(); final List<Listing> stand = new ArrayList<>(); List<Past.Bid> bids = List.of(); boolean whole; long seen;
 		double jump() { return before > 0 && median > 0 ? median / before - 1 : 0; } double margin() { return order > 0 && low > 0 ? order - low : Double.NaN; }
 		/** What buying here and giving it to the open orders would leave for each piece, after fees, with whole lots and only as many as the orders still take. NaN when one side is missing, 0 when nothing is to be earned. */
 		double net(Fees f) { return lots.isEmpty() || bids.isEmpty() ? Double.NaN : Margin.best(new Quote(item, lots, seen, 1, whole, true, true), bids, f, Double.MAX_VALUE, 2304).each(); }
-		Past past() { return new Past(item, low, median, before, listings, gone, hours, bids, whole, seen, stand.stream().filter(l -> l.last >= seen - Past.RECENT && (l.ends == 0 || l.ends > seen)).map(l -> new Lot(l.count, l.unit * l.count)).toList()); } }
+		private final List<Past.Bid> odd = new ArrayList<>();
+		/** Only the plain ones, and none that this player put up. */
+		Quote quote(String me) { return new Quote(item, stand.stream().filter(l -> !l.odd && (me.isEmpty() || !me.equalsIgnoreCase(l.who))).map(l -> new Lot(l.count, l.unit * l.count)).toList(), seen, 1, whole, true, true); }
+		/** The same as past(), without orders for worn, filled or dyed ones. */
+		Past plain() { List<Past.Bid> l = new ArrayList<>(bids); odd.forEach(l::remove); return past(l); }
+		Past past() { return past(bids); }
+		private Past past(List<Past.Bid> bids) { return new Past(item, low, median, before, listings, gone, hours, bids, whole, seen, stand.stream().filter(l -> l.last >= seen - Past.RECENT && (l.ends == 0 || l.ends > seen)).map(l -> new Lot(l.count, l.unit * l.count)).toList()); } }
 	final Map<String, Listing> open = new LinkedHashMap<>(); final List<Listing> closed = new ArrayList<>(); final SortedMap<String, Row> rows = new TreeMap<>(); int scans; long until;
 
 	private record Sweep(String base, long start, long[] end, Map<Integer, JsonObject> pages) { boolean whole() { int n = pages.values().iterator().next().has("pages") ? pages.values().iterator().next().get("pages").getAsInt() : 0; return n > 0 && IntStream.rangeClosed(1, n).allMatch(pages::containsKey); } }
@@ -54,9 +60,9 @@ public final class MarketStats {
 		for (Sweep w : sweeps) {
 			Set<String> here = new HashSet<>(); Map<String, List<Double>> units = new HashMap<>(); boolean orders = w.base.startsWith("orders"); if (orders) { best.put(w.base, new HashMap<>()); asks.put(w.base, new HashMap<>()); }
 			for (JsonObject c : w.pages.values()) { Map<String, Integer> twin = new HashMap<>(); for (JsonElement e : c.getAsJsonArray("items")) {
-				JsonObject o = e.getAsJsonObject(); String it = keys.get(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); double more = o.has("wanted") ? o.get("wanted").getAsDouble() - o.get("done").getAsDouble() : o.get("count").getAsDouble(); asks.get(w.base).computeIfAbsent(it, k -> new ArrayList<>()).add(new Past.Bid(o.get("price").getAsDouble(), (int) Math.min(Integer.MAX_VALUE, more))); Row q = r.rows.computeIfAbsent(it, k -> new Row()); q.label = s(o, "name"); q.seen = Math.max(q.seen, t); continue; }
+				JsonObject o = e.getAsJsonObject(); String it = keys.get(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); double more = o.has("wanted") ? o.get("wanted").getAsDouble() - o.get("done").getAsDouble() : o.get("count").getAsDouble(); Past.Bid bid = new Past.Bid(o.get("price").getAsDouble(), (int) Math.min(Integer.MAX_VALUE, more)); asks.get(w.base).computeIfAbsent(it, k -> new ArrayList<>()).add(bid); Row q = r.rows.computeIfAbsent(it, k -> new Row()); if (!Resale.variant(s(o, "components")).isEmpty()) q.odd.add(bid); q.label = s(o, "name"); q.seen = Math.max(q.seen, t); continue; }
 				units.computeIfAbsent(it, k -> new ArrayList<>()).add(u); String id = w.base + "|" + it + "|" + s(o, "who") + "|" + o.get("price") + "|" + o.get("count"); int n = twin.merge(id, 1, Integer::sum); id += "#" + n; here.add(id);
-				Listing l = r.open.computeIfAbsent(id, k -> { Listing x = new Listing(); x.first = t; x.fresh = began.contains(w.base); return x; }); l.item = it; l.label = s(o, "name"); l.who = s(o, "who"); l.unit = u; l.count = o.get("count").getAsInt(); l.last = t; if (o.has("left")) l.ends = t + o.get("left").getAsLong() * 1000;
+				Listing l = r.open.computeIfAbsent(id, k -> { Listing x = new Listing(); x.first = t; x.fresh = began.contains(w.base); return x; }); l.item = it; l.label = s(o, "name"); l.who = s(o, "who"); l.unit = u; l.count = o.get("count").getAsInt(); l.odd = !Resale.variant(s(o, "components")).isEmpty(); l.last = t; if (o.has("left")) l.ends = t + o.get("left").getAsLong() * 1000;
 			} }
 			// only a look through every page can tell that something is gone, and only then is a later one known to be new
 			if (!orders && w.whole()) { for (var i = r.open.entrySet().iterator(); i.hasNext(); ) { var e = i.next(); if (!e.getKey().startsWith(w.base + "|") || here.contains(e.getKey())) continue; Listing l = e.getValue(); l.gone = w.start; r.closed.add(l); i.remove(); } began.add(w.base); whole.add(w.base); }
@@ -75,9 +81,9 @@ public final class MarketStats {
 	/** Quoted, and a leading sign that a spreadsheet would run as a formula is made harmless. */
 	static String cell(Object o) { String v = o instanceof Double d ? d.isNaN() ? "" : new java.math.BigDecimal(d).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : String.valueOf(o); if (!(o instanceof Number) && !v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) v = "'" + v; return '"' + v.replace("\"", "\"\"") + '"'; }
 	private static String line(Object... o) { return Arrays.stream(o).map(MarketStats::cell).collect(Collectors.joining(",")) + "\r\n"; }
-	String csv() {
-		StringBuilder b = new StringBuilder(line("item", "name", "listings", "cheapest each", "median each", "usual median", "change %", "best order each", "order minus cheapest", "new", "gone (sold, cancelled or removed)", "expired", "hours until gone, median, at most", "profit each after fees"));
-		rows.values().forEach(q -> b.append(line(q.item, q.label, q.listings, q.low, q.median, q.before, q.jump() * 100, q.order, q.margin(), q.fresh, q.gone, q.expired, q.hours, q.net(Fees.ASSUMED)))); return b.toString();
+	String csv(java.util.function.Function<Row, Resale> resale) {
+		StringBuilder b = new StringBuilder(line("item", "name", "listings", "cheapest each", "median each", "usual median", "change %", "best order each", "order minus cheapest", "new", "gone (sold, cancelled or removed)", "expired", "hours until gone, median, at most", "profit each after fees", "buy to sell again", "why"));
+		rows.values().forEach(q -> { Resale x = resale.apply(q); b.append(line(q.item, q.label, q.listings, q.low, q.median, q.before, q.jump() * 100, q.order, q.margin(), q.fresh, q.gone, q.expired, q.hours, q.net(Fees.ASSUMED), x.answer() == Resale.Answer.UNKNOWN ? "not known" : x.answer() == Resale.Answer.WORTH ? "yes" : "no", x.why())); }); return b.toString();
 	}
 	static String listings(List<JsonObject> scans) {
 		StringBuilder b = new StringBuilder(line("time", "server", "kind", "page", "slot", "item", "name", "extra", "count", "price", "each", "who", "done", "wanted"));
