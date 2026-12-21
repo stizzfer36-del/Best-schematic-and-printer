@@ -94,6 +94,7 @@ public final class CommandInbox {
 			switch (cmd) {
 				case "status" -> reply(status(mc));
 				case "screen" -> reply(screen(mc));
+				case "bag" -> reply(bag(mc, a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : ""));
 				case "close" -> {
 					Screen s = mc.gui.screen();
 					if (s != null) { if (s instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer(); else mc.gui.setScreen(null); }
@@ -134,6 +135,18 @@ public final class CommandInbox {
 		if (s instanceof AbstractContainerScreen<?> c) {
 			int n = 0;
 			for (var sl : c.getMenu().slots) { if (sl.getItem().isEmpty()) continue; b.append(" | ").append(sl.index).append(": ").append(sl.getItem().getHoverName().getString()).append(" x").append(sl.getItem().getCount()); if (++n >= 24) break; }
+		}
+		return b.toString();
+	}
+
+	private static String bag(Minecraft mc, String filter) {
+		if (mc.player == null) return "bag: no player";
+		StringBuilder b = new StringBuilder("bag:");
+		for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) {
+			if (s.isEmpty()) continue;
+			String id = BuiltInRegistries.ITEM.getKey(s.getItem()).toString(); if (!filter.isEmpty() && !id.contains(filter)) continue;
+			String patch = s.getComponentsPatch().toString(); if (patch.length() > 180) patch = patch.substring(0, 180) + "...";
+			b.append(" | ").append(id).append(" x").append(s.getCount()).append(" \"").append(s.getHoverName().getString()).append("\" ").append(patch);
 		}
 		return b.toString();
 	}
