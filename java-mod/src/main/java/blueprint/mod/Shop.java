@@ -148,7 +148,9 @@ public final class Shop {
 	/** For the local command inbox: run the mod's own price lookup and buying for these wishes, independent of a blueprint, within cap. */
 	public boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap) { return remote(wishes, buy, cap, false); }
 	/** forBuild: it is for the loaded blueprint. Then it counts on the limit of that build besides the cap, and keeps to the highest price of the player. Not for somebody who counts it on the same limit himself. */
-	boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap, boolean forBuild) {
+	boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap, boolean forBuild) { return remote(wishes, buy, cap, forBuild, buy && !forBuild ? Exposed.goods(Minecraft.getInstance()) : null); }
+	/** share: what is not for the running build may take less of each thing; null when nothing holds it back. */
+	boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap, boolean forBuild, Exposed share) {
 		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
 		if (wishes.isEmpty()) { answer = List.of("No item to look for"); return false; }
 		if (buy && forBuild && room() <= 0) { answer = List.of("The limit for this build is used up"); return false; }
@@ -161,8 +163,10 @@ public final class Shop {
 				l.add((s.balance == null ? "Balance not seen" : "Balance: " + Shopper.money(s.balance)) + ", order cap " + Shopper.money(cap) + ": cap covers " + s.fitTotal + " / " + s.needTotal + " items for about " + Shopper.money(s.fitCost));
 				for (Shopper.Line x : priced) l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest())));
 				if (buy) {
-					Map<String, Integer> left = s.buy(wishes); balance(s.after, s);
-					l.add("Bought for " + Shopper.money(p.spent() - had) + ", " + Shopper.money(p.left()) + " of the cap left");
+					List<String> cut = new ArrayList<>(); List<Shopper.Wish> some = wishes;
+					if (share != null) { double most = share.cap(wishes, cap); if (most < cap && !forBuild) s.purse(p = purse(most, false)); some = share.cut(wishes, this::quote, cap, cut); }
+					Map<String, Integer> left = some.isEmpty() ? Map.of() : s.buy(some); balance(s.after, s);
+					l.add("Bought for " + Shopper.money(p.spent() - had) + ", " + Shopper.money(p.left()) + " of the cap left"); l.addAll(cut);
 					s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
 					left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing"));
 					s.problems.forEach(pb -> l.add("! " + pb));

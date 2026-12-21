@@ -155,6 +155,8 @@ The methods straight on `WorkflowActions` (`supply`, `obtain`, `mine`, `smelt`, 
 | `receipts(since, most)` `learned()` | The books; how this shop works. |
 | `surplus()` `surplusReady()` | What the bag holds that nothing needs: not the loaded blueprint, no queued build, nobody's reserve, no tools or food. A large blueprint is counted first; until then it is empty and not ready. |
 | `ways(item, count)` | The server's /sell, a listing, an open order: price, what is left after fees, how likely, and whether a plugin can start it. |
+| `resale(item)` | Would buying it here to sell it again leave something: worth, not or unknown, with the reason. It only tells, it buys nothing. |
+| `mostInto(item)` | The most that may still go into a thing that the loaded blueprint does not need. |
 | `listings(since)` | The stacks the mod put up, with the price asked. |
 | `proceeds(since)` | The balance before the first listing since then against the latest one, less what else is in the books. Null until the balance was read before and after: `askBalance()`. |
 | `market().buyForBuild(item)` | In an errand: what the blueprint lacks of it, when buying while building is on. |
@@ -222,7 +224,7 @@ Lines in `config/blueprintmod/commands.txt` are answered in `replies.log`, one l
 
 `@site compare [radius]` · `@site list` · `@site use <number>` · `@site ground` · `@repair [extras]` · `@farm check` · `@farm parts [seconds]` · `@farm trace <x y z> [x y z]` · `@farm scale [item] [cost]` · `@farm list` do what the menu's buttons do, with the same gates; their answers begin with `site:` and `farm:`.
 
-`@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api places` · `@api blueprint`
+`@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api resale <item_id>` · `@api places` · `@api blueprint`
 
 ## Two complete plugins
 
