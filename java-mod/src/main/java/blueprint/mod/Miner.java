@@ -10,6 +10,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.*;
 import net.minecraft.world.phys.*;
 
 /**
@@ -26,6 +27,8 @@ final class Miner {
 	/** A mob has seen the character, or the other way round. */
 	private static final class Alarm extends RuntimeException { final Mob mob; Alarm(Mob m) { super("", null, false, false); mob = m; } }
 
+	/** Falling further than the game lets one fall unhurt (more than 3 blocks), with a water bucket in the bag. */
+	private static final class Falling extends RuntimeException { Falling() { super("", null, false, false); } }
 	/** Lava has come next to the character. */
 	private static final class Hot extends RuntimeException { final BlockPos at; Hot(BlockPos p) { super("", null, false, false); at = p; } }
 	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>();
@@ -36,7 +39,7 @@ final class Miner {
 	// ---- the whole trip ----
 	String run() {
 		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); String end;
-		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); }
+		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
 		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
 		on = false; return summary() + ": " + end;
 	}
@@ -101,6 +104,7 @@ final class Miner {
 	void light() { }
 	/** Every few ticks while it mines. Switched to fighting, the Printer's own defence does this. */
 	void watch() {
+		if (on && !handling && !j.inventory && j.mc.gui.screen() == null && !j.mc.player.onGround() && !j.mc.player.isInWater() && !j.mc.player.onClimbable() && j.mc.player.fallDistance > 4 && j.count(Items.WATER_BUCKET) > 0) throw new Falling();
 		if (on && j.mc.player.onGround()) step();
 		if (on && !handling && !homing0()) { BlockPos f = j.feet(); for (BlockPos c : List.of(f, f.above())) for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.lava(q) || s.lava(c)) throw new Hot(s.lava(c) ? c : q); } }
 		if (!on || handling || j.age % 4 != 0 || j.inventory || j.mc.gui.screen() != null || !j.mc.player.onGround()) return; var p = j.mc.player; if (p.isOnFire() && p.isInLava()) throw new Printer.Halt("in lava");
@@ -137,10 +141,20 @@ final class Miner {
 	/** One cell wide and two high, as its own tunnels are: shut with two blocks. */
 	private boolean narrow(BlockPos c) { int open = 0; for (Direction d : Direction.Plane.HORIZONTAL) if (j.level.getBlockState(c.relative(d)).getCollisionShape(j.level, c.relative(d)).isEmpty()) open++; return open <= 2 && !j.level.getBlockState(c.above(2)).getCollisionShape(j.level, c.above(2)).isEmpty(); }
 	/** Work that goes on after a mob was shut out. */
-	private boolean calmly(BooleanSupplier work) { for (int n = 0; n < 6; n++) try { return work.getAsBoolean(); } catch (Alarm a) { handle(a); } catch (Hot h) { cool(h.at); } return false; }
+	private boolean calmly(BooleanSupplier work) { for (int n = 0; n < 6; n++) try { return work.getAsBoolean(); } catch (Alarm a) { handle(a); } catch (Hot h) { cool(h.at); } catch (Falling f) { clutch(); } return false; }
 	private boolean homing0() { return false; }
 	/** Lava beside the character: a block into it at once, or away from it. */
 	private void cool(BlockPos at) { handling = true; try { j.releaseAll(); j.say("lava beside", at.toShortString()); leaks++; if (!pick.put(at)) flee(at); else log.add("shut lava at " + at.toShortString()); } finally { handling = false; } }
+
+	/** Water under the feet before the ground comes: the bucket aimed straight down and used as soon as the ground is in reach, then the water taken back up. */
+	private void clutch() {
+		handling = true; var p = j.mc.player; try {
+			j.releaseAll(); if (!j.select(Items.WATER_BUCKET)) return; j.say("water bucket", "falling, " + (int) p.fallDistance + " blocks so far"); boolean poured = false;
+			for (int n = 0; n < 80 && !p.onGround() && !p.isInWater(); n++) { j.look(p.getYRot(), 90); if (!poured && j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getLocation().distanceTo(p.getEyePosition()) < 4.4) { j.click(j.mc.options.keyUse); poured = true; } else j.tick(); }
+			if (!poured) return; for (int n = 0; n < 20 && !p.onGround() && !p.isInWater(); n++) j.tick(); log.add("water bucket used while falling at " + j.feet().toShortString());
+			if (p.isInWater() && j.select(Items.BUCKET)) { int had = j.count(Items.WATER_BUCKET); j.turn(p.getYRot(), 90, 10, 3); j.click(j.mc.options.keyUse); for (int n = 0; n < 10 && j.count(Items.WATER_BUCKET) == had; n++) j.tick(); }
+		} finally { handling = false; }
+	}
 
 	// ---- moving ----
 	/** Goes this way, digging what is in it. False: something turned out different; what was learned is remembered, the next way is planned with it. */
@@ -175,13 +189,20 @@ final class Miner {
 	/** To this cell, on known ways when there are any, through the rock when that is shorter. */
 	boolean go(BlockPos to) { return go(to::equals, Shaft.to(to), 1 << 20); }
 	boolean go(Predicate<BlockPos> goal, ToIntFunction<BlockPos> far, int limit) {
-		for (int n = 0; n < 40; n++) {
-			if (goal.test(j.feet())) return true; List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); List<BlockPos> path = dig != null ? dig : walk;
-			if (path == null) { pick.why = "no way"; return false; } int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(path)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.ticks(5); if (n > 8) return false; }
+		BlockPos tried = null; for (int n = 0; n < 40; n++) {
+			if (goal.test(j.feet())) return true; List<BlockPos> path = j.feet().equals(tried) ? null : still(goal); // the last plan while nothing it relied on changed; a new search only when it did, or when it failed without a move
+			if (path == null) { List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); path = dig != null ? dig : walk; }
+			if (path == null) { pick.why = "no way"; return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.ticks(5); if (n > 8) return false; }
 		}
 		return false;
 	}
 
+	/** The last way planned, kept to be used again. */ private List<BlockPos> lastWay;
+	/** The rest of the last way from where the feet are now, if it still ends at the goal and every step of it still costs what a step may: nothing it was planned from has changed (no new lava, water, hole or mob in the way). */
+	private List<BlockPos> still(Predicate<BlockPos> goal) {
+		if (lastWay == null || !goal.test(lastWay.getLast())) return null; int i = lastWay.indexOf(j.feet()); if (i < 0 || i >= lastWay.size() - 1) return null; List<BlockPos> rest = new ArrayList<>(lastWay.subList(i, lastWay.size()));
+		for (int k = 0; k + 1 < rest.size(); k++) if (shaft.cost(rest.get(k), rest.get(k + 1), true) < 0) return null; return rest;
+	}
 	/** Every cell it stood on since it set out, in order: the way back is the way it came, in short hops, with shortcuts where it knows them. */
 	final List<BlockPos> trail = new ArrayList<>();
 	private void step() { BlockPos f = j.feet(); if (trail.isEmpty() || !trail.getLast().equals(f)) trail.add(f); if (trail.size() > 20000) trail.subList(0, 5000).clear(); }
@@ -240,18 +261,35 @@ final class Miner {
 	/** First steps on the way down that failed without a move: the search goes round them. */
 	private final Set<BlockPos> stuck = new HashSet<>();
 	void down() {
-		var avoid0 = shaft.avoid; stuck.clear(); shaft.avoid = avoid0.or(stuck::contains);
+		var avoid0 = shaft.avoid; stuck.clear(); shaft.avoid = avoid0.or(stuck::contains); if (j.count(Items.WATER_BUCKET) > 0) j.hotbar(Items.WATER_BUCKET); // ready in the hand row in case of a fall
 		try { down1(); } finally { shaft.avoid = avoid0; stuck.clear(); }
 	}
 	private void down1() {
 		int y = plan.level(); j.say("go down", "to level " + y); int tries = 0, best = Integer.MAX_VALUE;
 		while (j.feet().getY() != y) {
-			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = null; for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, toward(shaft.toLevel(h)), true, 6000, 1 << 20)) != null) break; }
+			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = tries == 0 ? twoWide(me, Math.max(y, me.getY() - 16)) : null; /* straight down first; the search only where that stops or failed */ if (path != null) j.say("straight down", "two wide, " + (path.size() - 1) + " levels planned"); if (path == null) for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, toward(shaft.toLevel(h)), true, 6000, 1 << 20)) != null) break; }
 			if (path == null) { int dir = me.getY() > y ? -1 : 1; path = shaft.find(me, c -> (c.getY() - me.getY()) * dir > 0 && (y - c.getY()) * dir >= 0, shaft.toLevel(y), true, 30000, 1 << 20); if (path == null) pick.why = "no way down found from " + me.toShortString() + " (" + shaft.noFill.size() + " holes it will not fill)"; } /* any cell lower, with more searching, before it walks aside */ // in pieces: further down nothing is known yet
 			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (path != null && path.size() > 1 && j.feet().equals(me)) { stuck.add(path.get(1)); pick.no("not that way again: " + path.get(1).toShortString() + ", " + pick.why); } /* the same first step fails again without a move: another way */ if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
 			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
 		}
 	}
+	/**
+	 * The way down a player takes: straight down, two blocks wide. Standing beside the hole it breaks the block under the other column, sees what lies under that before it drops in,
+	 * and next time the other way round: two blocks a level instead of three for stairs, no walking aside, and never the block it stands on.
+	 * Planned straight out, without a search, from what was seen; it stops before lava, water or a drop under the next floor (follow() looks at each floor before stepping on it),
+	 * and the search takes over from there. The column pair lies towards the chosen chunk.
+	 */
+	private List<BlockPos> twoWide(BlockPos me, int toY) {
+		if (toY >= me.getY()) return null; Direction first = heading; if (aim != null && (aim.getX() != me.getX() || aim.getZ() != me.getZ())) first = Direction.getNearest(aim.getX() - me.getX(), 0, aim.getZ() - me.getZ(), heading);
+		List<BlockPos> best = null; for (Direction w0 : new Direction[]{first, first.getClockWise(), first.getCounterClockWise(), first.getOpposite()}) {
+			List<BlockPos> path = new ArrayList<>(List.of(me)); BlockPos a = me; Direction w = w0;
+			while (a.getY() > toY) { BlockPos b = a.relative(w).below(); if (shaft.cost(a, b, true) < 0 || under(b.below()) || s.lava(b.below(2))) break; path.add(b); a = b; w = w.getOpposite(); }
+			if (best == null || path.size() > best.size()) best = path; if (a.getY() <= toY) break;
+		}
+		return best.size() > 1 ? best : null;
+	}
+	/** What lies under a floor it is about to stand on: lava, water, or nothing with more nothing below. */
+	private boolean under(BlockPos f) { BlockState b = s.get(f); return b != null && (!b.getFluidState().isEmpty() || b.isAir() && s.open(f.below())); }
 	/** Nothing goes on here: some blocks to the side, then again. */
 	private void side(int n) { for (Direction d : Direction.Plane.HORIZONTAL) { BlockPos g = j.feet().relative(Direction.from2DDataValue(d.get2DDataValue() + n), 4 + n % 8); List<BlockPos> p = shaft.find(j.feet(), g::equals, Shaft.to(g), true, 2000, 2000); if (p != null && calmly(() -> follow(p))) return; } }
 
@@ -342,6 +380,7 @@ final class Miner {
 	/** One strip of chunks at this level: a row on every gap-th Z, each the full width of the strip, snaked, from the corner nearest to the character. */
 	private String strip(BlockPos corner, int wide, int gap) {
 		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ(), x1 = x0 + 16 * wide - 1, len = 16 * wide;
+		boolean crawl = trapdoor() >= 0; if (crawl) gap = CRAWL_GAP; // tunnels one high, side by side every 3 blocks, while it has trapdoors to lie down under
 		List<Integer> zs = new ArrayList<>(); for (int z = z0; z < z0 + 16; z++) if (tunnelRow(z, gap)) zs.add(z);
 		boolean north = me.getZ() <= z0 + 7, west = me.getX() <= (x0 + x1) / 2;
 		if (!north) java.util.Collections.reverse(zs);
@@ -350,7 +389,7 @@ final class Miner {
 		for (int z : zs) {
 			BlockPos from = new BlockPos(atWest ? x0 : x1, plan.level(), z);
 			chores(); if (!j.feet().equals(from) && !go(from::equals, Shaft.to(from), 6000)) return "could not reach the tunnel at " + from.toShortString();
-			chores(); int n = tunnel(atWest ? Direction.EAST : Direction.WEST, len - 1); length += n; rows++;
+			chores(); Direction way = atWest ? Direction.EAST : Direction.WEST; int n = crawl && trapdoor() >= 0 ? crawlRow(way, len - 1) : -1; if (n < 0) n = tunnel(way, len - 1); length += n; rows++;
 			bad = n < 8 ? bad + 1 : 0; if (bad > 3) return "no room for more tunnels here"; if (sculk()) return "sculk seen: this is where the warden lives";
 			veins(); chores(); atWest = !atWest;
 			if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
@@ -358,6 +397,56 @@ final class Miner {
 		return "done";
 	}
 
+	/** Rows of crawl tunnels: 2 blocks of rock between them, so every block between two rows is seen from one of them. */
+	static final int CRAWL_GAP = 3;
+	/** A trapdoor in the bag that opens by hand (iron ones do not), or -1. */
+	int trapdoor() { return j.find(x -> x.getItem() instanceof BlockItem bi && bi.getBlock().defaultBlockState().is(net.minecraft.tags.BlockTags.WOODEN_TRAPDOORS)); }
+	boolean crawling() { return j.mc.player.getBoundingBox().getYsize() < 1; }
+	/**
+	 * A tunnel one block high, crawled through. To lie down it hangs a trapdoor at head height on the wall ahead, opens it, steps under it and shuts it: the game then lets the character only crawl.
+	 * Every block broken then shows four new ones (above, below and both sides) against three for a tunnel two high, and crawling costs no hunger.
+	 * Ore at the sides is taken on the way; ore above and below is remembered and taken after the row, standing. At the end of the row it breaks the block over its head and stands up.
+	 * -1: it could not lie down here (no wall for the trapdoor, it would not shut), and the row is dug two high instead.
+	 */
+	int crawlRow(Direction d, int len) {
+		int slot = trapdoor(); BlockPos f = j.feet().relative(d), t = f.above(), w = t.relative(d); if (slot < 0 || len < 3) return -1; heading = d; j.releaseAll();
+		if (!clear(List.of(t, f), List.of(t, f))) return -1; if (!s.knows(w)) glance(w); if (!s.solid(w) || s.falls(w) || !shaft.floor(f)) return -1; // the wall the trapdoor hangs on stays as the tunnel's roof
+		BlockState door = Block.byItem(j.bag().get(slot).getItem()).defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()).setValue(BlockStateProperties.HALF, Half.BOTTOM);
+		j.say("crawl tunnel", "trapdoor at " + t.toShortString()); if (!pick.place(t, slot, door) || !toggle(t, true)) return -1;
+		if (!inch(f) || !toggle(t, false)) return -1; for (int n = 0; n < 10 && !crawling(); n++) j.tick(); if (!crawling()) { toggle(t, true); pick.no("did not lie down under the trapdoor"); return -1; }
+		int done = 1; try { while (done < len && calmly(() -> crawl1(d))) done++; } finally { if (!j.dead) standUp(d); }
+		return done;
+	}
+	/** One cell on, crawling: the block ahead broken (never with lava beside it), a floor under it, a step in, ore at the sides taken. */
+	private boolean crawl1(Direction d) {
+		chores(); BlockPos next = j.feet().relative(d); for (Direction e : Direction.values()) if (s.lava(next.relative(e))) return off("lava beside " + next.toShortString());
+		if (!s.open(next)) { if (!s.knows(next)) glance(next); if (s.wet(next) || !pick.cut(next)) return false; if (pick.leak(next) != null && !pick.calm(next)) return false; }
+		if (!shaft.floor(next)) { if (s.get(next.below()) == null) glance(next.below()); if (!shaft.floor(next) && !(pick.put(next.below()) && shaft.floor(next))) return off("no floor at " + next.toShortString()); }
+		if (!inch(next)) return false; step();
+		for (Direction e : new Direction[]{d.getClockWise(), d.getCounterClockWise()}) { BlockPos q = j.feet().relative(e); BlockState b = s.get(q); Ore o = b == null ? null : Ore.of(b); if (o != null && worth(o) > 0 && !keepOut(q) && pick.cut(q)) { veins++; if (pick.leak(q) != null) pick.calm(q); } }
+		return true;
+	}
+	/** Up from crawling: the block over the head is broken and the character stands as soon as there is room. Where that block would fall in (sand, gravel), a few cells back. */
+	private void standUp(Direction d) {
+		for (int k = 0; k < 4 && crawling(); k++) { BlockPos up = j.feet().above(); if (!s.knows(up)) glance(up); if (!s.falls(up) && !s.falls(up.above()) && pick.cut(up)) { for (int n = 0; n < 10 && crawling(); n++) j.tick(); } if (crawling() && !inch(j.feet().relative(d.getOpposite()))) break; }
+		if (crawling()) pick.no("still crawling at " + j.feet().toShortString());
+	}
+	/** A step into the next cell by holding forward with the eyes on its middle: crawling, and the first cell under the trapdoor, where the walking planner sees no room. */
+	private boolean inch(BlockPos to) {
+		var p = j.mc.player; var fwd = j.mc.options.keyUp;
+		try { for (int n = 0; n < 60; n++) { double dx = to.getX() + .5 - p.getX(), dz = to.getZ() + .5 - p.getZ(); if (j.feet().equals(to) && dx * dx + dz * dz < .05) return true; j.look(Printer.Job.yaw(dx, dz), crawling() ? 15 : 30); j.set(fwd, dx * dx + dz * dz > .01); j.tick(); } }
+		finally { if (!j.dead) j.release(fwd); }
+		return j.feet().equals(to);
+	}
+	/** Opens or shuts the trapdoor in this cell by hand, as a player does. */
+	private boolean toggle(BlockPos c, boolean open) {
+		for (int n = 0; n < 3; n++) {
+			BlockState b = j.level.getBlockState(c); if (!b.hasProperty(BlockStateProperties.OPEN)) return false; if (b.getValue(BlockStateProperties.OPEN) == open) return true;
+			Pick.Aim a = pick.see(c); if (a == null) return false; j.release(j.mc.options.keyShift); j.turn(a.yaw(), a.pitch(), 30, 3); if (!pick.hit(c)) continue; j.click(j.mc.options.keyUse);
+			for (int k = 0; k < 10 && j.level.getBlockState(c).hasProperty(BlockStateProperties.OPEN) && j.level.getBlockState(c).getValue(BlockStateProperties.OPEN) != open; k++) j.tick();
+		}
+		BlockState b = j.level.getBlockState(c); return b.hasProperty(BlockStateProperties.OPEN) && b.getValue(BlockStateProperties.OPEN) == open;
+	}
 	/** Straight on at this level as far as it goes. Small things in the way are passed, caves and lava are shut off. Returns how many blocks it got. */
 	int tunnel(Direction d, int len) {
 		BlockPos from = j.feet(); int done = 0, fails = 0, open = 0;
@@ -396,7 +485,7 @@ final class Miner {
 		try { for (int n = 0; n < 400 && j.age < until; n++) {
 			chores(); light(); around(); veins(); if (sculk()) { ok = false; break; } BlockPos me = j.feet(); for (BlockPos c : BlockPos.betweenClosed(me.offset(-1, -1, -1), me.offset(1, 1, 1))) spent.add(c.immutable());
 			List<BlockPos> way = shaft.find(me, this::edge, c -> 0, true, 12000, 600); if (way == null) break; explored++; if (way.size() > 1 && !follow(way)) spent.add(way.getLast());
-		} } catch (Alarm a) { ok = false; leave(in, a); } catch (Hot h) { ok = false; cool(h.at); }
+		} } catch (Alarm a) { ok = false; leave(in, a); } catch (Hot h) { ok = false; cool(h.at); } catch (Falling f) { ok = false; clutch(); }
 		if (!j.feet().equals(in)) go(in); return ok;
 	}
 	/** Back to the tunnel ahead of the mob, then the hole is shut behind. */

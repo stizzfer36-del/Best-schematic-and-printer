@@ -83,7 +83,7 @@ final class Pick {
 	// ---- breaking ----
 	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot; overhead only the one that is in the way of a step up, and no gravel. */
 	boolean cut(BlockPos p) {
-		BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column"); var attack = j.mc.options.keyAttack;
+		BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column"); var attack = j.mc.options.keyAttack;
 		try {
 			for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
@@ -129,6 +129,8 @@ final class Pick {
 		}
 		return no("could not place at " + c.toShortString());
 	}
+	/** Places this block state (a trapdoor for crawling) from where the character stands. */
+	boolean place(BlockPos c, int slot, BlockState want) { return set(c, slot, want); }
 	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
 	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
 	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
