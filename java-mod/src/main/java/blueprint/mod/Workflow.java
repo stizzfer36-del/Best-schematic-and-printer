@@ -528,7 +528,7 @@ public final class Workflow {
             if(!Supply.chest(state))return "missing chest "+chest.toShortString();
             if(!visited.add(chest))continue;
             visited.add(Supply.half(chest,state));
-            var items=j.supply.inspectStock(chest);
+            var items=j.supply.inspectOwn(chest);
             if(items==null)return "cannot read marked chest "+chest.toShortString();
             items.forEach((item,n)->snapshot.merge(BlueprintAccounting.id(item),n,Integer::sum));
         }
