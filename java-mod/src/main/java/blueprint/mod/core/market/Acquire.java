@@ -1,5 +1,6 @@
 package blueprint.mod.core.market;
 
+import blueprint.mod.core.plan.Cookbook;
 import java.util.*;
 import java.util.function.IntToDoubleFunction;
 
@@ -29,6 +30,8 @@ public final class Acquire {
 		/** cannot: tried to get it by hand and could not. blocked: must not be bought (paid for once and it never came). uncraftable: crafting it went wrong. urgent: the next step waits for it. */
 		public Set<String> cannot = Set.of(), blocked = Set.of(), uncraftable = Set.of(), urgent = Set.of();
 		public long now;
+		/** What pieces are worth that are left over. */
+		public Net net = Net.NONE;
 	}
 	/** One purchase worth making. forItem: what it is for, the same as item unless it is an ingredient. saves: seconds. */
 	public record Buy(String item, int n, double cost, double saves, double trust, boolean urgent, String forItem, String why) {
@@ -40,12 +43,14 @@ public final class Acquire {
 		public double coins, seconds;
 		public int deals;
 		public final Map<String, Integer> buy = new TreeMap<>(), gather = new TreeMap<>(), use = new TreeMap<>();
+		/** Made or handed back without being asked for. */
+		final Map<String, Integer> over = new TreeMap<>();
 		private final Map<String, Integer> stock;
 		private Bill(Map<String, Integer> stock) { this.stock = new HashMap<>(stock); }
 		private Bill copy() {
 			Bill b = new Bill(stock);
 			b.coins = coins; b.seconds = seconds; b.deals = deals;
-			b.buy.putAll(buy); b.gather.putAll(gather); b.use.putAll(use);
+			b.buy.putAll(buy); b.gather.putAll(gather); b.use.putAll(use); b.over.putAll(over);
 			return b;
 		}
 		/** Everything for it is there. */
@@ -88,7 +93,9 @@ public final class Acquire {
 			String why;
 			if (other != null) { // the other way sets the price that is worth paying, piece by piece
 				double fix = mine ? s.times.buy(1) * s.rate : 0;
-				IntToDoubleFunction worth = k -> other.at(n) - other.at(n - k) - fix;
+				// the rest of the last stack, when it is more than all that is needed
+				boolean rest = s.net != Net.NONE && rule.rate > 0 && s.net.counts(id);
+				IntToDoubleFunction worth = k -> { double w = other.at(n) - other.at(n - k) - fix; return rest ? w + d.cost(k) - Net.cost(d.cost(k), s.net.worth(id, k + d.over(k) - n)) : w; };
 				get = d.best(worth, s.budget, n);
 				int rich = d.best(worth, Double.MAX_VALUE, n);
 				if (rich > get) lack(d.cost(Math.max(1, get + 1)));
@@ -120,13 +127,15 @@ public final class Acquire {
 		while (b != null && b.coins > s.budget + 1e-9 && m > 1) { m /= 2; b = bill(id, m, rule); }
 		if (b == null || b.buy.isEmpty()) return;
 		if (b.coins > s.budget + 1e-9) { lack(b.coins); return; }
+		double left = rule.rate > 0 ? worth(b, id, 0) : 0;
+		String over = left >= .01 ? String.format(Locale.ROOT, ", what is left over is worth %.2f", left) : "";
 		for (var e : b.buy.entrySet()) {
 			Quote q = s.quotes.get(e.getKey());
 			Depth.Fill f = q == null ? null : q.depth(e.getValue()).fill(e.getValue());
 			if (f == null) continue;
 			Confidence c = Confidence.of(q, s.past.get(e.getKey()), s.now);
 			buys.add(new Buy(e.getKey(), e.getValue(), f.cost(), saved(e.getKey(), e.getValue(), e.getValue()), c.score(), s.urgent.contains(id), id,
-				String.format(Locale.ROOT, "for %d %s: making is cheaper than buying; %.2f each, %s", m, Times.bare(id), f.each(), c.say())));
+				String.format(Locale.ROOT, "for %d %s: making is cheaper than buying; %.2f each, %s%s", m, Times.bare(id), f.each(), c.say(), over)));
 		}
 	}
 	/** The same ingredient for several things is bought in one go, as long as the money is enough. */
@@ -214,7 +223,7 @@ public final class Acquire {
 			at[i] = (int) ((long) n * i / k);
 			Bill b = bill(id, at[i], rule);
 			if (b == null) return null;
-			c[i] = b.coins + b.seconds * rule.rate;
+			c[i] = net(b, rule.rate, id, n - at[i]);
 		}
 		for (int i = k - 1; i > 0; i--) c[i] = Math.min(c[i], c[i + 1]); // fewer never cost more: the rest is thrown away
 		return new Curve(n, at, c);
@@ -247,7 +256,19 @@ public final class Acquire {
 	/** The way it would go now without buying the thing itself; null when nothing is known. For the order of the work, for what to fetch from the chests and for the pickaxe. */
 	public Bill plan(String id, int n) { return n <= 0 ? null : bill(id, Math.min(n, Depth.MOST), new Rule(rate(), false, true, true)); }
 
-	private static double price(Bill b, Rule r) { return b == null ? Double.POSITIVE_INFINITY : b.coins + b.seconds * Math.max(r.rate, 1e-6); }
+	private double price(Bill b, Rule r) { return b == null ? Double.POSITIVE_INFINITY : r.rate > 0 ? net(b, r.rate, "", 0) : b.coins + b.seconds * 1e-6; }
+	/** Money and time, less the worth of what is left over. of, still: so many of this thing are needed anyway and are not left over. */
+	private double net(Bill b, double rate, String of, int still) {
+		double all = b.coins + b.seconds * rate;
+		return rate > 0 ? Net.cost(all, worth(b, of, still)) : all;
+	}
+	private double worth(Bill b, String of, int still) {
+		if (s.net == Net.NONE) return 0;
+		double w = 0;
+		for (var e : b.over.entrySet()) w += s.net.worth(e.getKey(), e.getValue() - (e.getKey().equals(of) ? still : 0));
+		for (var e : b.buy.entrySet()) if (s.net.counts(e.getKey())) w += s.net.worth(e.getKey(), s.quotes.get(e.getKey()).depth(e.getValue()).over(e.getValue()));
+		return w;
+	}
 
 	/** By making or gathering. */
 	private Bill without(String id, int n, Bill from, Rule rule, Deque<String> path) {
@@ -269,6 +290,8 @@ public final class Acquire {
 				if (b == null) continue;
 				b.seconds += w.how() == Making.How.SMELT ? Times.SMELT * sets : Times.CRAFT * sets;
 				b.stock.merge(id, sets * w.yield() - n, Integer::sum);
+				if (sets * w.yield() > n) b.over.merge(id, sets * w.yield() - n, Integer::sum);
+				for (var e : w.in().entrySet()) { String back = Cookbook.BACK.get(e.getKey()); if (back != null) b.over.merge(back, sets * e.getValue(), Integer::sum); }
 				if (price(b, rule) < price(best, rule) - 1e-9) best = b;
 			}
 		} finally { path.pop(); }
@@ -278,7 +301,7 @@ public final class Acquire {
 	private Bill any(String id, int n, Bill from, Rule rule, Deque<String> path) {
 		Bill b = from.copy();
 		int have = Math.min(n, b.stock.getOrDefault(id, 0));
-		if (have > 0) { b.stock.merge(id, -have, Integer::sum); int fresh = Math.min(have, s.stock.getOrDefault(id, 0) - b.use.getOrDefault(id, 0)); if (fresh > 0) b.use.merge(id, fresh, Integer::sum); }
+		if (have > 0) { b.stock.merge(id, -have, Integer::sum); int fresh = Math.min(have, s.stock.getOrDefault(id, 0) - b.use.getOrDefault(id, 0)); if (fresh > 0) b.use.merge(id, fresh, Integer::sum); if (have > Math.max(0, fresh)) b.over.computeIfPresent(id, (k, o) -> Math.max(0, o - have + Math.max(0, fresh))); }
 		int rest = n - have;
 		if (rest <= 0) return b;
 		Bill best = without(id, rest, b, rule, path);

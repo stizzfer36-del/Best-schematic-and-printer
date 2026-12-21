@@ -127,6 +127,10 @@ final class ApiMarket implements MarketApi, TradeApi {
 		var t = Proceeds.since(Mind.ledger.all(), sinceMillis);
 		return t == null ? null : new ProceedsView(t.before(), t.now(), t.booked(), t.asked(), t.came());
 	}
+	@Override public List<IncomeView> income(long sinceMillis) {
+		c.check();
+		return Income.of(Mind.ledger.all(), sinceMillis, Mind.meter, Mind.demand).lines().stream().map(l -> new IncomeView(l.item(), l.way(), l.sold(), l.sales(), l.money(), l.spent(), l.hours(), l.waited(), l.unsold(), l.perHour(), l.lasting(), l.whole())).toList();
+	}
 	@Override public List<String> learned() { c.check(); return List.copyOf(BlueprintMod.shop.learned()); }
 
 	// ---- inside an errand ----

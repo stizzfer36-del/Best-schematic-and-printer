@@ -70,6 +70,13 @@ public final class Depth {
 		}
 		return best;
 	}
+	/** How many more than q come with the lots that cost least; 0 when there are not so many for sale. */
+	public int over(int q) {
+		if (q <= 0 || q > reach()) return 0;
+		int got = 0, left = q;
+		for (int i = parts.size() - 1; i >= 0 && left > 0; i--) if (taken[i].get(left)) { got += parts.get(i).count; left = Math.max(0, left - parts.get(i).count); }
+		return got - q;
+	}
 	/** Which lots make up the least cost for q pieces. Null when there are not so many. */
 	public Fill fill(int q) {
 		if (q < 0 || q > reach()) return null;
