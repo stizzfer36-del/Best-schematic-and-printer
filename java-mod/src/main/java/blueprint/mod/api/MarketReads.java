@@ -22,6 +22,12 @@ public interface MarketReads {
 	/** otherwise: what came and went in between for other reasons, as far as it is in the books. asked: the prices of all listings since then. came: what they brought, never more than asked. */
 	record ProceedsView(double before, double now, double otherwise, double asked, double came) {}
 
+	/**
+	 * What selling one thing earned over whole cycles: getting it or its parts, the way, crafting, selling, fees. Only sold pieces count. way: gather, make, buy or "". spent: money that went into them. hours: work, NaN perHour when none is known; waited: hours a listing stood there.
+	 * unsold: got and not sold. lasting: perHour if others buy no more than they were seen to. whole: the time of all of it is known, otherwise perHour is too good.
+	 */
+	record IncomeView(String item, String way, int sold, int sales, double money, double spent, double hours, double waited, int unsold, double perHour, double lasting, boolean whole) {}
+
 	/** Null when the shop may be used here, otherwise why not. */
 	String closed();
 	/** Null when this item was never on a page. The first call after new pages may still give the old answer; pricesReady says when. */
@@ -46,6 +52,8 @@ public interface MarketReads {
 	List<ListingView> listings(long sinceMillis);
 	/** Compares the balance before the first listing since then with the latest one. Null when nothing was listed, or the balance was not read both before and after: TradeApi.askBalance. */
 	ProceedsView proceeds(long sinceMillis);
+	/** What each kind of work earned by the sales since then, the best in an hour first. Empty when nothing was sold. */
+	List<IncomeView> income(long sinceMillis);
 	/** How the shop of this server works, as far as the player showed it or it was found out. */
 	List<String> learned();
 }

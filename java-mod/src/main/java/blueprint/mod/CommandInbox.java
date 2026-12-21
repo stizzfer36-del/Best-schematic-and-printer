@@ -43,14 +43,14 @@ import net.minecraft.world.phys.AABB;
  *   @repair [extras]                   -> take wrong blocks out and put in what is missing; extras: also what stands in the blueprint's air
  *   @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost of one more] | list
  *                                      -> what the finished farm of the loaded blueprint gives, whether it moves, where items get stuck, whether one more pays
- *   @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
+ *   @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
  *                                      -> what the mod knows, for a program outside: one line "api <word> <JSON>"; reads only
  * Empty lines and lines starting with # are ignored. Replies are written to config/blueprintmod/replies.log.
  * Only local files are used; there is no network listener. Server permissions still apply.
  */
 public final class CommandInbox {
 	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
-	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
+	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
 	private CommandInbox() {}
@@ -251,13 +251,14 @@ public final class CommandInbox {
 			case "seen" -> { int n = whole(a, 3, 50, 256); out = arg.isEmpty() ? seen.tally(32) : seen.find(arg, n).stream().map(b -> List.of(b.at().x(), b.at().y(), b.at().z(), b.state())).toList(); }
 			case "skills" -> out = memory.skills();
 			case "ledger" -> out = memory.books(arg.isEmpty() ? 0 : System.currentTimeMillis() - whole(a, 2, 24, 87_600) * 3_600_000L);
+			case "income" -> out = blueprint.mod.core.market.Income.text(blueprint.mod.core.market.Income.of(Mind.ledger.all(), arg.isEmpty() ? 0 : System.currentTimeMillis() - whole(a, 2, 24, 87_600) * 3_600_000L, Mind.meter, Mind.demand), 20);
 			case "reserve" -> out = Mind.reserve.all();
 			case "events" -> out = ApiRun.recentEvents(whole(a, 2, 50, 512));
 			case "tasks" -> out = ApiRun.queue();
 			case "prices" -> { if (arg.isEmpty()) { reply("! usage @api prices <item_id>"); return; } out = market.price(arg); if (out == null) { reply("! no price of " + arg + (market.pricesReady() ? " was seen on a page yet" : " yet: the pages are being read, ask again")); return; } }
 			case "places" -> out = memory.places();
 			case "blueprint" -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("loaded", plan.loaded()); m.put("progress", plan.progress()); m.put("lacking", plan.lacking()); m.put("seconds", plan.estimateSeconds()); out = m; }
-			default -> { reply("! usage @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint"); return; }
+			default -> { reply("! usage @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint"); return; }
 		}
 		reply("api " + what + " " + blueprint.mod.core.Disk.GSON.toJson(out));
 	}

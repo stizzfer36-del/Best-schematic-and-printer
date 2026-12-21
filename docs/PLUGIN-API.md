@@ -157,6 +157,7 @@ The methods straight on `WorkflowActions` (`supply`, `obtain`, `mine`, `smelt`, 
 | `ways(item, count)` | The server's /sell, a listing, an open order: price, what is left after fees, how likely, and whether a plugin can start it. |
 | `listings(since)` | The stacks the mod put up, with the price asked. |
 | `proceeds(since)` | The balance before the first listing since then against the latest one, less what else is in the books. Null until the balance was read before and after: `askBalance()`. |
+| `income(since)` | What each kind of work earned in an hour by what was sold: the time and money for those pieces, selling and fees counted in, unsold ones only named; and how much of that lasts when others buy no more than was seen. |
 | `market().buyForBuild(item)` | In an errand: what the blueprint lacks of it, when buying while building is on. |
 | `trade().busy()` `askBalance()` `quote(items)` | Between errands. |
 | `trade().buy(items, cap)` | Never above the cap, the limit or the reserve. The whole cap counts until the true cost was seen. Refused when the player set a highest price per piece. |
@@ -222,7 +223,7 @@ Lines in `config/blueprintmod/commands.txt` are answered in `replies.log`, one l
 
 `@site compare [radius]` · `@site list` · `@site use <number>` · `@site ground` · `@repair [extras]` · `@farm check` · `@farm parts [seconds]` · `@farm trace <x y z> [x y z]` · `@farm scale [item] [cost]` · `@farm list` do what the menu's buttons do, with the same gates; their answers begin with `site:` and `farm:`.
 
-`@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api places` · `@api blueprint`
+`@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api income [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api places` · `@api blueprint`
 
 ## Two complete plugins
 

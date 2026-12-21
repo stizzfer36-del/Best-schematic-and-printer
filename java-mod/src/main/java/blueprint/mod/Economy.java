@@ -26,6 +26,9 @@ public final class Economy {
 		/** May put up listings here. */
 		public boolean listing;
 		public Fees fees = Fees.ASSUMED;
+		/** What later builds need beyond what is owned, and what others are known to buy: what is left over from a craft or a stack is worth something then. */
+		public Map<String, Integer> later = Map.of();
+		public Demand demand = Demand.UNKNOWN;
 		/** Pieces that lie on one another at most. */
 		public java.util.function.ToIntFunction<String> stack = id -> 64;
 		/** The next better pickaxe, or null when there is none or it was tried. */
@@ -56,6 +59,7 @@ public final class Economy {
 		if (left.isEmpty()) return out;
 		s.get.missing = left;
 		s.get.budget = Double.isFinite(s.balance) ? Math.max(0, Math.min(s.cap, s.balance - RESERVE)) : 0;
+		s.get.net = net(s);
 		Acquire get = new Acquire(s.get);
 
 		for (Acquire.Buy b : get.buys()) out.add(new Task(Kind.BUY, b.item(), b.n(), b.cost(), b.cost() / b.n(), b.why()));
@@ -88,6 +92,14 @@ public final class Economy {
 		}
 		out.sort(next.thenComparingDouble(t -> times.get(t.id)).thenComparing(Task::id));
 		return out;
+	}
+
+	private static Net net(Scene s) {
+		if (s.later.isEmpty() && s.sellUnit.isEmpty() && s.get.past.isEmpty()) return Net.NONE;
+		Net n = new Net();
+		n.later = s.later; n.shop = s.sellUnit; n.shut = s.sellFailed; n.unlisted = s.unlisted; n.listing = s.listing; n.fees = s.fees; n.stack = s.stack; n.demand = s.demand; n.sellable = Economy::sellable;
+		n.past = s.get.past; n.quotes = s.get.quotes; n.times = s.get.times; n.rate = s.get.rate; n.now = s.get.now;
+		return n;
 	}
 
 	/** The surplus that brings most for the way that is open to it. */

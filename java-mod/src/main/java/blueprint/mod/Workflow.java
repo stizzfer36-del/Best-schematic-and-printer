@@ -495,6 +495,8 @@ public final class Workflow {
 		} else if (deficits.containsKey(s.blocker)) urgent.add(s.blocker);
 		c.get.urgent = urgent; c.balance = s.rawBalance; c.cap = BlueprintMod.shop.room(); c.surplus = pureSurplus(mc); c.sellUnit = s.sellUnit; c.sellFailed = s.tries.unsold; c.unlisted = s.tries.unlisted;
 		c.listing = s.tries.mayList() && BlueprintMod.permission.allowed() && BlueprintMod.shop.why() == null;
+		c.demand = Mind.demand;
+		if (Tasks.eachBuild(mc) != null) { Map<String, Integer> later = Tasks.buildNeeds(mc, null); later.replaceAll((id, n) -> n - Math.max(0, have.getOrDefault(id, 0) - need.getOrDefault(id, 0))); later.values().removeIf(n -> n <= 0); c.later = later; } // while a large one is still being counted everything seems needed
 		c.stack = id -> { Item it = BlueprintAccounting.item(id); return it == null ? 64 : Math.max(1, new ItemStack(it).getMaxStackSize()); };
 		c.pick = pick(mc); return c;
 	}
@@ -516,6 +518,7 @@ public final class Workflow {
 		b.append(" | quotes="); quotes.forEach((id, q) -> b.append(id).append(' ').append(q.count()).append(" from ").append(String.format(Locale.ROOT, "%.2f", q.lowest())).append(", "));
 		b.append(" | sellUnit=").append(s.sellUnit).append(" | tries=").append(blueprint.mod.core.Disk.GSON.toJson(s.tries));
 		b.append(" | stored=").append(s.stored).append(" parts=").append(s.parts).append(" unsettled=").append(s.open == null ? "none" : s.open.want + " " + s.open.item);
+		b.append(" | income=").append(String.join("; ", Income.text(Income.of(Mind.ledger.all(), 0, Mind.meter, Mind.demand), 5)));
 		return b.toString();
 	}
 
