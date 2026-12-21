@@ -51,22 +51,29 @@ final class MarketActions {
     }
 	private static double price;
 	/** The order that is being placed, from just before the click that pays; and whether its money counts on the limit of the build only from there. */
-	private static OrderBook book; private static OrderBook.Order sent; private static boolean uncounted;
+	private static OrderBook book; private static OrderBook.Order sent; private static boolean uncounted, counted;
 	/** The refusal is about the order and not about something else that happened just then. */
 	private static final java.util.regex.Pattern MONEY = java.util.regex.Pattern.compile("\\b(orders?|money|funds|coins|afford|balance)\\b|\\$");
 	/** False: it cannot be written down, so it must not be paid. */
 	private static boolean send() {
-		String id = BlueprintMod.shop.hands().names().getOrDefault(blueprint.mod.shop.Shopper.key(itemName), itemName);
+		String id = id();
 		book = Shop.book.get();
-		try { sent = book.send(Shop.job(), id, amount, price, amount * price, System.currentTimeMillis(), 0); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); return false; }
-		if (uncounted) BlueprintMod.shop.count(amount * price);
+		counted = uncounted && BlueprintMod.shop.limit() > 0;
+		if (counted && !BlueprintMod.shop.count(Shop.job(), amount * price)) return false;
+		try { sent = book.send(Shop.job(), id, amount, price, amount * price, System.currentTimeMillis(), 0); }
+		catch (java.io.IOException e) {
+			BlueprintMod.LOG.warn("orders", e);
+			if (counted) BlueprintMod.shop.count(Shop.job(), -amount * price);
+			return false;
+		}
 		return true;
 	}
+	private static String id() { return BlueprintMod.shop.hands().names().getOrDefault(blueprint.mod.shop.Shopper.key(itemName), itemName); }
 	/** made: it stands; otherwise nothing was ordered. Never told: nobody knows, it stays in the book as unsure. */
 	private static void sent(boolean made) {
 		if (sent == null) return;
 		try { if (made) book.stands(sent); else book.drop(sent); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); }
-		if (!made && uncounted) BlueprintMod.shop.count(-amount * price);
+		if (!made && counted) BlueprintMod.shop.count(sent.build, -sent.paid);
 		sent = null;
 	}
 	private static int exact;
@@ -122,6 +129,7 @@ final class MarketActions {
 	static void order(String itemName, int amount, double price, boolean count) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }
 		if (Journal.unsettled(Journal.ORDER, itemName)) { CommandInbox.log(lastStatus = "FAIL order: whether the last one for " + itemName + " went through is not known, read the balance first"); return; }
+		if (count && amount * price > BlueprintMod.shop.room() + .005) { CommandInbox.log(lastStatus = "FAIL order: it costs more than is left of the limit for this build"); return; }
 		uncounted = count; sent = null; kind = "order"; state = "close"; MarketActions.itemName = itemName; MarketActions.amount = amount; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "order started " + amount + " x " + itemName + " at " + price;
 		CommandInbox.log(lastStatus);
 	}
@@ -220,7 +228,7 @@ final class MarketActions {
 				if (unlike(mc, "review", itemName)) return;
 				startMsg = count();
 				if (!send()) { done(mc, false, "the file with the orders cannot be written"); return; }
-				point = Journal.order(itemName, amount, price);
+				point = Journal.order(itemName, id(), Shop.job(), counted, amount, price);
 				if (!ScreenControl.clickButtonExact(mc, "Create Order")) { sent(false); done(mc, false, "no Create Order button"); return; }
 				state = "create_wait"; wait = 0;
 			}

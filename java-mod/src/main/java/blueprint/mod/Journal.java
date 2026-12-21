@@ -41,6 +41,12 @@ final class Journal {
 	private static double known = Double.NaN, step;
 	private static long knownAt;
 	private static java.nio.file.Path knownFor;
+	/** What it must be now. When somebody booked what was in it already and wrote it down once more, only what came after that counts. */
+	private static double money() {
+		double sum = 0;
+		for (Ledger.Entry e : Mind.ledger.since(knownAt)) if (e.kind() != Ledger.Kind.BALANCE) sum += e.money(); else if (e.money() == known) sum = 0;
+		return known + sum;
+	}
 	/** What went into the book since then, balances left out. */
 	private static double booked(long since) {
 		double sum = 0;
@@ -59,14 +65,14 @@ final class Journal {
 	}
 	/** Right before the goods in the /sell window are confirmed. */
 	static String sale(Minecraft mc, String item, int n, double balance, double told) {
-		double was = balance == known && Objects.equals(knownFor, Mind.here) ? balance + booked(knownAt) : balance; // a listing may have been sold since it was read
+		double was = balance == known && Objects.equals(knownFor, Mind.here) ? money() : balance; // a listing may have been sold since it was read
 		return begin(SELL, item, Map.of("bag", new Fact(count(mc, item) + n, -n, 0, true), "money", new Fact(was, Double.POSITIVE_INFINITY, told, false)), Map.of("n", "" + n));
 	}
-	/** Right before an order is created, which is paid at once. */
-	static String order(String name, int n, double price) {
+	/** Right before an order is created, which is paid at once. id, build: as it stands in the book of orders. counted: on the limit of that build. */
+	static String order(String name, String id, String build, boolean counted, int n, double price) {
 		boolean seen = !Double.isNaN(known) && Objects.equals(knownFor, Mind.here) && now() - knownAt < 30 * 60_000L;
-		Map<String, Fact> before = seen ? Map.of("money", new Fact(known + booked(knownAt), -n * price, step, true)) : Map.of();
-		return begin(ORDER, name, before, Map.of("n", "" + n, "price", "" + price, "text", Sell.plain(price)));
+		Map<String, Fact> before = seen ? Map.of("money", new Fact(money(), -n * price, step, true)) : Map.of();
+		return begin(ORDER, name, before, Map.of("n", "" + n, "price", "" + price, "text", Sell.plain(price), "id", id, "build", build, "counted", counted ? "yes" : ""));
 	}
 
 	/** Listings whose end was not seen, settled by the bag. When it cannot tell they count as listed: nothing is put up twice. */
@@ -123,10 +129,11 @@ final class Journal {
 		}
 		for (Open o : open(ORDER)) {
 			if (MarketActions.busy()) break; // the server may still answer
-			Result r = Checkpoints.settle(o, Map.of("money", balance - booked(o.at())));
+			Result r = Checkpoints.paid(o, balance - booked(o.at()), told);
 			int n = (int) number(o, "n");
 			String text = n + " " + o.about() + " at " + o.note("text") + " each";
 			if (r.outcome() == Outcome.DONE) Mind.ledger.add(now(), Ledger.Kind.ORDER, o.about(), n, -n * number(o, "price"), o.id(), "market", 0, "paid in advance, " + o.note("text") + " each, seen in the balance");
+			if (r.outcome() != Outcome.UNKNOWN && !o.note("id").isEmpty()) Shop.settled(o.note("build"), o.note("id"), n, number(o, "price"), o.at(), r.outcome() == Outcome.DONE, o.note("counted").equals("yes"));
 			if (r.outcome() == Outcome.UNKNOWN) Mind.ledger.add(now(), Ledger.Kind.NOTE, o.about(), n, 0, o.id(), "market", 0, "perhaps ordered at " + o.note("text") + " each: " + r.why());
 			tell(o, r, r.outcome() == Outcome.DONE ? "The order for " + text + " stands" : r.outcome() == Outcome.NOT_DONE ? "The order for " + text + " was not created" : "Whether the order for " + text + " stands is not known: look at your orders");
 			if (r.outcome() == Outcome.NOT_DONE) undone(o.id(), r.why()); else done(o.id(), r.why());

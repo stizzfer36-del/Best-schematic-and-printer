@@ -114,6 +114,13 @@ public final class Checkpoints {
 		all.addAll(dim);
 		return new Result(Outcome.UNKNOWN, all.isEmpty() ? "nothing of it can be seen" : String.join(", ", all));
 	}
+	/** The same for something paid in advance, by the balance alone. A balance that moved by anything else than the price does not show that nothing was paid: something may have been sold in the same time, also while the player was away. */
+	public static Result paid(Open o, double money, double step) {
+		Result r = settle(o, Map.of("money", money));
+		Fact was = o.before.get("money");
+		if (r.outcome != Outcome.NOT_DONE || was == null || Math.abs(money - was.before) <= Math.max(.011, Math.max(was.blur, step) * 1.01)) return r;
+		return new Result(Outcome.UNKNOWN, "something else came in or went as well, " + r.why);
+	}
 	private static String plain(double v) { return v == Math.rint(v) && Math.abs(v) < 1e15 ? Long.toString((long) v) : Double.toString(v); }
 
 	private static Line line(String id, String state, String why, long now) {

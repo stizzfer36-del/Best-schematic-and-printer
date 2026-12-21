@@ -88,6 +88,20 @@ public final class OrderBook {
 	public synchronized void stands(Order o) throws IOException { if (o != null && o.state == State.SENT) { o.state = State.STANDS; keep(); } }
 	/** It surely never was made: nothing was clicked, or nothing was paid. */
 	public synchronized void drop(Order o) throws IOException { if (o != null && all.remove(o)) keep(); }
+	/** The balance told later how one ended that nobody saw end. at: when it was clicked. made: it was paid, so it stands, also when it was taken for refused. True when that changed what is out: it was put back in, or taken out. */
+	public synchronized boolean settle(String build, String item, int n, double each, long at, boolean made) throws IOException {
+		Order o = null;
+		for (Order x : all) if (x.build.equals(build) && x.item.equals(item) && x.n == n && x.each == each && Math.abs(x.at - at) < 10_000) o = x;
+		if (o == null) {
+			if (!made) return false;
+			o = send(build, item, n, each, n * each, at, 0);
+			o.state = State.STANDS;
+		} else if (o.state != State.SENT || o.got > 0) return false;
+		else if (made) { stands(o); return false; }
+		else all.remove(o);
+		keep();
+		return true;
+	}
 	/** From a file of an older version: this many are on their way, more is not known. */
 	public synchronized void adopt(String build, String item, int n, long now) throws IOException {
 		int more = n - open(build).getOrDefault(item, 0);

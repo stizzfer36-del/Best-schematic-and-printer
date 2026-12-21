@@ -72,6 +72,11 @@ public final class CheckpointsTest {
 		same(Outcome.DONE, is(order, Map.of("money", 999_500.0)), "paid");
 		same(Outcome.NOT_DONE, is(order, Map.of("money", 1_000_000.0)), "not paid");
 		same(Outcome.UNKNOWN, is(rough, Map.of("money", 1_000_000.0)), "told too roughly to be seen");
+		Open paid = new Open("o", "order", "Coal", 1, order, Map.of(), 0);
+		same(Outcome.NOT_DONE, Checkpoints.paid(paid, 1_000_000, 0).outcome(), "not a coin moved");
+		same(Outcome.DONE, Checkpoints.paid(paid, 999_500, 0).outcome(), "paid");
+		same(Outcome.UNKNOWN, Checkpoints.paid(paid, 1_000_200, 0).outcome(), "something was sold while he was away: it may be paid all the same");
+		same(Outcome.UNKNOWN, Checkpoints.paid(paid, 999_980, 0).outcome(), "a sale of nearly the same sum");
 		Map<String, Fact> both = Map.of("chest", new Fact(0, 64, 0, false), "bag", new Fact(64, -64, 0, false));
 		same(Outcome.DONE, is(both, Map.of("chest", 64.0, "bag", 0.0)), "moved");
 		same(Outcome.NOT_DONE, is(both, Map.of("chest", 0.0, "bag", 64.0)), "not moved");

@@ -24,6 +24,11 @@ public final class OrderBookTest {
 		same(0, b.flagged("house", T + 60_000).size(), "a minute is nothing"); same(1, b.flagged("house", T + H).size(), "not sure whether it stands");
 		that(OrderBook.say(b.flagged("house", T + H).getFirst(), "Iron Ingot", T + H).contains("did not see"), "said");
 		b.stands(b.standing().getFirst()); b = OrderBook.load(f); same(State.STANDS, b.standing().getFirst().state, "kept"); same(0, b.flagged("house", T + H).size(), "sure now");
+		// the balance tells later how one ended that nobody saw end
+		OrderBook c = OrderBook.load(null);
+		c.send("house", "sand", 64, 2, 128, T, 0); that(!c.settle("house", "sand", 64, 2, T + 50, true), "it was in there already"); same(State.STANDS, c.standing().getFirst().state, "now it is sure"); that(!c.settle("house", "sand", 64, 2, T + 50, false), "what stands is not taken out");
+		Order gone = c.send("house", "clay", 64, 2, 128, T, 0); that(c.settle("house", "clay", 64, 2, T, false), "never paid"); that(!c.standing().contains(gone), "out"); that(!c.settle("house", "clay", 64, 2, T, false), "once");
+		that(c.settle("house", "clay", 64, 2, T, true), "taken for refused, but it was paid"); same(64, c.coming("house", T + H).get("clay"), "counted on again"); near(256, c.tied("house", T + H), 1e-9, "both"); that(!c.settle("house", "clay", 64, 2, T, true), "once");
 		// money
 		near(1200, b.tied("house", T), 1e-9, "all of it is out"); near(0, b.tied("farm", T), 0, ""); near(0, b.tied("house", T + 11 * H), 0, "late: nobody waits for it");
 		// partly filled, then all

@@ -38,8 +38,8 @@ final class Exposed {
 		if (known) need.forEach((id, n) -> { int more = n - have.getOrDefault(id, 0); if (more > 0) lacks.put(id, more); });
 		return new Exposed(x, lacks, known);
 	}
-	/** What may be spent, as the server last told the balance; NaN when it never did. */
-	private static double money() { return Mind.ledger.balance() - Economy.RESERVE; }
+	/** What may be spent, by the last balance and what was paid since; NaN when it never did. */
+	private static double money() { return Mind.ledger.money() - Economy.RESERVE; }
 	/** An order stands in the book under the name on the screen. */
 	private static String id(String name) {
 		return name.contains(":") ? name : names.computeIfAbsent(name, n -> {

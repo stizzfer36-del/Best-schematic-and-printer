@@ -71,13 +71,13 @@ public final class Shop {
 	/** Fetches what earlier orders brought. */
 	private void collect(Shopper s) {
 		old(); OrderBook b = book.get(); String job = job(); Map<String, Integer> o = b.open(job); if (o.isEmpty()) return; Map<String, Integer> came = s.collect(o);
-		try { b.fetched(job, came, System.currentTimeMillis()); } catch (java.io.IOException e) { throw new Shopper.Halt("the file with the orders cannot be written: " + e.getMessage()); }
+		try { b.fetched(job, came, System.currentTimeMillis()); outstanding(); /* it is in the bag now and no longer on its way */ } catch (java.io.IOException e) { throw new Shopper.Halt("the file with the orders cannot be written: " + e.getMessage()); }
 	}
 	/** Every order goes into the book before the click that pays for it. until: when it is needed, 0 when it does not matter. */
 	private Shopper ordering(Shopper s, long until) {
-		OrderBook b = book.get(); String job = job(); OrderBook.Order[] sent = {null};
-		s.sending = o -> { try { sent[0] = b.send(job, o.id(), o.n(), o.price(), o.total(), System.currentTimeMillis(), until); } catch (java.io.IOException e) { throw new Shopper.Halt("the file with the orders cannot be written: " + e.getMessage()); } };
-		s.dropped = o -> { try { b.drop(sent[0]); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); } sent[0] = null; };
+		OrderBook b = book.get(); String job = job(); OrderBook.Order[] sent = {null}; Orders.Order[] of = {null}; // one that failed before its last click must not take an unsure one before it out of the book
+		s.sending = o -> { of[0] = o; try { sent[0] = b.send(job, o.id(), o.n(), o.price(), o.total(), System.currentTimeMillis(), until); } catch (java.io.IOException e) { throw new Shopper.Halt("the file with the orders cannot be written: " + e.getMessage()); } };
+		s.dropped = o -> { if (of[0] != o) return; try { b.drop(sent[0]); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); } sent[0] = null; };
 		s.ordered = o -> { try { b.stands(sent[0]); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); } sent[0] = null; Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.ORDER, o.id(), o.n(), -o.total(), "", "shop", 0, "paid in advance, " + Shopper.money(o.price()) + " each"); };
 		return s;
 	}
@@ -87,13 +87,22 @@ public final class Shop {
 	void hurry(long until) { book.get().hurry(job(), until); }
 	/** Orders of this build that the player should look after, in words. */
 	List<String> late() { long now = System.currentTimeMillis(); return book.get().flagged(job(), now).stream().map(o -> OrderBook.say(o, called(o.item), now)).toList(); }
-	/** Money that went without the shop, for an order from the console: it counts on the limit of the build as well. */
-	void count(double v) { JsonObject b = build(false); if (b == null || limit() <= 0) return; b.addProperty("spent", Math.max(0, spent() + v)); try { save(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
+	/** Money that went without the shop, for an order from the console: it counts on the limit of the build as well. False: that cannot be written down, so nothing may be paid. */
+	boolean count(String job, double v) {
+		open(); JsonObject all = file.getAsJsonObject("builds"), b = all == null ? null : all.getAsJsonObject(job); if (b == null) return true;
+		double was = b.has("spent") ? b.get("spent").getAsDouble() : 0; b.addProperty("spent", Math.max(0, was + v));
+		try { save(); return true; } catch (Shopper.Halt e) { b.addProperty("spent", was); BlueprintMod.LOG.warn("shop: {}", e.getMessage()); return false; }
+	}
+	/** The balance told how an order ended whose end was not seen: the book and the limit of its build follow. */
+	static void settled(String build, String id, int n, double each, long at, boolean made, boolean counted) {
+		try { if (book.get().settle(build, id, n, each, at, made) && counted) BlueprintMod.shop.count(build, made ? n * each : -n * each); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); }
+		BlueprintMod.shop.outstanding();
+	}
 	/** The name of something that was ordered; an order from the console may be for a name nobody knows. */
 	private static String called(String id) { var i = net.minecraft.resources.Identifier.tryParse(id); return i == null || !BuiltInRegistries.ITEM.containsKey(i) ? id : name(id); }
 	/** A line of the server about an own order. */
 	static void heard(String line) {
-		try { OrderBook.Order o = book.get().told(line, Shop::called, System.currentTimeMillis()); if (o != null) CommandInbox.log("order for " + o.n + " " + called(o.item) + ": " + (o.open() ? "filled, to be fetched" : "over")); }
+		try { OrderBook.Order o = book.get().told(line, Shop::called, System.currentTimeMillis()); if (o != null) CommandInbox.log("order for " + o.n + " " + called(o.item) + ": " + (o.open() ? "filled, to be fetched" : "over")); if (o != null) BlueprintMod.shop.outstanding(); }
 		catch (java.io.IOException e) { BlueprintMod.LOG.warn("orders", e); }
 	}
 	/** Goes through the places where filled orders are kept. Costs nothing. */
@@ -179,7 +188,7 @@ public final class Shop {
 	double room() { double l = limit(); return l > 0 ? Math.max(0, l - spent()) : Double.POSITIVE_INFINITY; }
 	private Purse purse() { return purse(limit()); }
 	/** Counts on the loaded build, up to this sum. The place where it is written down stays the same to the end. */
-	private Purse purse(double most) { JsonObject b = build(true); return new Purse(most, spent()) { @Override protected void save() { if (b == null) throw new Shopper.Halt("there is no build to count the money for"); b.addProperty("spent", spent()); Shop.this.save(); } }; }
+	private Purse purse(double most) { JsonObject b = build(true); return new Purse(most, spent()) { private double told = spent(); @Override protected void save() { if (b == null) throw new Shopper.Halt("there is no build to count the money for"); /* only what this purse took: an order may have been counted beside it */ b.addProperty("spent", Math.max(0, (b.has("spent") ? b.get("spent").getAsDouble() : 0) + spent() - told)); told = spent(); Shop.this.save(); } }; }
 	/** forBuild: it counts on the limit of the loaded build as every purchase from the menu does, and takes no more than is left of that. Otherwise only the cap holds. */
 	private Purse purse(double cap, boolean forBuild) { double most = Math.max(0, cap); return forBuild ? purse(spent() + Math.min(most, room())) : new Purse(most, 0); }
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
@@ -190,7 +199,7 @@ public final class Shop {
 		begin(j); shopper = ordering(booking(new Shopper(hands, known, purse()), "shop"), 0); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); balance(shopper.balance, shopper); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
 	}
 	private String buying(Printer.Job j, List<Shopper.Wish> w) {
-		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); shopper.purse(purse()); shopper.highest = highest(); /* both may have changed since the list was made: a limit, a purchase while building */ Map<String, Integer> left = shopper.buy(w); balance(shopper.after, shopper); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
+		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); shopper.purse(purse()); shopper.highest = highest(); shopper.ordering = orders(); /* all may have changed since the list was made: a limit, a purchase while building, the switch for orders */ Map<String, Integer> left = shopper.buy(w); balance(shopper.after, shopper); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
 		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
 	}
 	/** For the local command inbox: check the balance using the same Shopper code the shop uses, without needing a blueprint. */
@@ -225,6 +234,7 @@ public final class Shop {
 				l.add((s.balance == null ? "Balance not seen" : "Balance: " + Shopper.money(s.balance)) + ", order cap " + Shopper.money(cap) + ": cap covers " + s.fitTotal + " / " + s.needTotal + " items for about " + Shopper.money(s.fitCost));
 				for (Shopper.Line x : priced) l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest())));
 				if (buy) {
+					if (forBuild) { double gone = p.spent() - had; p = purse(cap - gone, true); had = p.spent() - gone; s.purse(p); } // the balance may just have told how an earlier order ended
 					List<String> cut = new ArrayList<>(); List<Shopper.Wish> some = wishes;
 					if (share != null) { double most = share.cap(wishes, cap); if (most < cap && !forBuild) s.purse(p = purse(most, false)); some = share.cut(wishes, this::quote, cap, cut); }
 					Map<String, Integer> left = some.isEmpty() ? Map.of() : s.buy(some); balance(s.after, s);
