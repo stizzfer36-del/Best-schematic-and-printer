@@ -50,12 +50,14 @@ final class MarketActions {
     }
 	private static double price;
 	private static int exact;
+	/** The click that cannot be taken back, in the Journal; empty before it. Cancelled after it, the bag or the balance tells later whether it went through. */
+	private static String point = "";
 
 	private MarketActions() {}
 	private static int discarded;
     static void cancel(String reason){
         if(!busy())return;
-        kind=state=""; listing=ItemStack.EMPTY;insertMenu=null;wait=0; lastStatus="Cancelled: "+reason;
+        kind=state=point=""; listing=ItemStack.EMPTY;insertMenu=null;wait=0; lastStatus="Cancelled: "+reason;
     }
     static boolean busy() { return !kind.isEmpty(); }
 	static String status() { return lastStatus; }
@@ -67,6 +69,7 @@ final class MarketActions {
 	/** Every balance that is read goes into the book here. What it rose by just the price of a listing was that listing being sold. sure: that number is the balance and no guess, and nothing else is being sold just now. */
 	static synchronized void balance(double now, double step, boolean sure, String note) {
 		long at = System.currentTimeMillis();
+		if (sure) Journal.money(Minecraft.getInstance(), now, step); // what was cut off before it ended first
 		if (sure && !Workflow.selling()) for (Listings.Sale x : Listings.shown(Mind.ledger.all(), now, step, at)) sold(x, "the balance rose by it", at);
 		Mind.ledger.add(at, Ledger.Kind.BALANCE, "", 0, now, "", "", 0, note);
 	}
@@ -87,6 +90,7 @@ final class MarketActions {
 
 	static void order(String itemName, int amount, double price) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }
+		if (Journal.unsettled(Journal.ORDER, itemName)) { CommandInbox.log(lastStatus = "FAIL order: whether the last one for " + itemName + " went through is not known, read the balance first"); return; }
 		kind = "order"; state = "close"; MarketActions.itemName = itemName; MarketActions.amount = amount; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "order started " + amount + " x " + itemName + " at " + price;
 		CommandInbox.log(lastStatus);
 	}
@@ -95,6 +99,7 @@ final class MarketActions {
 	/** count: only a stack of just this size, for which the price was worked out; 0: the first one there is. */
 	static void ahList(String itemId, double price, int count) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }
+		Journal.goods(Minecraft.getInstance());
 		kind = "ahlist"; state = "close"; MarketActions.itemId = itemId; exact = count; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "ahlist started " + itemId + " at " + price;
 		CommandInbox.log(lastStatus);
 	}
@@ -103,7 +108,8 @@ final class MarketActions {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
 		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? Ledger.Kind.ORDER : Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
-		lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
+		if (ok) Journal.done(point, why); else if (why.startsWith("no ")) Journal.undone(point, why); // else it stays open: a refusal can be about something else
+		point = ""; lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
 	}
 
 	static void tick(Minecraft mc) {
@@ -173,7 +179,7 @@ final class MarketActions {
 			case "review_wait" -> {
 				if (++wait < 15) return; wait = 0;
 				if (mc.gui.screen() == null || !mc.gui.screen().getTitle().getString().equalsIgnoreCase("Review Order")) { done(mc, false, "Review Order dialog did not open"); return; }
-				startMsg = count();
+				startMsg = count(); point = Journal.order(itemName, amount, price);
 				if (!ScreenControl.clickButtonExact(mc, "Create Order")) { done(mc, false, "no Create Order button"); return; }
 				state = "create_wait"; wait = 0;
 			}
@@ -237,6 +243,7 @@ final class MarketActions {
 			case "continue_click" -> {
 				if (++wait < 3) return; wait = 0;
 				startMsg = count();
+				if (field(mc,"Type price",Sell.plain(price))) point = Journal.listing(mc, itemId, listing.getCount(), price);
 				if (!field(mc,"Type price",Sell.plain(price)) || !ScreenControl.clickButtonExact(mc, "Continue")) { done(mc, false, "no Continue button"); return; }
 				state = "listing_wait"; wait = 0;
 			}

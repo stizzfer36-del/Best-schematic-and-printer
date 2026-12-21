@@ -28,6 +28,8 @@ public final class StoreBook {
 		if (other) save();
 		return other;
 	}
+	/** Something was being moved when it was cut off: what is known of it says where to look, but it has to be looked at again. */
+	public synchronized void doubt(Cell at) { Chest c = all.get(at); if (c != null && c.at != 0) { c.at = 0; save(); } }
 	public synchronized void gone(Cell at) { if (all.remove(at) != null) save(); }
 	/** Null when it was never open. */
 	public synchronized Map<String, Integer> in(Cell at) { Chest c = all.get(at); return c == null ? null : Map.copyOf(c.items); }

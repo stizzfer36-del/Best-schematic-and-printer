@@ -33,7 +33,7 @@ final class Supply {
 	// the one screen that may be open: what came of our own click on a marked chest
 	private BlockPos opening, at; private int rows; private ContainerScreen open; private boolean vanished;
 
-	Supply(Printer printer, Printer.Job j) { this.printer = printer; this.j = j; mc = j.mc; marks = printer.supplies; own = counts(); }
+	Supply(Printer printer, Printer.Job j) { this.printer = printer; this.j = j; mc = j.mc; marks = printer.supplies; own = counts(); for (var o : Journal.open(Journal.CHEST)) { var c = Projects.pos(o.about()); if (c != null) book().doubt(Survival.cell(c)); Journal.done(o.id(), "it is opened again before anything is reckoned with it"); } }
 
 	// ---- marks ----
 	/** Chest, double chest or barrel. Trapped chests give power when opened, so they are left out. */
@@ -98,7 +98,8 @@ final class Supply {
 			return m;
 		});
 	}
-	private void saw(BlockPos c, Map<Item, Integer> now) { seen.put(c, now); book().saw(Survival.cell(c), ids(now), System.currentTimeMillis()); }
+	private void saw(BlockPos c, Map<Item, Integer> now) { seen.put(c, now); book().saw(Survival.cell(c), ids(now), System.currentTimeMillis()); if (c.equals(movingAt)) { Journal.done(moving, ""); movingAt = null; } }
+	/** Since the first piece that is moved at a chest and until its contents are read again, in the Journal. */ private String moving = ""; private BlockPos movingAt;
 	private void lost(BlockPos c, String why) { trouble.put(c, why); seen.remove(c); before.remove(c); if (why.contains("gone") || why.contains("taken away")) { book().gone(Survival.cell(c)); before.put(c, Map.of()); } }
 	private static Map<String, Integer> ids(Map<Item, Integer> m) { Map<String, Integer> r = new LinkedHashMap<>(); m.forEach((i, n) -> r.put(BlueprintAccounting.id(i), n)); return r; }
 	private boolean mayHave(Set<Item> ask) { if (unseen()) return true; for (Item i : ask) if (stock(i) > 0) return true; return false; }
@@ -335,7 +336,7 @@ final class Supply {
 	}
 	private int room(Item i) { int n = free() * max(i); for (ItemStack s : j.bag()) if (s.is(i)) n += Math.max(0, max(i) - s.getCount()); return n; }
 	/** The same request the game sends for a shift-click. */
-	private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
+	private void shift(ChestMenu m, int slot) { if (at != null && !at.equals(movingAt)) moving = Journal.chest(movingAt = at); j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
 	private void close() { Screen was = open; j.later(() -> { Screen s = open; open = null; if (s != null && mc.gui.screen() == s) mc.player.closeContainer(); }); j.until(() -> was == null || mc.gui.screen() != was, 2); }
 
 	/** Short of room: only what the Printer itself brought goes back, first what is not needed any more, then what is needed last. Never the player's own things. */

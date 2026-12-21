@@ -350,6 +350,7 @@ final class Tasks {
  }
  static void tick(Minecraft mc){
   Projects.tick(mc);
+  Journal.tick(mc);
   count(mc);
   if(soon!=null&&(mc.gui.screen()==null||Mind.now()-soonAt>40)){Runnable r=soon;soon=null;if(mc.gui.screen()==null&&mc.player!=null&&!BlueprintMod.busy())r.run();}
   if(!running||mc.player==null)return;
@@ -413,6 +414,7 @@ final class Tasks {
   String no=trade?Projects.trade(mc,t):null;
   if(trade&&no!=null){active=null;result=no;finish(t);return;}
   if(!trade&&!printer.errand(t.plan,j->alone(j,t))){active=null;running=false;status=printer.status;p.stopped(w);return;}
+  if(!trade)Journal.started(t.label(),null); // it is in the queue already: this only says where it was
   Mind.events.fire(Events.Type.TASK_STARTED,Mind.now(),t.label(),w.place,t.amount);
  }
  /** The job is over, or its first part is: books the result and leaves the rest to the next tick. */

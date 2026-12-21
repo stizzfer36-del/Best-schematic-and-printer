@@ -136,9 +136,9 @@ public final class Printer {
 	public boolean excavate() {
 		BlockPos a = BlueprintMod.cornerA, b = BlueprintMod.cornerB; if (on() || a == null || b == null) return false;
 		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return new Excavate(j).box(a, b); };
-		boolean ok = start(null, true); if (!ok) errand = null; return ok;
+		boolean ok = start(null, true); if (!ok) errand = null; else Journal.started("digging out a box", Journal.dig(a, b)); return ok;
 	}
-	public boolean start(Placement pl) { errand = null; return start(pl, false); }
+	public boolean start(Placement pl) { errand = null; if (!start(pl, false)) return false; Journal.started("building " + pl.bp.name, Journal.build(pl)); return true; }
 	/** Is this blueprint being worked on right now? */
 	boolean building(Placement p) { Job j = job; return j != null && p != null && j.pl == p; }
 	/** Brings a damaged building back to its blueprint: wrong blocks are taken out (only ground, or kinds the blueprint uses itself; see Repair), then everything missing is built. extras: also what stands in the blueprint's own air, because the player asked for it. */
@@ -217,7 +217,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		Journal.ended(why); Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -400,7 +400,7 @@ public final class Printer {
 			}
 			return null;
 		}
-		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { stopClock(); current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } } return p; }
+		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { stopClock(); current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } if (current != null) Journal.at(thing); } return p; }
 		/** Ticks of work on each thing in this run, blocks placed for it, and which are finished and told. Trips for material are not counted. */
 		private final Map<Things.Thing, Long> spent = new LinkedHashMap<>(); private final Map<Things.Thing, Integer> putIn = new HashMap<>(); private final Set<Things.Thing> toldDone = new HashSet<>(); private long clockAt;
 		/** It turns to another thing: the time goes to the old one, and everything that is whole now is told. */
@@ -429,7 +429,7 @@ public final class Printer {
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
-			wings(mc, true); status = end; if(Tasks.active!=null)Tasks.result=end; doing = ""; job = null; Planner.seen = null;
+			wings(mc, true); status = end; if(Tasks.active!=null)Tasks.result=end; doing = ""; job = null; Planner.seen = null; Journal.ended(end);
 			synchronized (lock) { workerTurn = false; lock.notifyAll(); }
 		}
 		private void waitTurn() {

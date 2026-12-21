@@ -72,7 +72,8 @@ final class Projects {
   home=pos(s.home);radius=Math.max(0,s.radius);free=Math.clamp(s.free,0,35);depth=s.depth;gap=Math.max(0,s.gap);tools=Math.clamp(s.tools,0,4);tryOut=s.tryOut;
   try{if(!s.speed.isEmpty())speed=Feel.Profile.valueOf(s.speed);if(!s.night.isEmpty())night=Chooser.Night.valueOf(s.night);}
   catch(IllegalArgumentException e){BlueprintMod.LOG.warn("task queue: {}",e.getMessage());}
-  if(!queue.isEmpty())status="Queue from last time. Press Run to go on"+(lost>0?" ("+lost+" could not be read)":"");
+  String cut=Journal.cutOff(mc);
+  if(!queue.isEmpty())status="Queue from last time. Press Run to go on"+(cut==null?"":". It was at "+cut)+(lost>0?" ("+lost+" could not be read)":"");
  }
 
  // ---- small conversions ----
@@ -335,8 +336,15 @@ final class Projects {
    }
    if(m.getSlot(2).getItem().is(result))j.survival.click(2,0,ContainerInput.QUICK_MOVE);
    if(!m.getSlot(0).getItem().isEmpty())j.survival.click(0,0,ContainerInput.QUICK_MOVE);
+   Survival.emptied(f);
   }finally{j.survival.close();}
   return true;
+ }
+ /** A job of the queue comes back for what this furnace makes. */
+ static boolean fetches(BlockPos f){
+  String at=text(f);
+  for(Task t:queue)for(Work w:t.project.works)if(w.kind.equals("SMELT")&&w.phase==1&&!w.over()&&w.place.equals(at))return true;
+  return false;
  }
  static String smelt(Printer.Job j,Task t){
   Work w=t.work;Item from=raw.get(t.item);boolean job=!t.project.plain;
@@ -351,6 +359,8 @@ final class Projects {
     w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;
     if(w.rounds>2){w.rounds=0;return "the furnace gave nothing three times";}
    }
+   int bag=j.count(t.item);
+   if(j.survival.recover()&&job)w.gained+=Math.max(0,j.count(t.item)-bag); // loaded, but it was cut off before the queue knew
    int want=job?t.amount-w.gained:t.goal-j.count(t.item);
    if(want<=0)return DONE;
    if(t.split){
@@ -723,6 +733,7 @@ final class Projects {
   return BlueprintMod.shop.remoteBalance()?null:"! "+String.join(" ",BlueprintMod.shop.answer);
  }
  private static String list(Minecraft mc,Task t){
+  Journal.goods(mc); // one that nobody saw end counts first
   Work w=t.work;
   int spare=Math.min(t.amount-w.gained,all(mc).getOrDefault(w.what,0)-others(null,w.what));
   if(!Economy.sellable(w.what))return "! "+w.what+" is never sold";
