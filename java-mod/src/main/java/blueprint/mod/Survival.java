@@ -68,7 +68,7 @@ final class Survival {
 		trees.add(p.immutable());return true;
 	}
 	boolean looksLikeTree(BlockPos p){
-		for(int y=0;y<12;y++){
+		for(int y=0;y<34;y++){ // jungle and spruce giants have their leaves far up
 			BlockPos q=p.above(y);
 			var s=j.sight.get(q);if(s!=null&&s.is(BlockTags.LEAVES))return true;
 			if(!j.level.getBlockState(q).is(BlockTags.LOGS))break;
@@ -135,7 +135,7 @@ final class Survival {
 		return false;
 	}
 	boolean explore(boolean woodSearch){
-		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||late(40+wayHome())||turnBack("explore",30,Rations.Work.GATHER))return false;
+		if(Gather.ready()||!g.free&&j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||late(40+wayHome())||turnBack("explore",30,Rations.Work.GATHER))return false;
 		g.lookAround(woodSearch?null:Items.WHEAT_SEEDS,woodSearch);var at=j.feet();visited.add(at);
 		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
 		double best=Double.NEGATIVE_INFINITY;BlockPos goal=null;String w=Recall.world(j);long now=System.currentTimeMillis();var land=Recall.terrain();
@@ -158,14 +158,14 @@ final class Survival {
 	}
 	/** Going further would leave too little for the way home: said once and taken as "no". */
 	private boolean turnBack(String doing,double next,Rations.Work work){
-		String why=Ready.turnBack(j,j.home,next,work);
+		String why=g.free?g.away(next):Ready.turnBack(j,j.home,next,work);
 		if(why==null)return false;
 		j.say("turn back",doing+": "+why);
 		return true;
 	}
 	boolean exploreFor(Item need){
 		if(need==null||!Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need))return false;
-		if(!j.survival.active||Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||turnBack("explore",30,Rations.Work.GATHER))return false;
+		if(!j.survival.active||Gather.ready()||!g.free&&j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||turnBack("explore",30,Rations.Work.GATHER))return false;
 		g.lookAround(need,false);var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
 		for(var p:f.prev.keySet()){
 			if(p.getY()>=at.getY()-3||f.cost.get(p)>55||p.distManhattan(j.home)>80||visited.contains(p)||!g.ground(p))continue;
@@ -819,6 +819,11 @@ final class Survival {
 		// the places first: setting one up takes wood or stone, and then the plan is made again
 		if(p.at(Cookbook.At.TABLE)&&!bench()||p.at(Cookbook.At.FURNACE)&&!stove())return false;
 		if(!before.equals(bag()))p=plan(want);
+		if(outerWood(goal,p)){ // tools, sticks and tables may be of any wood: the tree that stands nearest
+			int more=0;for(var e:p.raw().entrySet())if(new ItemStack(BlueprintAccounting.item(e.getKey())).is(ItemTags.LOGS))more+=e.getValue();
+			if(!g.wood(g.logs()+more)){goal.keySet().forEach(it->dry.add(id(it)));return false;}
+			seenLogs=null;p=plan(want);
+		}
 		if(!p.steps().isEmpty())j.say("craft plan",p.steps()+(p.raw().isEmpty()?"":", to get first: "+p.raw()));
 		String hold="plan"+deep;
 		List<Kitchen.Act> acts=Kitchen.acts(p);
@@ -851,6 +856,18 @@ final class Survival {
 		}
 		if(cooking!=null&&p.steps().stream().anyMatch(s->s.out().equals(id(cookingResult))))take();
 		return again||!before.equals(bag());
+	}
+	/** Things that come out the same from any wood. */
+	private static final Set<Item> ANY_WOOD=Set.of(Items.CRAFTING_TABLE,Items.STICK,Items.CHEST,Items.WOODEN_AXE,Items.WOODEN_PICKAXE,Items.WOODEN_SHOVEL,Items.WOODEN_SWORD,Items.WOODEN_HOE,
+		Items.STONE_AXE,Items.STONE_PICKAXE,Items.STONE_SHOVEL,Items.STONE_SWORD,Items.STONE_HOE,Items.IRON_AXE,Items.IRON_PICKAXE,Items.IRON_SHOVEL,Items.IRON_SWORD,Items.IRON_HOE,Items.DIAMOND_AXE,Items.DIAMOND_PICKAXE,Items.DIAMOND_SWORD);
+	/** The plan wants logs of a kind that is neither in view nor in a chest, for things that any wood will do for. */
+	private boolean outerWood(Map<Item,Integer> goal,Kitchen.Plan p){
+		if(!active||!ANY_WOOD.containsAll(goal.keySet()))return false;
+		for(String i:p.raw().keySet()){
+			Item it=BlueprintAccounting.item(i);
+			if(new ItemStack(it).is(ItemTags.LOGS)&&stored(it)==0&&g.candidates(it,false).isEmpty())return true;
+		}
+		return false;
 	}
 	private static boolean table(Kitchen.Act a){return a.what()==Kitchen.Do.CRAFT&&a.step().recipe().at()==Cookbook.At.TABLE;}
 	/** What the rest of the plan will use is not burned or crafted into a table meanwhile. */
@@ -1291,7 +1308,7 @@ final class Survival {
 		return goal.isEmpty()||make(goal);
 	}
 	/** Axe and pickaxe, up to stone. */
-	private void tools(){
+	void tools(){
 		if(j.find(i->i.is(ItemTags.AXES)&&!Care.worn(i))<0)fresh(Items.WOODEN_AXE);
 		boolean good=pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE),axe=pick(Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE,Items.NETHERITE_AXE);
 		if(!good&&(pick(Items.WOODEN_PICKAXE)||fresh(Items.WOODEN_PICKAXE))){
@@ -1335,6 +1352,32 @@ final class Survival {
 		Map<Item,Integer> gives=Plot.recoverable(j.level,j.pl,s->!s.requiresCorrectToolForDrops()||j.miner.pick.tool(s)>=0,j::breathe),rest=new LinkedHashMap<>();
 		bill.forEach((it,k)->{int left=k-gives.getOrDefault(it,0);if(left>0)rest.put(it,left);});
 		return rest;
+	}
+	/** How well off it is: the pickaxe first, then food and wood. */
+	private int means(){
+		int t=pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)?4:pick(Items.IRON_PICKAXE)?3:pick(Items.STONE_PICKAXE)?2:pick(Items.WOODEN_PICKAXE)?1:0;
+		return t*1000+(foods().isEmpty()?0:500)+Math.min(64,g.logs())+Math.min(64,j.count(Items.COBBLESTONE)+j.count(Items.RAW_IRON)+j.count(Items.IRON_INGOT));
+	}
+	/** Survive, wherever it stands: wood, tools, food and a safe night. What is not here is looked for further on, from each new place again. A marked box does not hold it back. */
+	String survive(){
+		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
+		BlockPos a=Gather.a,b=Gather.b;Gather.a=Gather.b=null;
+		String end="";g.free=true;
+		try{
+			for(int round=0,idle=0;round<16&&idle<4&&!j.dead;round++){
+				j.home=j.feet();g.fresh();
+				if(darkUnsafe()&&!g.shelter())j.say("survive","no shelter to be had here, going on");
+				int had=means();
+				end=run();
+				if(!end.startsWith("Local survey done"))return end;
+				if(foods().isEmpty()&&!huntFood(true)&&!(g.toHerd()&&huntFood(true)))packFood(Rations.Work.GATHER,180,30,true);
+				j.eat();
+				if(pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)&&!foods().isEmpty())break;
+				idle=means()>had?0:idle+1;
+				if(idle>0&&idle<4){j.say("survive","nothing new here, on to other ground ("+idle+" of 3)");if(!explore(!pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE)))explore(true);}
+			}
+			return end;
+		}finally{g.free=false;if(!j.dead||j.mc.level==j.level){Gather.a=a;Gather.b=b;}}
 	}
 	String run(){
 		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";

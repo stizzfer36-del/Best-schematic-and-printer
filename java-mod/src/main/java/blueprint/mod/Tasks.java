@@ -139,6 +139,7 @@ final class Tasks {
    return plan;
   }
   String label(){
+   if(anyWood(this))return kind+" Wood (any kind) "+amount+(reps>1?" x"+reps:"");
    if(kind==Kind.PROJECT)return project+" "+project.done()+"/"+project.works.size()+(project.over()&&!project.ok()?" (stopped)":"");
    if(work!=null&&!project.plain)return work.toString();
    String name=item!=null?new ItemStack(item).getHoverName().getString():spot!=null?spot.toString():"";
@@ -329,13 +330,15 @@ final class Tasks {
    throw j.end("Queue tool restriction");
   if(free>0&&j.bag().stream().filter(ItemStack::isEmpty).count()<=free)throw j.end("Reserved slots reached");
  }
+ /** The player's own "gather logs": wood is wood. What a project gathers for a blueprint stays the kind that the blueprint shows. */
+ static boolean anyWood(Task t){return t.kind==Kind.GATHER&&t.item!=null&&(t.project==null||t.project.plain)&&new ItemStack(t.item).is(net.minecraft.tags.ItemTags.LOGS);}
  static int count(Task t,Minecraft mc){
   if(t.kind==Kind.EXPLORE)return (int)dist(mc.player.blockPosition(),t.origin);
   if(t.kind==Kind.HOME)return (int)dist(mc.player.blockPosition(),home);
   if(t.kind==Kind.BUILD)return printer.placed;
   int n=0;
   for(var s:mc.player.getInventory().getNonEquipmentItems())
-   if(!s.isEmpty()&&(t.kind==Kind.FOOD?Care.plain(s)&&Care.worth(s,16,0)>0:t.item!=null&&s.is(t.item)))n+=s.getCount();
+   if(!s.isEmpty()&&(t.kind==Kind.FOOD?Care.plain(s)&&Care.worth(s,16,0)>0:t.item!=null&&(s.is(t.item)||anyWood(t)&&s.is(net.minecraft.tags.ItemTags.LOGS))))n+=s.getCount();
   return n;
  }
  static String hud(){
@@ -483,14 +486,15 @@ final class Tasks {
   status=queue.stream().filter(t->t.project.over()&&!t.project.ok()).findFirst().map(t->t.project+" stopped. "+t.project.trouble()).orElse("Queue complete"+(said.isEmpty()?"":". "+said));
  }
  /** The box between the dig points is for the player's own tasks: while it is marked, nothing outside of it is gathered. Projects carry their own places, so it is out of the way as long as one of their jobs runs. */
- private static String alone(Printer.Job j,Task t){
+ private static String alone(Printer.Job j,Task t){ // the player's own gathering is free of it too: it takes what is nearest, wherever that is
   Projects.holdOnce(j);
-  if(t.project.plain)return run(j,t);
+  if(t.project.plain&&!FREE.contains(t.kind))return run(j,t);
   BlockPos a=Gather.a,b=Gather.b;
   Gather.a=Gather.b=null;
   try{return run(j,t);}
   finally{if(!j.dead||j.mc.level==j.level){Gather.a=a;Gather.b=b;}}
  }
+ private static final Set<Kind> FREE=Set.of(Kind.GATHER,Kind.FOOD,Kind.CRAFT,Kind.UPGRADE);
  static String run(Printer.Job j,Task t){
   j.shopping=j.caring=false;j.home=j.feet();
   boolean job=!t.project.plain;
@@ -533,12 +537,15 @@ final class Tasks {
     try{
      if(t.kind==Kind.EXPLORE)ok=explore(j,t);
      else{
+      boolean free=t.project.plain&&radius==0&&FREE.contains(t.kind);int dry=0;j.gather.free=free;
+      if(free&&t.kind==Kind.GATHER&&(Gather.stone.contains(t.item)||Ore.of(t.item)!=null))j.survival.tools(); // rock needs a pickaxe
       for(int i=0;i<256;i++){
        int before=count(t,j.mc);if(before>=t.goal)break;
        int n=Math.min(t.goal,before+64);
        switch(t.kind){
         case FOOD -> {if(!j.survival.huntFood(true)&&!(j.gather.toHerd()&&j.survival.huntFood(true)))j.survival.supply(Items.BREAD,j.count(Items.BREAD)+Math.min(8,t.goal-before));}
         case GATHER -> {
+         if(anyWood(t)){j.survival.trees.addAll(t.trunk);j.gather.wood(n);t.trunk.addAll(j.survival.trees);break;}
          if(new ItemStack(t.item).is(net.minecraft.tags.ItemTags.LOGS)){
           j.survival.trees.addAll(t.trunk);
           j.gather.lookAround(t.item,false);
@@ -564,7 +571,9 @@ final class Tasks {
         }
         default -> j.survival.supply(t.item,n);
        }
-       if(count(t,j.mc)<=before)break;
+       if(count(t,j.mc)>before)dry=0;
+       else if(!free||++dry>3)break;
+       else{j.say("not here","on to other ground ("+dry+" of 3)");j.gather.shelter();j.survival.explore(anyWood(t));j.home=j.feet();j.gather.fresh();} // and from there again
       }
       ok=count(t,j.mc)>=t.goal;
      }

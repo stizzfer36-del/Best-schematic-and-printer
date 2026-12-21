@@ -69,7 +69,7 @@ final class HudPanel {
 		if (!known || mc.gui.screen() != null && !on || mc.getDebugOverlay().showDebugScreen()) return;
 		Font f = mc.font; int sw = g.guiWidth(), sh = g.guiHeight(), w = Math.min(190, sw / 2 - 12), in = w - 2 * PAD, most = sh / 2 - 14; // clear of the crosshair, and of the chat below it
 		List<Text> text = new ArrayList<>(); for (Text t : lines) { String s = t.s; if (f.width(s) > in && text.size() < 4) { String a = f.plainSubstrByWidth(s, in); int k = a.lastIndexOf(' '); if (k > 0) a = a.substring(0, k); text.add(new Text(a, t.color)); s = s.substring(a.length()).trim(); } text.add(new Text(cut(f, s, in), t.color)); }
-		int fixed = 2 * PAD + 12 + (of == null ? 0 : 13) + (on ? 11 : 0), want = needs.isEmpty() ? 0 : icons.isEmpty() ? LINE : LINE + 19; while (text.size() > 1 && fixed + want + text.size() * LINE > most) text.removeLast();
+		String talk = on || Tasks.running ? Talk.line() : null; if (talk != null) text.add(0, new Text(talk, talk.startsWith("L") ? 0xFFFF8F92 : 0xFF8FE08F)); int fixed = 2 * PAD + 12 + (of == null ? 0 : 13) + (on ? 11 : 0), want = needs.isEmpty() ? 0 : icons.isEmpty() ? LINE : LINE + 19; while (text.size() > 1 && fixed + want + text.size() * LINE > most) text.removeLast();
 		int h = fixed + text.size() * LINE + want, x = 4, y = 4; g.fill(x, y, x + w, y + h, 0xA8101418); g.fill(x, y, x + w, y + 14, on ? 0xE0B02A18 : 0xC02A3440); g.outline(x, y, w, h, 0x50FFFFFF);
 		int r = right.isEmpty() ? 0 : f.width(right) + 6; g.text(f, cut(f, head, in - r), x + PAD, y + 3, WHITE); if (r > 0) { g.fill(x + w - r - 2, y + 2, x + w - 2, y + 13, 0xFFFFFFFF); g.text(f, right, x + w - r + 1, y + 4, 0xFF801408, false); }
 		y += 17; x += PAD;

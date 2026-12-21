@@ -116,7 +116,7 @@ public final class Printer {
 		if(on())return false;
 		errand=j->{
 			j.shopping=false; j.caring=false; j.home=j.feet(); j.survival.active=true; Planner.seen=j.sight::knows;
-			return j.survival.run();
+			return plan==null?j.survival.survive():j.survival.run();
 		};
 		boolean ok=start(plan,plan==null); if(!ok)errand=null;return ok;
 	}
@@ -141,6 +141,10 @@ public final class Printer {
 		boolean ok = start(null, true); if (!ok) errand = null; else Journal.started("digging out a box", Journal.dig(a, b)); return ok;
 	}
 	public boolean start(Placement pl) { errand = null; if (!start(pl, false)) return false; Journal.started("building " + pl.bp.name, Journal.build(pl)); return true; }
+	/** Does the mod itself hold this key down? */
+	boolean holds(KeyMapping k) { Job j = job; return j != null && j.held.contains(k); }
+	/** The decisions so far into their file. On the game thread, while the worker is parked. */
+	void flushNotes() { Job j = job; if (j != null) j.writeNotes(); }
 	/** Is this blueprint being worked on right now? */
 	boolean building(Placement p) { Job j = job; return j != null && p != null && j.pl == p; }
 	/** Brings a damaged building back to its blueprint: wrong blocks are taken out (only ground, or kinds the blueprint uses itself; see Repair), then everything missing is built. extras: also what stands in the blueprint's own air, because the player asked for it. */

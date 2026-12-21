@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Talk</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;background:#12161c;color:#e9eef5;font:18px/1.4 system-ui,sans-serif;text-align:center;-webkit-user-select:none;user-select:none}
+#dot{width:min(56vw,260px);aspect-ratio:1;border-radius:50%;border:10px solid #34404f;background:#1b222c;transition:background .1s,border-color .1s;box-shadow:0 0 0 calc(var(--v,0)*46px) #e5484d33}
+body.ready #dot{border-color:#3fae6b}body.on #dot{background:#e5484d;border-color:#ff8f92}body.sent #dot{background:#3fae6b;border-color:#8fe0ae}
+h1{margin:0;font-size:30px}p{margin:0;color:#a9b5c4;max-width:22em}
+button{font:600 20px system-ui;padding:16px 28px;border:0;border-radius:12px;background:#3fae6b;color:#08130c}button[hidden]{display:none}
+</style></head><body><div id="dot"></div><h1 id="big" aria-live="polite">Asking for the microphone</h1><p id="small">Press Allow when your phone asks.</p><button id="go" hidden>Turn on</button>
+<script>
+const RATE=16000,LEAD=1.5,$=i=>document.getElementById(i),phone=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+let ctx,stream,seen=-1,rec=null,ring=[],ringN=0,wake,waiting=false,step=1,pos=0,last=0;
+const show=(c,b,s)=>{document.body.className=c;$('big').textContent=b;$('small').textContent=s};
+const post=(p,body)=>fetch(p+(p.includes('?')?'&':'?')+'phone='+phone,{method:'POST',headers:{'X-Talk':'1'},body});
+const idle=()=>show('ready','Ready','Hold Space on the PC while the mod is running, and talk.');
+async function awake(){try{if(document.visibilityState==='visible'&&(!wake||wake.released))wake=await navigator.wakeLock.request('screen')}catch{}}
+function sound(f){ // from the phone's own rate to 16 kHz, 16 bit
+  const n=[];for(;pos<f.length;pos+=step){const i=Math.floor(pos),t=pos-i,a=i?f[i-1]:last,v=a+(f[i]-a)*t;n.push(Math.max(-1,Math.min(1,v))*32767)}pos-=f.length;last=f[f.length-1];
+  const o=Int16Array.from(n);let m=0;for(const v of o)m=Math.max(m,Math.abs(v));$('dot').style.setProperty('--v',rec?Math.min(1,m/16000):0);
+  if(rec&&!rec.closing){rec.part.push(o);rec.n+=o.length;if(rec.n>=RATE/4)cut(rec)}
+  ring.push(o);ringN+=o.length;while(ringN-ring[0].length>RATE*LEAD)ringN-=ring.shift().length;
+}
+function cut(r){if(!r.n)return;const a=new Int16Array(r.n);let k=0;for(const p of r.part){a.set(p,k);k+=p.length}r.part=[];r.n=0;r.queue.push(a);pump(r)}
+async function pump(r){if(r.busy)return;r.busy=true;while(r.queue.length){try{const a=await(await post(`/sound?id=${r.id}&n=${r.k}&lead=${r.lead}`,r.queue[0])).json();if(!a.ok){r.lost=true;r.queue=[];break}r.queue.shift();r.k++}catch{await new Promise(d=>setTimeout(d,300))}}
+  r.busy=false;if(r.closing&&!r.queue.length&&!r.over){r.over=true;try{await post('/end?id='+r.id)}catch{}if(rec===r){rec=null;show('sent',r.lost?'Cut short':'Sent',r.lost?'The PC stopped taking it. Try again.':'Your PC has it.');setTimeout(()=>{if(!rec)idle()},1600)}}}
+function begin(id){const lead=Math.round(ringN*1000/RATE);rec={id,part:[...ring],n:ringN,queue:[],k:0,lead};show('on','Listening','Say what is good, what is bad and what it should do. Let go of Space to send.');navigator.vibrate?.(40);cut(rec)}
+function end(){const r=rec;if(!r||r.closing)return;setTimeout(()=>{r.closing=true;cut(r);pump(r)},250)} // the last word
+async function wait(){if(waiting)return;waiting=true;for(;;){try{const s=await(await post('/wait?seen='+seen)).json();
+  if(s.other){show('','Open somewhere else','Another phone or tab took over. Reload to use this one.');waiting=false;return}
+  seen=s.seq;if(s.on&&(!rec||rec.id!==s.id))begin(s.id);else if(!s.on)end()}catch{show('','No connection','Is Minecraft running, and is this phone on the same Wi-Fi?');await new Promise(d=>setTimeout(d,1000));try{await post('/ready');seen=-1;if(!rec)idle()}catch{}}}}
+async function start(){
+  $('go').hidden=true;
+  try{stream??=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){show('','No microphone',e.name==='NotAllowedError'?'Allow the microphone for this page, then press the button.':'This phone gave no microphone ('+e.name+').');$('go').hidden=false;return}
+  ctx??=new AudioContext();if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise(d=>setTimeout(d,500))]);
+  if(ctx.state!=='running'){show('','Tap once','Then it listens by itself every time.');$('go').hidden=false;return}
+  if(!ctx.tap){step=ctx.sampleRate/RATE;await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob(['registerProcessor("t",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.k=0}process(i){const c=i[0][0];if(c)for(const v of c){this.b[this.k++]=v;if(this.k===1024){this.port.postMessage(this.b.slice());this.k=0}}return true}})'],{type:'text/javascript'})));
+    ctx.tap=new AudioWorkletNode(ctx,'t');ctx.tap.port.onmessage=e=>sound(e.data);ctx.createMediaStreamSource(stream).connect(ctx.tap);const z=ctx.createGain();z.gain.value=0;ctx.tap.connect(z).connect(ctx.destination)}
+  awake();try{await post('/ready')}catch{}idle();wait();
+}
+$('go').onclick=start;document.addEventListener('visibilitychange',()=>{awake();if(document.visibilityState==='visible'&&ctx&&ctx.state!=='running')ctx.resume().catch(()=>{})});start();
+</script></body></html>

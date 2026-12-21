@@ -59,6 +59,11 @@ public class ModTest implements FabricClientGameTest {
 					importIt("tiny.nbt",false); menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
 					new blueprint.mod.GatherCheck(ctx,w,this::check).run();
 				}
+			} else if (TEST.equals("wood")) {
+				try (TestSingleplayerContext w = world()) {
+					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					if (!env("BP_PART", "").equals("talk")) new blueprint.mod.WoodCheck(ctx, w, this::check).run(env("BP_PART", "")); if (System.getProperty("blueprint.talk.port") != null) new blueprint.mod.TalkCheck(ctx, w, this::check).run();
+				}
 			} else if (TEST.equals("newest")) {
 				newest(env("BP_PART", ""));
 			} else if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client

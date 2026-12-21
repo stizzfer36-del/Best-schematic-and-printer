@@ -182,10 +182,18 @@ final class Gather {
 		var o=new com.google.gson.JsonObject();var me=j.mc.player;o.addProperty("broke",Recall.at(p));o.addProperty("id",id);o.addProperty("x",me.getX());o.addProperty("y",me.getY());o.addProperty("z",me.getZ());o.addProperty("yaw",me.getYRot());o.addProperty("pitch",me.getXRot());j.chose(o);
 	}
 	/** So near it is at home. */ private static final int HOME=12;
+	/** Nowhere to go back to: Survive and the player's own gathering live where they stand. Hunger is then a reason to go on and look for food, not to stop; only the night and a full bag count. */
+	boolean free;
+	String away(double next){
+		j.home=j.feet();
+		if(j.bag().stream().noneMatch(ItemStack::isEmpty))return "the bag is full";
+		return j.level.canSeeSky(j.feet())&&!Daylight.go(j.survival.time(),j.survival.sky(),next)?"it gets dark outside":null;
+	}
 	/** It came home because something ran out, and still lacks it. */ private String lacks;private long lackedAt=-9999;private boolean settling;
 	/** Reason to go home before something runs out, or null. need: what it is out for (food may be got close by also when there is none left); next: seconds until this is asked again. At home there is nothing to turn back from, but it does not go out again for as long as it lacks what it came back for. */
 	private String turnBack(BlockPos home,Item need,double next){
 		if(home==null||settling||Ready.off)return null;
+		if(free)return away(next);
 		int far=j.feet().distManhattan(home);
 		if(need!=null&&far<=48&&(need==Items.WHEAT||Care.plain(new ItemStack(need))))return null;
 		if(far>HOME){
@@ -498,14 +506,33 @@ final class Gather {
 		}
 		return true;
 	}
+	/** Where to stand for this drop: on it, or beside it where there is no room on it (under the rest of a trunk): a drop is taken from one block away. The nearest first. */
+	private List<BlockPos> beside(net.minecraft.world.entity.Entity e,Planner.Flood f){
+		List<BlockPos> l=new ArrayList<>();BlockPos at=e.blockPosition();
+		if(ground(at)&&(f==null||f.contains(at)))l.add(at);
+		List<BlockPos> round=new ArrayList<>();
+		for(int dy:new int[]{0,-1})for(Direction d:Direction.Plane.HORIZONTAL){BlockPos q=at.relative(d).above(dy);if(ground(q)&&(f==null||f.contains(q)))round.add(q);}
+		if(f!=null)round.sort(Comparator.comparingInt(f.cost::get));
+		l.addAll(round);return l;
+	}
+	private boolean fetch(net.minecraft.world.entity.Entity e,Planner.Flood f){
+		for(BlockPos q:beside(e,f)){
+			if(!q.equals(j.feet())&&!walk(q,f.from.equals(j.feet())?f:Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe)))continue;
+			if(j.until(()->!e.isAlive(),6))return true;
+			// one step further towards it, up to the block that is in the way
+			var o=e.position();
+			for(int n=0;n<8&&e.isAlive()&&!j.dead;n++){var me=j.mc.player.position();if(Math.hypot(o.x-me.x,o.z-me.z)<.35)break;j.steer(o.x-me.x,o.z-me.z,false);j.tick();}
+			j.halt();
+			if(j.until(()->!e.isAlive(),4))return true;
+		}
+		return !e.isAlive();
+	}
 	void sweep(Item need){
 		var l=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(16));
 		l.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
 		for(var e:l){
 			if(!e.isAlive()||!e.getItem().is(need))continue;
-			var q=e.blockPosition();if(!ground(q))continue;
-			var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
-			if(walk(q,f))j.until(()->!e.isAlive(),6);
+			fetch(e,Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe));
 		}
 	}
 	boolean collect(BlockPos p){
@@ -528,12 +555,7 @@ final class Gather {
 			{var d=items.getFirst().position().subtract(j.mc.player.getEyePosition());j.turn((float)Printer.Job.yaw(d.x,d.z),(float)Printer.Job.pitch(d),30,3);j.tick();} // where it fell: looked at, so that the ground there is known
 			boolean moved=false;var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
 			for(var e:items){
-				BlockPos q=e.blockPosition();
-				if(!ground(q)){
-					for(Direction d:Direction.Plane.HORIZONTAL)if(ground(q.relative(d))){q=q.relative(d);break;}
-					if(!ground(q))continue;
-				}
-				if(walk(q,f)){j.until(()->!e.isAlive(),5);moved=true;break;}
+				if(fetch(e,f)){moved=true;break;}
 			}
 			if(!moved)break;
 		}
@@ -758,9 +780,9 @@ final class Gather {
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=high){there=true;return "";}
 				String stop=enough==null?turnBack(home,null,15):enough.get();if(stop!=null){if(enough==null)backHome();return stop;}
 				if(enough==null&&night()&&!shelter())return "it is dark outside and there is no shelter";
-				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),enough==null?Recall.daylight(j):1e9,j.miner.pick.plugCount()>=10,pace(),1000);
+				if(!free){var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),enough==null?Recall.daylight(j):1e9,j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
-				if(limit.blocks()<=0)return limit.why();
+				if(limit.blocks()<=0)return limit.why();}
 				var f=Planner.flood(j.level,me,me,32,null,1,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;var old=stuck>1?List.<Ambush.Spot>of():j.miner.perils.avoidable(me,goal); // no other way on: through it
 				for(BlockPos q:f.prev.keySet()){
 					if(bad.contains(q)||f.cost.get(q)<3||f.cost.get(q)>60)continue;
@@ -804,7 +826,7 @@ final class Gather {
 		j.say("shelter","for the night");List<BlockPos> walls=null;
 		var f=Planner.flood(j.level,j.feet(),j.feet(),24,null,1,j::breathe);BlockPos roof=null;
 		for(BlockPos q:f.prev.keySet())if(f.cost.get(q)<=40&&(roof==null||f.cost.get(q)<f.cost.get(roof))&&!j.level.canSeeSky(q)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,q)>=8&&ground(q))roof=q;
-		if(roof==null||!walk(roof,f)){walls=wallIn();if(walls==null)return false;}
+		if(roof==null||!walk(roof,f)){walls=wallIn();if(walls==null)walls=burrow();if(walls==null)return false;}
 		j.releaseAll();
 		try{for(int n=0;n<14000&&j.level.isDarkOutside();n++){j.tick();if(n%200==199){j.eat();j.releaseAll();}}}
 		finally{if(walls!=null&&!j.dead)open(walls);}
@@ -822,6 +844,46 @@ final class Gather {
 		if(shut){j.say("walled in",put.size()+" blocks");return put;}
 		j.say("no shelter",j.miner.pick.why);open(put);return null;
 	}
+	/** Nothing to build walls with: a short stair into the ground, shut behind it with what came out. Soil goes by hand. Null: not possible here; it stands where it got to. */
+	private List<BlockPos> burrow(){
+		if(!j.mc.player.onGround())return null;
+		var pick=j.miner.pick;BlockPos start=j.feet();
+		for(Direction d:Direction.Plane.HORIZONTAL){
+			if(j.feet().distManhattan(start)>1)break;
+			for(int k=0;k<8;k++){
+				BlockPos me=j.feet(),to=me.relative(d).below();
+				boolean ok=true;
+				for(BlockPos q:List.of(to.above(2),to.above(),to))ok&=diggable(q);
+				var floor=j.level.getBlockState(to.below());
+				if(!ok||floor.getCollisionShape(j.level,to.below()).isEmpty()||!floor.getFluidState().isEmpty()){pick.why="no soil to dig into";break;}
+				for(BlockPos q:List.of(to.above(2),to.above(),to))if(ok&&!j.level.getBlockState(q).isAir()){ok=pick.cut(q);if(ok&&pick.leak(q)!=null){pick.calm(q);ok=false;}}
+				if(!ok)break;
+				j.sight.touch(to.below());
+				if(!walk(to,Planner.flood(j.level,me,me,6,null,1,j::breathe)))break;
+				dropped(to,4);
+				BlockPos back=to.relative(d.getOpposite()),low=back.above(),high=back.above(2);
+				if(!roofed(to)||pick.plugCount()<2)continue;
+				List<BlockPos> put=new ArrayList<>();
+				if(wall(low,put)&&wall(high,put)){j.say("dug in",to.toShortString());return put;}
+				open(put);
+			}
+		}
+		j.say("no shelter","digging in: "+pick.why);return null;
+	}
+	/** Air, or natural ground that comes out with what is in the bag and is nobody's. */
+	private boolean diggable(BlockPos q){
+		var b=j.level.getBlockState(q);
+		if(!b.getFluidState().isEmpty()||j.want.containsKey(q)||j.level.getBlockEntity(q)!=null)return false;
+		if(b.getCollisionShape(j.level,q).isEmpty())return true;
+		return Pick.NATURAL.contains(b.getBlock())&&!made(q)&&j.miner.pick.tool(b)>=0;
+	}
+	/** Rock or soil over the head of this stair and on its other three sides. */
+	private boolean roofed(BlockPos c){
+		if(j.level.canSeeSky(c)||!full(c.above(3))||!full(c.below()))return false;
+		int open=0;for(int y=0;y<3;y++)for(Direction d:Direction.Plane.HORIZONTAL)if(!full(c.above(y).relative(d)))open++;
+		return open==2; // only the way it came
+	}
+	private boolean full(BlockPos p){return j.level.getBlockState(p).isCollisionShapeFullBlock(j.level,p);}
 	private boolean wall(BlockPos p,List<BlockPos> put){
 		if(!j.level.getBlockState(p).getCollisionShape(j.level,p).isEmpty())return true;
 		if(!j.miner.pick.put(p))return false;
@@ -843,7 +905,7 @@ final class Gather {
 			String no=journey(at,8);
 			if(!no.isEmpty()){j.say("not reached",no);continue;}
 			lookAround(need,false);
-			if(Recall.still(j,p)&&!candidates(need,false).isEmpty())return true;
+			if(anyWood?inView(need):Recall.still(j,p)&&!candidates(need,false).isEmpty())return true;
 		}
 		return false;
 	}
@@ -856,7 +918,7 @@ final class Gather {
 		boolean fence=Tasks.active!=null&&Tasks.radius>0&&Tasks.home!=null;BlockPos centre=fence?Tasks.home:home;
 		while(looks>0&&turnBack(home,need,30)==null&&j.bag().stream().anyMatch(ItemStack::isEmpty)){
 			looks--;long now=System.currentTimeMillis();
-			double far=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),200).blocks()*.8;
+			double far=free?160:Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),200).blocks()*.8;
 			var to=land.next(w,id,Recall.cell(j.feet()),Recall.cell(centre),fence?Math.min(far,Tasks.radius-16):far,pace(),want,Mind.meter.seconds(skill(need),id,1,3),c->m.dangerNear(w,c,24,now),now);
 			if(to==null)return false;
 			BlockPos at=Recall.pos(to.at());j.say("look further",id+" at "+at.toShortString()+": "+to.why());
@@ -870,7 +932,7 @@ final class Gather {
 			lookAround(need,false);
 			if(there)land.looked(w,to.at(),j.level.getBiome(at).getRegisteredName(),System.currentTimeMillis()); // it was there, however little could be seen
 			Recall.survey(j,true);
-			if(!candidates(need,false).isEmpty())return true;
+			if(inView(need))return true;
 		}
 		return false;
 	}
@@ -949,6 +1011,65 @@ final class Gather {
 		for(Item i:BuiltInRegistries.ITEM)if(BuiltInRegistries.ITEM.getKey(i).toString().equals("minecraft:"+name))return i;
 		return null;
 	}
+	// ---- wood is wood: any kind will do ----
+	private static boolean log(ItemStack s){return !s.isEmpty()&&s.is(ItemTags.LOGS);}
+	/** Logs of all kinds in the bag. */
+	int logs(){int n=0;for(ItemStack s:j.bag())if(log(s))n+=s.getCount();return n;}
+	/** While wood of any kind is looked for: a tree of another kind on the way is as good. */
+	private boolean anyWood;
+	private boolean inView(Item need){return !candidates(need,false).isEmpty()||anyWood&&!candidates(null,true).isEmpty();}
+	/** Logs of whatever kind stands nearest, until there are so many in the bag, all kinds together. What lies about is picked up first; when no tree is in view it goes on to where one is known or likely. */
+	boolean wood(int total){
+		if(logs()>=total)return true;
+		boolean was=anyWood,had=bulk;anyWood=bulk=true;looks=4;
+		try{
+			Set<Item> poor=new HashSet<>();int dry=0;
+			for(int n=0;n<256&&dry<4&&!j.dead;n++){
+				if(logs()>=total)return true;
+				int before=logs();
+				for(Item k:lyingLogs())sweep(k);
+				if(logs()>before)continue;
+				if(candidates(null,true).isEmpty())lookAround(null,true);
+				Map<Item,Integer> kinds=new LinkedHashMap<>(); // the nearest first
+				for(BlockPos p:candidates(null,true))kinds.merge(drop(j.level.getBlockState(p)),1,Integer::sum);
+				kinds.keySet().removeAll(poor);
+				if(!kinds.isEmpty()){
+					var e=kinds.entrySet().iterator().next();int stood=candidates(null,true).size();
+					obtain(e.getKey(),j.count(e.getKey())+Math.min(Math.min(64,total-before),e.getValue()),0);
+					if(logs()>before){poor.clear();dry=0;}else if(candidates(null,true).size()>=stood)poor.add(e.getKey());
+					continue;
+				}
+				poor.clear();dry++;
+				String why=turnBack(j.home,Items.OAK_LOG,15);
+				if(why!=null&&!settle(j.home,Items.OAK_LOG,why))return false;
+				looks=Math.max(looks,1);
+				if(knownWood()||goUnseen(likelyWood(),total-before))continue;
+				if(j.survival.active&&j.survival.explore(true))continue;
+			}
+			return logs()>=total;
+		}finally{anyWood=was;bulk=had;}
+	}
+	/** A new try from here: places that were no use a while ago may be asked again. */
+	void fresh(){failed.clear();triedPlaces.clear();lacks=null;lackedAt=-9999;looked=null;looks=4;}
+	private Set<Item> lyingLogs(){
+		Set<Item> l=new LinkedHashSet<>();
+		for(var e:j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(16),e->e.isAlive()&&log(e.getItem())&&!beside(e,null).isEmpty()))l.add(e.getItem().getItem());
+		return l;
+	}
+	private static final List<Item> TREES=List.of(Items.OAK_LOG,Items.BIRCH_LOG,Items.SPRUCE_LOG,Items.JUNGLE_LOG,Items.ACACIA_LOG,Items.DARK_OAK_LOG,Items.MANGROVE_LOG,Items.CHERRY_LOG,Items.PALE_OAK_LOG);
+	/** To the nearest place where trees of any kind were seen. */
+	private boolean knownWood(){
+		var m=Recall.memory();String w=Recall.world(j);var me=Recall.cell(j.feet());long now=System.currentTimeMillis();Map<Item,Double> far=new HashMap<>();
+		for(Item k:TREES)for(var p:m.likely(w,Recall.id(k),me,200,6,now))if(!triedPlaces.contains(Recall.pos(p.where())))far.merge(k,p.where().far(me),Math::min);
+		for(Item k:far.keySet().stream().sorted(Comparator.comparingDouble(far::get)).toList())if(goKnown(k))return true;
+		return false;
+	}
+	/** The kind of tree most likely on this ground. */
+	private Item likelyWood(){
+		String at=j.level.getBiome(j.feet()).getRegisteredName();var land=Recall.terrain();Item best=Items.OAK_LOG;double most=0;
+		for(Item k:TREES){double v=land.likely(at,Recall.id(k));if(v>most){most=v;best=k;}}
+		return best;
+	}
 	boolean obtain(Item need,int amount,int depth){
 		if(depth>4||!bulk&&amount>(depth==0&&Tasks.active!=null?4096:64))return false;
 		if(depth==0){failed.clear();looks=4;}
@@ -958,6 +1079,8 @@ final class Gather {
 			String why=turnBack(j.home,need,15);
 			if(why!=null&&!settle(j.home,need,why)){j.say("not gathered",BuiltInRegistries.ITEM.getKey(need).getPath()+": "+why);break;} // what the bag holds may still be made into it
 			int before=j.count(need);
+			// what lies about already comes before anything is dug or searched for
+			if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(16),e->e.isAlive()&&e.getItem().is(need)&&!beside(e,null).isEmpty()).isEmpty()){sweep(need);if(j.count(need)>=amount)return true;}
 			var targets=candidates(need,false);
 			if(targets.isEmpty()&&lookAround(need,false))targets=candidates(need,false);
 			if(targets.isEmpty()&&goKnown(need))targets=candidates(need,false);
