@@ -32,6 +32,12 @@ final class Gather {
 	final Printer.Job j;
 	Gather(Printer.Job job){j=job;}
 	boolean busy;
+ BlockPos approaching;
+ boolean searching;
+ boolean travel(BlockPos cell,Planner.Flood f,BlockPos focus){
+  approaching=focus;searching=focus==null;
+  try{return walk(cell,f);}finally{approaching=null;searching=false;}
+ }
 	final Set<BlockPos> failed=new HashSet<>();
 	final Set<BlockPos> patched=new HashSet<>();
 	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE,Items.REDSTONE_ORE,Items.DEEPSLATE_REDSTONE_ORE,Items.NETHER_QUARTZ_ORE,Items.OBSIDIAN,Items.GLOWSTONE,Items.BLACKSTONE);
@@ -115,7 +121,15 @@ final class Gather {
 			c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		}
 		if(c==null)return false;
-		j.releaseAll(); j.turn(c.yaw(),c.pitch(),60,.12); j.tick();
+		if(batching&&hit(p)&&j.mc.player.onGround()){j.aiming=false;j.still();return true;}
+  j.releaseAll();
+  if(batching){
+   j.look(c.yaw(),c.pitch());
+   for(int n=0;n<60&&!hit(p);n++)j.tick();
+   j.aiming=false;j.still();
+   if(hit(p))return true;
+  }
+  j.turn(c.yaw(),c.pitch(),60,.12); j.tick();
 		if(hit(p))return true;
 		j.ticks(3);
 		c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
@@ -136,7 +150,64 @@ final class Gather {
 		return false;
 	}
 	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
-	boolean dig(BlockPos p,boolean quarry){
+	// A batch is always a subset of the original authorised job. Never infer permission from proximity.
+ private boolean batching;
+ private BlockPos following;
+ private final List<BlockPos> pendingDrops=new ArrayList<>();
+ private void flushDrops(){
+  if(pendingDrops.isEmpty())return;
+  j.release(j.mc.options.keyAttack);
+  j.ticks(10);
+  pendingDrops.sort(Comparator.comparingDouble(p->p.distSqr(j.feet())));
+  for(var p:pendingDrops){
+   var area=new AABB(p).expandTowards(0,-5,0).inflate(2);
+   if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()&&!collect(p))
+    j.say("drop not recovered",p.toShortString());
+  }
+  pendingDrops.clear();
+ }
+ private int runGroups(List<BlockPos> candidates,Item need,int amount,boolean quarry){
+  if(candidates.isEmpty()||patch&&!quarry)return 0;
+  var todo=new LinkedHashSet<BlockPos>();
+  int baseY=j.feet().getY();
+  boolean exposed=!quarry&&candidates.stream().anyMatch(p->p.getY()>=baseY&&!j.sight.solid(p.above()));
+  for(var p:candidates){
+   if(exposed&&(p.getY()<baseY||j.sight.solid(p.above())))continue;
+   var state=j.level.getBlockState(p);
+   if(state.is(BlockTags.LOGS)||stone.contains(state.getBlock().asItem())||soil.contains(state.getBlock().asItem()))todo.add(p);
+  }
+  int count=0;
+  var planner=new HarvestPlan(this);
+  try{
+   while(!todo.isEmpty()&&(quarry||j.count(need)<amount)){
+    if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty))break;
+    var group=planner.choose(new ArrayList<>(todo),quarry?5:amount-j.count(need));
+    if(group==null)break;
+    if(group.route()!=null&&!pendingDrops.isEmpty()){flushDrops();continue;}
+    if(group.route()!=null&&!travel(group.stand(),group.route(),group.order().getFirst()))break;
+    var order=group.order();int before=count;
+    batching=true;
+    try{
+     for(int i=0;i<order.size();i++){
+      var p=order.get(i);var state=j.level.getBlockState(p);
+      if(!safe(p)||state.isAir()||!quarry&&drop(state)!=need||quarry&&!insideMarked(p))break;
+      if(!quarry&&j.count(need)>=amount||j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=6)break;
+      if(Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())==null)break;
+      following=i+1<order.size()?order.get(i+1):null;
+      if(!dig(p,quarry))break;
+      todo.remove(p);count++;
+     }
+    }finally{batching=false;following=null;if(!j.dead)j.release(j.mc.options.keyAttack);}
+    if(!quarry||pendingDrops.size()>=24)flushDrops();
+    if(before==count)break;
+    j.breathe();
+   }
+   flushDrops();
+  }finally{pendingDrops.clear();}
+  candidates.removeIf(p->j.level.getBlockState(p).isAir());
+  return count;
+ }
+ boolean dig(BlockPos p,boolean quarry){
 		int floor=j.feet().getY()-1;
 		if(p.equals(j.feet().below())){
 			var f=Planner.flood(j.level,j.feet(),j.feet(),4,null,1,j::breathe);
@@ -157,7 +228,8 @@ final class Gather {
 			int at=j.find(x->x.is(pick)&&!Care.worn(x)&&x.isCorrectToolForDrops(s));
 			if(at>=0){i=at;break;}
 		}
-		if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
+		if(i>=0&&j.bag().get(i).getItem()!=j.mc.player.getMainHandItem().getItem())j.release(j.mc.options.keyAttack);
+  if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
 		j.tick();
 		if(!aim(p)||!safe(p)||!j.level.getBlockState(p).is(s.getBlock()))return false;
 		for(int n=0;n<12&&!j.mc.player.onGround();n++)j.tick();
@@ -166,11 +238,22 @@ final class Gather {
 		j.say(s.is(BlockTags.LOGS)?"chop":"mine",p.toShortString());
 		j.hold(j.mc.options.keyAttack);
 		try{for(int n=0;n<240&&hit(p)&&j.level.getBlockState(p).is(s.getBlock())&&safe(p);n++)j.tick();}
-		finally{if(!j.dead)j.release(j.mc.options.keyAttack);}
+		finally{
+   if(!j.dead&&(!batching||following==null||!hit(following)||!safe(following)||!j.level.getBlockState(p).isAir()||
+    !j.level.getBlockState(following).is(s.getBlock())))j.release(j.mc.options.keyAttack);
+  }
 		j.sight.touch(p);j.sight.into(j.mc,p); // lava that was behind it: shut at once, before it runs
 		for(Direction d:Direction.values())if(j.sight.lava(p.relative(d))){j.miner.pick.calm(p);break;}
-		j.ticks(5);
-		if(!j.level.getBlockState(p).isAir())return false;
+		if(batching&&j.level.getBlockState(p).isAir()){
+   pendingDrops.add(p);
+   if(following!=null&&!hit(following)&&safe(following)){
+    var next=Planner.line(j.level,j.mc.player,following,j.feet(),j.mc.player.getEyePosition());
+    if(next!=null)j.look(next.yaw(),next.pitch());
+   }
+   return true;
+  }
+  j.ticks(5);
+  if(!j.level.getBlockState(p).isAir())return false;
 		if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}
 		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
 			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
@@ -265,10 +348,14 @@ final class Gather {
 	}
 	private BlockPos looked;private long lookedAt=-9999;
 	/** Turns once round on the spot, as anybody does who looks for something. False: did that here already. */
-	boolean lookAround(){
+	boolean lookAround(){return lookAround(null,false);}
+ boolean lookAround(Item need,boolean wood){
 		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
 		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
-		for(int pitch:new int[]{35,-30})for(int i=1;i<=4;i++){j.turn(yaw+90*i,pitch,60,2);j.ticks(3);} // the ground first, then what is above eye level
+		for(int pitch:wood?new int[]{-24,28}:new int[]{30,-27})for(int i=1;i<=4;i++){
+   j.turn(yaw+90*i,pitch,60,2);j.tick();
+   if((wood||need!=null)&&!candidates(need,wood).isEmpty())return true;
+  }
 		return true;
 	}
 	String clear(){
@@ -277,7 +364,8 @@ final class Gather {
 			while(n<4096){
 				var todo=candidates(null,false);if(todo.isEmpty())break;
 				int before=n;
-				for(var p:todo){
+    n+=runGroups(todo,null,0,true);
+    for(var p:todo){
 					if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8)return "Quarry paused: rest and eat";
 					if(j.bag().stream().noneMatch(ItemStack::isEmpty))return "Quarry paused: empty the inventory";
 					if(dig(p,true))n++;else failed.add(p);j.breathe();
@@ -332,9 +420,11 @@ final class Gather {
 		for(int pass=0;pass<4;pass++){
 			int before=j.count(need);
 			var targets=candidates(need,false);
-			if(targets.isEmpty()&&lookAround())targets=candidates(need,false);
+			if(targets.isEmpty()&&lookAround(need,false))targets=candidates(need,false);
 			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
-			for(BlockPos p:targets){
+			runGroups(targets,need,amount,false);
+   if(j.count(need)>=amount)return true;
+   for(BlockPos p:targets){
 				var was=j.level.getBlockState(p);
 				if(dig(p,false)||approach(p)&&dig(p,false))replant(p,was);
 				else{
@@ -364,7 +454,7 @@ final class Gather {
 				for(var stack:j.bag())if(stack.is(ItemTags.PLANKS)&&stack.getCount()>=slots.length){in=stack.getItem();break;}
 				if(in==null){
 					for(var stack:j.bag())if(stack.is(ItemTags.LOGS)){in=planks(stack.getItem());if(in!=null)break;}
-					if(in==null){if(candidates(null,true).isEmpty())lookAround();for(var p:candidates(null,true)){in=planks(drop(j.level.getBlockState(p)));if(in!=null)break;}}
+					if(in==null){if(candidates(null,true).isEmpty())lookAround(null,true);for(var p:candidates(null,true)){in=planks(drop(j.level.getBlockState(p)));if(in!=null)break;}}
 				}
 			}else if(need==Items.STONE_BRICKS)in=Items.STONE;
 			else if(need==Items.SANDSTONE)in=Items.SAND;

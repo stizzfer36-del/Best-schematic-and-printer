@@ -1,5 +1,12 @@
 # Versions
 
+## 0.8.5 (2026-12-20) for Minecraft 26.4.1
+
+- Gathering works in batches: it keeps attack down across a group of blocks, aims the next block while the current one breaks, collects the drops together, and prefers exposed blocks it can reach from where it stands.
+- A planner picks each group, the standing place that reaches the most blocks, and the order inside the group.
+- Looking around while gathering turns towards what is being looked for (wood, seeds, ores) instead of a fixed sweep.
+- Run Coach: F9 builds a recorded pattern, F10 repeats it.
+
 ## 0.8.4 (2026-12-20) for Minecraft 26.4.1, 26.4, 26.3 and 26.2
 
 - Shop works anywhere the Printer is allowed here: single-player, LAN, Realms and servers, including where you are not an operator. It is still off until you switch it on, still needs the allowed-here tick and a spending limit, and still keeps its per-server limit and spending count.

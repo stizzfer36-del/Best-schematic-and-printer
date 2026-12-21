@@ -1,5 +1,5 @@
 {
-  "blueprintmod.g.mine": "Mining",
+  "key.blueprintmod.demo":"Preview next Run Coach build", "key.blueprintmod.repeat":"Repeat recorded build (1/2/4/8)", "blueprintmod.g.mine": "Mining",
   "blueprintmod.mineOre": "Ore: %s",
   "blueprintmod.mineOre.tip": "What to look for. It only goes for ore it has really seen, never for what is hidden in the rock.",
   "blueprintmod.mineWay": "Way: %s",
@@ -208,3 +208,4 @@
  "blueprintmod.shop.forget": "Forget it",
  "blueprintmod.shop.forget.tip": "Forgets what it learned about the shops of this server. The limit and what was spent stay."
 }
+

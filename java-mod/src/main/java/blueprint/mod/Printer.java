@@ -397,8 +397,14 @@ public final class Printer {
 				// where to look: the click that is lined up, the work ahead, or the way
 				if (shot != null && !track()) shot = null;
 				if (shot == null && age - rested > 4) {
-					if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b); } // in view already: no swing to its middle and back
-					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); double wrong = Math.abs(Mth.wrapDegrees(a - toYaw)); if (!aiming || wrong > 12 || wrong > 1.5 && d * Math.sin(Math.toRadians(wrong)) > .12 || Math.abs(toPitch - b) > 8) look(a, b); }
+					if (work == null && gather.approaching != null && rest < 3.5 && ground && dy <= .6) {
+      Vec3 towardHarvest = Vec3.atCenterOf(gather.approaching).subtract(p.getEyePosition());
+      if (Math.abs(Mth.wrapDegrees(yaw(towardHarvest.x,towardHarvest.z)-p.getYRot()))<65 || rest<1.2) look(yaw(towardHarvest.x,towardHarvest.z),pitch(towardHarvest));
+     } else if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b); } // in view already: no swing to its middle and back
+					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (gather.searching && ground && rest > 4 && dy < .1 && d > 2 && !p.horizontalCollision) {
+       a += 20*Math.sin(age*.14); b = 12+16*Math.sin(age*.08);
+      }
+      double wrong = Math.abs(Mth.wrapDegrees(a - toYaw)); if (!aiming || wrong > 12 || wrong > 1.5 && d * Math.sin(Math.toRadians(wrong)) > .12 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
 				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > sprintFrom);
@@ -439,6 +445,15 @@ public final class Printer {
 		// ---- clicks lined up ahead of time ----
 		/** The work of one stop: the layer of "first", the place to look at while arriving, and whether it is water. */
 		final class Work {
+   BlockPos previous, continuation;
+   void placed(BlockPos p){
+    continuation=null;
+    if(previous!=null&&previous.distManhattan(p)==1){
+     BlockPos next=p.offset(p.subtract(previous));
+     if(near.contains(next)&&want.get(p).equals(want.get(next)))continuation=next;
+    }
+    previous=p;
+   }
 			final BlockPos first; final BlockState w; final boolean pour; final Vec3 at; final List<BlockPos> near = new ArrayList<>(); final Set<BlockPos> skip = new HashSet<>(); final Map<BlockPos, Integer> miss = new HashMap<>();
 			Work(BlockPos first, BlockState w, boolean pour, BlockPos stance, Vec3 at) { this.first = first; this.w = w; this.pour = pour; this.at = at; for (BlockPos p : rows.getOrDefault(first.getY() - (upward(want.get(first)) ? 1 : 0), List.of(first))) if (p.distSqr(stance) < 60 && (things == null || pour || things.of.get(p) == things.of.get(first))) near.add(p);
 				if (!pour && wall(first)) for (BlockPos p : things.of.get(first).cells) if (p.getY() > first.getY() && p.distSqr(stance) < 60) near.add(p); }
@@ -466,7 +481,8 @@ public final class Printer {
 				int up = things != null && !job.pour ? Math.max(0, p.getY() - job.first.getY()) : 0;
 				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
-				l.add(new Cand(p, a + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
+				int rowBonus = !moving && !job.pour && p.equals(job.continuation) && w.is(Block.byItem(inHand)) ? 100 : 0;
+    l.add(new Cand(p, a - rowBonus + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
 			}
 			if (!moving) l.replaceAll(c -> { Vec3 q = Vec3.atCenterOf(c.p).subtract(eyes(low)); double x = Mth.wrapDegrees(yaw(q.x, q.z) - yaw); return new Cand(c.p, c.key + (sweep * x < -8 ? 45 - x * sweep * .5 : 0), c.turn); }); // on round the same way rather than back and forth
 			l.sort(Comparator.comparingDouble(Cand::key)); int looked = 0;
@@ -531,7 +547,7 @@ public final class Printer {
 			boolean ok = s.job.pour || Steps.kin(level.getBlockState(s.p).getBlock(), s.w.getBlock()); shot = null; if (ok && !s.job.pour) clicked.add(s.p);
 			extra = o -> { o.addProperty("walkingBlocksPerS", Math.round(speed * 100) / 100.0); o.addProperty("cameraDegPerS", Math.round(turning)); o.addProperty("turnedDeg", Math.round(s.from)); o.addProperty("ticksFromChoice", age - s.since); o.addProperty("slotSwapSameTick", swap); o.addProperty("crouched", low); o.addProperty("inAir", air); if (s.job.pour) o.addProperty("rimClosed", rim); };
 			record(s.p, s.w, s.aim, hit, 0, 1, ok ? null : "nothing appeared"); extra = null;
-			double round = Mth.wrapDegrees(mc.player.getYRot() - lastYaw); if (Math.abs(round) > 8) sweep = (int) Math.signum(round); lastYaw = mc.player.getYRot(); rested = age; if (ok) { sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
+			double round = Mth.wrapDegrees(mc.player.getYRot() - lastYaw); if (Math.abs(round) > 8) sweep = (int) Math.signum(round); lastYaw = mc.player.getYRot(); rested = age; if (ok) { s.job.placed(s.p); sent.put(s.p, new Sent(age, s.job.pour)); s.job.skip.add(s.p); if (speed > .5) onTheMove++; } else miss(s);
 			return ok;
 		}
 

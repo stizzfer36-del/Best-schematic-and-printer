@@ -25,7 +25,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	public static Permission permission;
 	public static Printer printer; public static Care care; public static Shop shop;
 	public static Placement placement;
-	public static KeyMapping menuKey, stopKey;
+	public static KeyMapping menuKey, stopKey, demoKey, repeatKey;
 	public static BlockPos cornerA, cornerB;
 	/** Start runs after the menu is really gone, because an open menu stops the printer. */
 	static boolean begin, watch, quarry, survive, respawn, mine, mineHome;
@@ -38,7 +38,9 @@ public final class BlueprintMod implements ClientModInitializer {
 		care = new Care(FabricLoader.getInstance().getConfigDir().resolve("blueprint-care.json")); printer = new Printer(permission, dir.resolve("logs").resolve("placements.jsonl")); printer.feel.open(FabricLoader.getInstance().getConfigDir().resolve("blueprint-feel.json"));
 		var cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("blueprintmod", "main"));
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.menu", InputConstants.KEY_B, cat));
-		stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
+		demoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.demo", InputConstants.KEY_F9, cat));
+  repeatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.repeat", InputConstants.KEY_F10, cat));
+  stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
 		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
 		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
@@ -46,7 +48,9 @@ public final class BlueprintMod implements ClientModInitializer {
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
 			if (mc.level != level) { level = mc.level; printer.stop("the world changed"); begin = watch = quarry = survive = respawn = mine = mineHome = false; Gather.reset(); Sight.forget(); Miner.lastHome = null; arrive(mc); }
-			while (stopKey.consumeClick()) {respawn=survive=false;printer.stop("Stop key");}
+			while (demoKey.consumeClick()) Demonstration.request(mc,false);
+   while (repeatKey.consumeClick()) Demonstration.request(mc,true);
+   while (stopKey.consumeClick()) {respawn=survive=false;printer.stop("Stop key");}
 			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null){respawn=false;survive=true;}
 			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());

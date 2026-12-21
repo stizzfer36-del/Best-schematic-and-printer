@@ -7,7 +7,36 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 	public interface Check{void is(String name,boolean ok,Object detail);}
 	void cmd(String c){w.getServer().runCommand(c);}
 	void waitDone(){for(int i=0;i<1500&&printer.on();i++)ctx.waitTick();if(printer.on())ctx.runOnClient(c->printer.stop("timeout"));}
-	public void run(){
+	 void bench(){
+  if(System.getenv("BP_DEMO")!=null)ctx.runOnClient(c->{
+   try{
+    var patterns=Demonstration.read(java.nio.file.Path.of(System.getenv("BP_DEMO")));
+    var big=patterns.getFirst();
+    var once=Formats.read(Demonstration.export(big,1,dir));
+    var twice=Formats.read(Demonstration.export(big,2,dir));
+    check.is("demo_repeat",once.cells.size()==13&&twice.cells.size()==26&&twice.cells.values().stream().allMatch(t->t.state().is(net.minecraft.world.level.block.Blocks.COBBLESTONE)),once.cells.size()+" and "+twice.cells.size());
+   }catch(Exception ex){check.is("demo_repeat",false,ex.toString());}
+  });
+  for(int n=0;n<2;n++){
+   boolean logs=n==1;
+   cmd("clear @a");cmd("kill @e[type=item]");cmd("tp @a 0.5 -60 0.5 0 0");
+   cmd("fill -5 -60 -3 5 -54 5 air");cmd("fill -5 -61 -3 5 -61 5 stone");
+   cmd("give @a stone_pickaxe");cmd("give @a wooden_axe");cmd("give @a bread 4");
+   cmd(logs?"fill 0 -60 2 0 -56 2 oak_log":"fill -2 -60 3 2 -59 3 stone");
+   cmd("setblock 3 -60 3 gold_block");
+   for(int i=0;i<30;i++)ctx.waitTick();
+   ctx.runOnClient(c->{Gather.reset(); Gather.a=logs?new BlockPos(0,-60,2):new BlockPos(-2,-60,3);
+    Gather.b=logs?new BlockPos(0,-56,2):new BlockPos(2,-59,3);Gather.auto=true;printer.quarry();});
+   int ticks=0;while(printer.on()&&ticks<2000){ctx.waitTick();ticks++;}
+   if(printer.on())ctx.runOnClient(c->printer.stop("timeout"));
+   int got=ctx.computeOnClient(c->c.player.getInventory().getNonEquipmentItems().stream().filter(t->t.is(logs?Items.OAK_LOG:Items.COBBLESTONE)).mapToInt(t->t.getCount()).sum());
+   boolean ok=ctx.computeOnClient(c->c.level.getBlockState(new BlockPos(3,-60,3)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK)&&BlockPos.betweenClosedStream(BlockPos.min(Gather.a,Gather.b),BlockPos.max(Gather.a,Gather.b)).allMatch(p->c.level.getBlockState(p).isAir()));
+   check.is(logs?"bench_logs":"bench_wall",ok&&got==(logs?5:10),ticks+" ticks, "+got+" recovered, "+printer.status);
+  }
+  ctx.runOnClient(c->Gather.reset());
+ }
+ public void run(){
+  if("bench".equals(System.getenv("BP_BENCH"))){w.getConnection().waitForChunksRender();bench();if(!"yes".equals(System.getenv("BP_FULL")))return;cmd("fill -5 -60 -3 5 -54 5 air");}
 		cmd("tp @a 0.5 -60 0.5 0 0");
 		cmd("fill 5 -60 1 5 -60 3 rail[shape=north_south]");cmd("setblock 5 -60 2 detector_rail[shape=north_south]");
 		cmd("setblock 3 -60 2 lava");cmd("setblock -4 -61 0 air");cmd("setblock -4 -62 0 air");cmd("setblock -4 -63 0 air");
@@ -65,3 +94,6 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		check.is("survival_drops_recovered",survivalDrops==0,survivalDrops+" item drops remain "+dropsLeft);
 	}
 }
+
+
+

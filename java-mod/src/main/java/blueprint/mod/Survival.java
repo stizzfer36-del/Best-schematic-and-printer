@@ -111,7 +111,7 @@ final class Survival {
 	}
 	boolean explore(boolean woodSearch){
 		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
-		g.lookAround();var at=j.feet();visited.add(at);
+		g.lookAround(woodSearch?null:Items.WHEAT_SEEDS,woodSearch);var at=j.feet();visited.add(at);
 		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
 		double best=-1;BlockPos goal=null;
 		for(var p:f.prev.keySet()){
@@ -127,12 +127,12 @@ final class Survival {
 			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
 		}
 		if(goal==null)return false;
-		j.say("explore",goal.toShortString());return g.walk(goal,f);
+		j.say("explore",goal.toShortString());return g.travel(goal,f,null);
 	}
 	boolean exploreFor(Item need){
 		if(need==null||!Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need))return false;
 		if(!j.survival.active||Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe())return false;
-		g.lookAround();var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
+		g.lookAround(need,false);var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
 		for(var p:f.prev.keySet()){
 			if(p.getY()>=at.getY()-3||f.cost.get(p)>55||p.distManhattan(j.home)>80||visited.contains(p)||!g.ground(p))continue;
 			double score=(at.getY()-p.getY())*1.2+(j.level.canSeeSky(p)?0:20)-f.cost.get(p)*.45;
@@ -140,13 +140,13 @@ final class Survival {
 		}
 		if(goal==null)return false;
 		visited.add(goal.immutable());j.say("explore",BuiltInRegistries.ITEM.getKey(need).getPath()+" route via "+goal.toShortString());
-		return g.walk(goal,f);
+		return g.travel(goal,f,null);
 	}
 	boolean logs(int planks){
 		if(wood==null){
 			for(ItemStack s:j.bag())if(s.is(ItemTags.PLANKS)){wood=s.getItem();break;}
 			if(wood==null)for(ItemStack s:j.bag())if(s.is(ItemTags.LOGS)){wood=g.planks(s.getItem());if(wood!=null)break;}
-			if(wood==null&&g.candidates(null,true).isEmpty())g.lookAround();
+			if(wood==null&&g.candidates(null,true).isEmpty())g.lookAround(null,true);
 			if(wood==null)for(BlockPos p:g.candidates(null,true)){wood=g.planks(Gather.drop(j.level.getBlockState(p)));if(wood!=null)break;}
 		}
 		return wood!=null&&g.obtain(wood,planks,0);
@@ -387,10 +387,10 @@ final class Survival {
 			if(pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)
 				&&j.find(i->i.is(Items.STONE_AXE)&&!Care.worn(i))<0)axe(Items.STONE_AXE);
 			boolean iron=j.count(Items.IRON_INGOT)+j.count(Items.RAW_IRON)>=3;
-			if(!iron&&pick(Items.STONE_PICKAXE))iron=!g.candidates(Items.RAW_IRON,false).isEmpty()||g.lookAround()&&!g.candidates(Items.RAW_IRON,false).isEmpty()||exploreFor(Items.RAW_IRON);
+			if(!iron&&pick(Items.STONE_PICKAXE))iron=!g.candidates(Items.RAW_IRON,false).isEmpty()||g.lookAround(Items.RAW_IRON,false)&&!g.candidates(Items.RAW_IRON,false).isEmpty()||exploreFor(Items.RAW_IRON);
 			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&iron&&smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
 			boolean diamond=j.count(Items.DIAMOND)>=3;
-			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround()&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
+			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround(Items.DIAMOND,false)&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
 			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&diamond)tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);
 		}finally{g.busy=false;}
 		j.eat();
