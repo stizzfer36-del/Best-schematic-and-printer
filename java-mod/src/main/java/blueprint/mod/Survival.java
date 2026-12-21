@@ -403,7 +403,8 @@ final class Survival {
 		if(j.count(result)>=n)return true;
 		while(j.count(result)<n){
             int before=j.count(result),target=Math.min(n,before+64);
-            if(!(has?load(raw,result,target):startSmelt(raw,result,target))){
+            int many=ovens.start(raw,result,n,has); // a big one is shared out over several furnaces
+            if(many<0||many==0&&!(has?load(raw,result,target):startSmelt(raw,result,target))){
                 if(j.count(result)>=target)continue;
                 return false;
             }
@@ -495,6 +496,7 @@ final class Survival {
 	/** strange: loaded by another job, so when it will be done is read off what lies in it. */
 	private boolean take(boolean strange){
 		if(cooking==null)return false;
+		ovens.empty();
 		Item result=cookingResult;int target=cookingFor;
 		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");cooking=null;return false;}
 		long from=j.age;int had=j.count(result);
@@ -520,6 +522,126 @@ final class Survival {
 		boolean ok=j.until(()->j.count(result)>=target,5);
 		if(!strange)new Mind.Run("smelt",id(result),from-loading).end(ok,j.count(result)-had,0,j.age); // only the time it was busy with the furnace, not what it did meanwhile
 		return ok;
+	}
+	// ---- several furnaces for one big load ----
+	final Ovens ovens=new Ovens();
+	/** A big load is shared out over furnaces that stand together (core/plan/Bank says how many). The one that is done last is `cooking`, as if it were the only one; the others wait here, and take() empties them first. */
+	final class Ovens{
+		private record Hot(BlockPos at,int n,long done){}
+		private final List<Hot> more=new ArrayList<>();
+		/** All that cook now. */
+		List<BlockPos> at(){
+			List<BlockPos> l=new ArrayList<>();
+			for(Hot h:more)l.add(h.at());
+			if(cooking!=null)l.add(cooking);
+			return l;
+		}
+		/** Until the last one is done. */
+		double seconds(){return cooking==null?0:Math.max(0,cookingDone-j.age)/20.0;}
+		/** Loads several, until the bag will hold n of the result, or as many of them as go in at once. How many cook now; 0: nothing was loaded, one furnace does it as always; -1: the raw or the fuel cannot be had. has: the raw is in the bag already. */
+		int start(Item raw,Item result,int n,boolean has){
+			if(n-j.count(result)<=Bank.FEW||cooking!=null&&cookingResult==result)return 0;
+			if(cooking!=null&&!take()&&cooking!=null)return -1;
+			int need=n-j.count(result);
+			if(need<=Bank.FEW||!stove())return 0; // the furnace first: it may take the cobblestone that is to be smelted
+			if(!has){
+				Share share=share("craft");
+				int free=share.free(id(raw),j.count(raw)),room=(int)j.bag().stream().filter(ItemStack::isEmpty).count();
+				int want=Math.max(Math.min(need,64),Math.min(Math.min(need,free+stored(raw)),free+64*Math.max(0,room-8))); // a stack is gathered, more is only brought from the chests
+				if(!supply(raw,share.target(id(raw),want))){j.say("smelt","no "+raw);return -1;}
+				need=Math.min(need,share.free(id(raw),j.count(raw)));
+			}
+			need=Math.min(need,j.count(raw));
+			if(need<=Bank.FEW)return 0;
+			List<Hot> hot=new ArrayList<>();
+			int before=j.count(result),done=0;
+			BlockPos back=null;
+			try{
+				hold(raw,need);
+				if(fuel(need,raw)==null&&(need<=64||fuel(64,raw)==null)){j.say("smelt","no coal, no wood, no planks to spare");return -1;}
+				if(cooking!=null||!stove())return 0; // the way to the fuel may have led elsewhere
+				BlockPos first=furnace;
+				List<BlockPos> near=new ArrayList<>(List.of(first));
+				for(Stations.Place p:stood().of("furnace")){
+					BlockPos q=pos(p.at());
+					if(p.own()&&!near.contains(q)&&q.distManhattan(first)<=4&&!outOfReach.contains(q)&&idle(q))near.add(q);
+				}
+				List<Double> ways=near.stream().map(q->q.distManhattan(first)/3.2).toList();
+				boolean digs=pick(Items.WOODEN_PICKAXE,Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE);
+				Share may=share("craft");
+				int stone=may.free(id(Items.COBBLESTONE),j.count(Items.COBBLESTONE)),carried=may.free(id(Items.FURNACE),j.count(Items.FURNACE)); // those of the blueprint are left alone
+				Bank.Plan p=Bank.plan(Map.of(id(raw),need),ways,carried,stone,digs&&raw!=Items.COBBLESTONE?effort(id(Items.COBBLESTONE)):Double.POSITIVE_INFINITY,share("fuel").free(ordinary()));
+				if(p==null||p.ovens().size()<2)return 0;
+				j.say("smelt",need+" "+result+" in "+p.ovens().size()+" furnaces: done in about "+Math.round(p.back())+" s instead of "+need*10+" s");
+				int fresh=(int)p.ovens().stream().filter(o->o.standing()<0).count();
+				for(Bank.Oven o:p.ovens()){
+					BlockPos at=o.standing()>=0?near.get(o.standing()):another(near,back,fresh--);
+					if(at==null)break; // what is left over is smelted in the next round
+					if(o.standing()<0)near.add(at);
+					if(at.distManhattan(j.feet())>6&&!(back!=null&&j.reach(back)&&at.distManhattan(j.feet())<=6))continue;
+					int part=o.fills().getFirst().pieces();
+					hold(raw,need-done-part); // load() holds its own part
+					furnace=at;
+					if(!load(raw,result,j.count(result)+part))continue;
+					hot.add(new Hot(cooking,cookingFor-j.count(result),cookingDone));
+					cooking=null;
+					done+=part;
+					back=j.feet();
+				}
+			}finally{
+				Mind.reserve.drop("ovens");
+				if(cooking==null&&!hot.isEmpty()){
+					Hot last=Collections.max(hot,Comparator.comparingLong(Hot::done));
+					hot.remove(last);
+					cooking=last.at();cookingResult=result;cookingFor=before+done;cookingDone=last.done();cookingFrom=back;
+				}
+				more.addAll(hot);
+			}
+			return done;
+		}
+		private void hold(Item raw,int n){if(n>0)Mind.reserve.hold("ovens",Map.of(id(raw),n));else Mind.reserve.drop("ovens");}
+		/** Stands and does not burn: another job may have loaded it. */
+		private boolean idle(BlockPos p){
+			BlockState s=j.level.getBlockState(p);
+			return s.is(Blocks.FURNACE)&&s.getLightEmission()==0;
+		}
+		/** One more, set down on top of one that stands or beside it, so that all are filled from the same spot and no way is closed. left: how many are still to come, they are made together. Null: none can be had. */
+		private BlockPos another(List<BlockPos> by,BlockPos back,int left){
+			Share may=share("craft");
+			String it=id(Items.FURNACE);
+			if(may.free(it,j.count(Items.FURNACE))==0)supply(Items.FURNACE,may.target(it,left));
+			if(may.free(it,j.count(Items.FURNACE))==0)return null;
+			if(back!=null&&by.getFirst().distManhattan(j.feet())>4)j.reach(back);
+			int tried=0;
+			for(BlockPos b:List.copyOf(by))for(BlockPos q:List.of(b.above(),b.north(),b.east(),b.south(),b.west())){
+				boolean top=q.getY()>b.getY();
+				if(!j.level.getBlockState(q).isAir()||j.want.containsKey(q)||q.equals(j.feet())||q.equals(j.feet().above()))continue;
+				if(top?by.contains(b.below()):!g.ground(q)||!j.level.getBlockState(q.above()).isAir())continue;
+				if(j.place(q,Blocks.FURNACE.defaultBlockState(),false)){
+					stations.add(q);Gather.ours.add(q);
+					stood().saw("furnace",cell(q),true,System.currentTimeMillis());
+					return q;
+				}
+				if(++tried>=3)return null;
+			}
+			return null;
+		}
+		/** The others, the one that is done first first. One that cannot be opened is left: what is in it comes out when it is used the next time. */
+		private void empty(){
+			if(more.isEmpty())return;
+			List<Hot> l=new ArrayList<>(more);
+			more.clear();
+			l.sort(Comparator.comparingLong(Hot::done));
+			BlockPos main=cooking;
+			int target=cookingFor;
+			long done=cookingDone;
+			try{
+				for(Hot h:l){
+					cooking=h.at();cookingFor=j.count(cookingResult)+h.n();cookingDone=h.done();
+					take();
+				}
+			}finally{cooking=main;cookingFor=target;cookingDone=done;}
+		}
 	}
 	// ---- who may use what ----
 	/** What the blueprint being built still needs is held under this name, the food for a trip under "food". */
@@ -652,7 +774,8 @@ final class Survival {
 					case START->{
 						Item raw=BlueprintAccounting.item(a.step().grid().getFirst()),out=BlueprintAccounting.item(a.item());
 						int target=j.count(out)+a.n();
-						yield a.n()<=64?load(raw,out,target):smelt(raw,out,target,true);
+						int many=ovens.start(raw,out,target,true);
+						yield many>=a.n()||many>=0&&(many==0&&a.n()<=64?load(raw,out,target):smelt(raw,out,target,true));
 					}
 					case TAKE->cooking==null||take();
 					case CRAFT->craft(a.step());

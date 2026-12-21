@@ -326,44 +326,37 @@ final class Projects {
  }
 
  // ---- the furnace, left alone while something else is done ----
- /** The furnace the last load went into: its own, or one it put down earlier. */
- private static BlockPos furnace(Printer.Job j){
-  BlockPos at=j.feet(),best=null;
-  for(var p:BlockPos.betweenClosed(at.offset(-5,-3,-5),at.offset(5,3,5)))
-   if(j.level.getBlockState(p).is(Blocks.FURNACE)&&(j.survival.stations.contains(p)||Gather.ours.contains(p))&&(best==null||p.distSqr(at)<best.distSqr(at)))best=p.immutable();
-  return best;
- }
  static String smelt(Printer.Job j,Task t){
   Work w=t.work;Item from=raw.get(t.item);boolean job=!t.project.plain;
   j.survival.active=true;j.gather.busy=true;
   try{
    if(w.phase==1){
-    BlockPos f=pos(w.place);int had=j.count(t.item);
-    boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
-    int loaded=Math.clamp(job?t.amount-w.gained:t.goal-had,0,64);
-    if(!gone&&!j.survival.resume(f,t.item,had+loaded))return "cannot get at the furnace at "+f.toShortString();
-    j.until(()->j.count(t.item)>had,10);
-    int got=j.count(t.item)-had;
-    w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;
+    int got=0;
+    for(String at=w.place;!at.isEmpty();w.place=at){ // several for a big load
+     int cut=at.indexOf('/');BlockPos f=pos(cut<0?at:at.substring(0,cut));int had=j.count(t.item);
+     boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
+     if(!gone&&!j.survival.resume(f,t.item,had+64))return "cannot get at the furnace at "+f.toShortString();
+     j.until(()->j.count(t.item)>had,10);
+     got+=j.count(t.item)-had;w.gained+=j.count(t.item)-had;
+     at=cut<0?"":at.substring(cut+1);
+    }
+    w.phase=0;w.place="";w.rounds=got>0?0:w.rounds+1;
     if(w.rounds>2){w.rounds=0;return "the furnace gave nothing three times";}
    }
    int want=job?t.amount-w.gained:t.goal-j.count(t.item);
    if(want<=0)return DONE;
    if(t.split){
-    int n=Math.min(64,want);
-    if(j.survival.startSmelt(from,t.item,j.count(t.item)+n)){
-     BlockPos f=furnace(j);
-     if(f!=null){
-      w.phase=1;w.place=text(f);
-      t.wait=Wait.time(System.currentTimeMillis()+n*10_000L+1500,"the furnace ("+n+" "+BlueprintAccounting.name(t.item)+")");
-      return WAITS;
-     }
+    int n=Math.min(64,want),many=j.survival.ovens.start(from,t.item,j.count(t.item)+want,false);
+    if(many>0||many==0&&j.survival.startSmelt(from,t.item,j.count(t.item)+n)){
+     w.phase=1;w.place=String.join("/",j.survival.ovens.at().stream().map(Projects::text).toList());
+     t.wait=Wait.time(System.currentTimeMillis()+(long)(j.survival.ovens.seconds()*1000)+1500,"the furnace ("+(many>0?many:n)+" "+BlueprintAccounting.name(t.item)+")");
+     return WAITS;
     }
    }
    int target=j.count(t.item)+want;
    if(!job)j.survival.smelt(from,t.item,target); // load by load, the furnace that stands used again
    else while(want>0){ // the same, booked after each load, so that a stop in between loses none of it
-    int before=j.count(t.item),n=Math.min(64,want);
+    int before=j.count(t.item),n=Math.min(192,want); // several furnaces when that is quicker
     j.survival.smelt(from,t.item,before+n);
     int got=Math.max(0,j.count(t.item)-before);
     w.gained+=got;want-=got;
