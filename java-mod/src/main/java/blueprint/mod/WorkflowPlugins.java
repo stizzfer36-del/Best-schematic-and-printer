@@ -363,6 +363,8 @@ public final class WorkflowPlugins {
 
 	private static final class ActionsImpl implements WorkflowActions {
 		final Printer.Job j;
+		/** Who sets things aside in Mind.reserve. */
+		private final String owner;
         private final BlockPos start;
         private final Thread worker;
 
@@ -372,6 +374,7 @@ public final class WorkflowPlugins {
         ActionsImpl(String plugin, Printer.Job j, Runnable queueStarted) {
             this.j = j;
 			ApiContext c = new ApiContext(plugin, j, () -> !j.dead);
+			owner = c.owner();
 			body = new ApiBody(c); blocks = new ApiBlocks(c); world = new ApiWorld(c); me = new ApiMe(c); bag = new ApiBag(c); make = new ApiMake(c); store = new ApiStore(c);
 			survive = new ApiSurvive(c, world); market = new ApiMarket(c, () -> { }); blueprint = new ApiBlueprint(c); predict = new ApiPredict(c); memory = new ApiMemory(c); farms = new ApiFarm(c); run = new ApiRun(c, List.of(), queueStarted);
             start = j.feet().immutable();
@@ -427,7 +430,7 @@ public final class WorkflowPlugins {
             if(input == null || targetCount < 1 || targetCount > 4096) return false;
             boolean survival = j.survival.active;
             j.survival.active = true;
-            try { return j.survival.smelt(input, output, targetCount); }
+            try { return j.survival.as(owner, () -> j.survival.smelt(input, output, targetCount)); }
             finally { j.survival.active = survival; }
         }
         @Override public int mine(String dropItemId, int additional) {

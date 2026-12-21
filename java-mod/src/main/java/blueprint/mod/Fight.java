@@ -101,7 +101,7 @@ final class Fight {
 				if (back(at)) break; j.say("back to work", at.toShortString()); boolean there = follow(at, Planner.flood(j.level, j.feet(), at, (int) Math.max(28, flat(at) + 8), null, 2, j::breathe), List.of(), 400, true); j.releaseAll(); if (!foes().isEmpty()) continue;
 				if (!there && !back(at)) { Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); } break;
 			}
-			if (j.pl == null && away) j.home = j.feet();
+			if (j.pl == null && away && !j.gather.busy && !j.miner.on) j.home = j.feet(); // who gathers or mines still wants to get back to the chests
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1); timed.end(!away, Math.max(1, all.size()), 0, j.age);
 		} finally { busy = false; j.done(before); j.caring = cared; Planner.travel = travel; }
