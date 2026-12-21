@@ -193,6 +193,8 @@
  "blueprintmod.mark.tip": "The Printer may take materials from the chest you look at. Look at it, then open this menu.",
  "blueprintmod.unmark.tip": "The Printer no longer takes anything from the chest you look at",
  "blueprintmod.chests.tip": "Lists the marked chests",
+ "blueprintmod.chestSort": "Sort chests",
+ "blueprintmod.chestSort.tip": "Carries what is fetched often from far marked chests into nearer ones, when that saves more walking than it costs. What a job is waiting for stays. Also done by itself when the queue has finished. N stops.",
  "blueprintmod.eat": "Eat: %s",
  "blueprintmod.eat.tip": "Eats from your bag when hungry, while the Printer is on",
  "blueprintmod.totem": "Totem: %s",

@@ -473,6 +473,7 @@ final class Tasks {
  }
  private static void ended(){
   running=false;
+  if(soon==null&&queue.stream().allMatch(t->t.project.ok()))soon(Sorting::idle);
   status=queue.stream().filter(t->t.project.over()&&!t.project.ok()).findFirst().map(t->t.project+" stopped. "+t.project.trouble()).orElse("Queue complete"+(said.isEmpty()?"":". "+said));
  }
  /** The box between the dig points is for the player's own tasks: while it is marked, nothing outside of it is gathered. Projects carry their own places, so it is out of the way as long as one of their jobs runs. */
