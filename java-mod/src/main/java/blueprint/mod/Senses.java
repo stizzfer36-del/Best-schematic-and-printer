@@ -41,11 +41,14 @@ final class Senses {
 		rays = sight.rays;
 		if (Mind.now() % CROPS_EVERY == 0) crops(mc);
 	}
-	/** Every ripe crop is told once, until it is harvested. */
+	/** Every ripe crop is told once, until it is harvested. This is the only place that tells it. */
 	private static void crops(Minecraft mc) {
-		ripe.removeIf(p -> !mc.level.hasChunkAt(p) || !grown(mc, p));
-		for (BlockPos p : Sight.of(mc).near(mc.player.blockPosition(), CROPS_AROUND, b -> b instanceof CropBlock)) {
-			if (mc.level.hasChunkAt(p) && grown(mc, p) && ripe.add(p.immutable())) Mind.events.fire(Events.Type.CROP_RIPE, Mind.now(), ApiKit.id(mc.level.getBlockState(p).getBlock()), p.getX() + " " + p.getY() + " " + p.getZ(), 1);
+		Set<BlockPos> own = Survival.planted(mc.level); // its own beds are told also when they are further away
+		ripe.removeIf(p -> mc.level.hasChunkAt(p) ? !grown(mc, p) : !own.contains(p));
+		Set<BlockPos> look = new LinkedHashSet<>(own);
+		for (BlockPos p : Sight.of(mc).near(mc.player.blockPosition(), CROPS_AROUND, b -> b instanceof CropBlock)) look.add(p.immutable());
+		for (BlockPos p : look) {
+			if (mc.level.hasChunkAt(p) && grown(mc, p) && ripe.add(p)) Mind.events.fire(Events.Type.CROP_RIPE, Mind.now(), ApiKit.id(mc.level.getBlockState(p).getBlock()), p.getX() + " " + p.getY() + " " + p.getZ(), 1);
 		}
 	}
 	private static boolean grown(Minecraft mc, BlockPos p) { var s = mc.level.getBlockState(p); return s.getBlock() instanceof CropBlock c && c.isMaxAge(s); }

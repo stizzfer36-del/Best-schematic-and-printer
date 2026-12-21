@@ -37,7 +37,7 @@ final class Survival {
 		if(j.age-lastSurvey<10)return;
 		lastSurvey=j.age;
 		var player=j.mc.player;
-		if(player.getHealth()<=6||player.isOnFire()){ j.say("recover","low health or fire: recovering"); j.eat(); }
+		// low health is answered in one place, Printer.Job.care(), and fire, lava, breath and falls in Perils
 		if(!j.level.getEntitiesOfClass(Monster.class,player.getBoundingBox().inflate(6),m->m.isAlive()&&m.hasLineOfSight(player)).isEmpty()&&!BlueprintMod.care.fight()){ j.say("recover","hostile nearby: fighting back"); BlueprintMod.care.fight(true); }
 		if(darkUnsafe()) j.say("recover","dark outside: looking for light");
 		if(j.age-lastField>=200)field();
@@ -81,13 +81,15 @@ final class Survival {
 			&& (!(a instanceof TamableAnimal t) || !t.isTame())
 			&& FOOD_ANIMALS.contains(BuiltInRegistries.ENTITY_TYPE.getKey(a.getType()).getPath());
 	}
+	/** Blocks round an animal in which nobody may stand who must not be hurt: as far as Fight itself looks for bystanders before every blow. It was 8, and one named cow in the field meant that nothing was ever hunted. */
+	private static final double ELBOW=2;
 	/** Food that is nobody's: a safe kind (above), left to itself by the game (no NoAI, not kept), away from the owner's builds and the blueprint,
-	 *  and with nobody near it who must not be hurt (a villager, a pet, somebody named, a player, a golem): a blow there could catch them. */
+	 *  and with nobody right beside it who must not be hurt (a villager, a pet, somebody named, a player, a golem): a blow there could catch them. */
 	boolean wild(Animal a) {
 		if (!safeFoodAnimal(a) || a.isNoAi() || a.isPersistenceRequired()) return false; BlockPos at = a.blockPosition();
 		for (BlockPos q : j.sight.near(at, 8, 3, MADE)) if (!stations.contains(q) && !Gather.ours.contains(q)) return false; // made blocks from the index, not 2,023 cells looked up one by one
 		if (nearWant(at)) for (BlockPos p : j.want.keySet()) if (p.distSqr(at) < 24 * 24) return false;
-		for (var e : j.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, a.getBoundingBox().inflate(8, 4, 8), e -> e != a && e != j.mc.player && e.isAlive()))
+		for (var e : j.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, a.getBoundingBox().inflate(ELBOW, ELBOW, ELBOW), e -> e != a && e != j.mc.player && e.isAlive()))
 			if (!(e instanceof Animal o && safeFoodAnimal(o)) && Combat.side(j.mc.player, e, false) != Combat.Side.FOE) return false;
 		return true;
 	}
@@ -107,7 +109,7 @@ final class Survival {
 			if(Math.abs(animal.getY()-player.getY())>6)continue;
 			int before=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
 				+j.count(Items.COOKED_BEEF)+j.count(Items.COOKED_PORKCHOP)+j.count(Items.COOKED_MUTTON)+j.count(Items.COOKED_RABBIT);
-			if(!j.fight.forage(animal,240))continue;
+			if(!j.fight.forage(animal,360))continue; // bare hands take ten blows, and it runs after the first
 			g.collect(animal.blockPosition());
 			for(Item food:List.of(Items.BEEF,Items.PORKCHOP,Items.MUTTON,Items.RABBIT,Items.COOKED_BEEF,Items.COOKED_PORKCHOP,Items.COOKED_MUTTON,Items.COOKED_RABBIT))g.sweep(food);
 			int after=j.count(Items.BEEF)+j.count(Items.PORKCHOP)+j.count(Items.MUTTON)+j.count(Items.RABBIT)
@@ -488,7 +490,13 @@ final class Survival {
 		return m;
 	}
 	/** What this work may use as things are now: all that nobody else holds. */
-	Share share(String who){return new Share(bag(),Mind.reserve,who);}
+	Share share(String who){
+		Set<String> own=who.equals(BUILD)?twins():Set.of();
+		if(own.isEmpty())return new Share(bag(),Mind.reserve,who);
+		Reserve rest=new Reserve();
+		Mind.reserve.all().forEach((o,m)->{if(!own.contains(o))rest.hold(o,m);});
+		return new Share(bag(),rest,who);
+	}
 	private long heldAt=-9999;
 	/** The blueprint's own material is put on hold, so that tools, fuel and sales leave it alone. Looked at again now and then, because it is used up while building. */
 	void holdBuild(boolean now){
@@ -501,7 +509,24 @@ final class Survival {
 		Map<String,Integer> need=new HashMap<>();
 		j.supply.stillNeeded().forEach((it,n)->need.put(id(it),n));
 		building=need;
-		Mind.reserve.hold(BUILD,Share.there(need,bag()));
+		Map<String,Integer> hold=new HashMap<>(Share.there(need,bag()));
+		for(String o:twins())hold.replaceAll((i,n)->n-Mind.reserve.of(o,i)); // held for this very build already: the same goods, not more
+		Mind.reserve.hold(BUILD,hold);
+	}
+	/** Other names under which the blueprint that is being built is held: by the queue ("build:" and the project), by the workflow. */
+	private Set<String> twins(){
+		Set<String> l=new LinkedHashSet<>();
+		if(j.pl==null)return l;
+		if(Tasks.active!=null&&Tasks.active.kind==Tasks.Kind.BUILD)l.add(Projects.owner(Tasks.active.project));
+		l.add("workflow"); // held only while it runs, and then the job is its own
+		l.retainAll(Mind.reserve.all().keySet());
+		return l;
+	}
+	/** Held by everybody but this one. For the build, what is held for it under another name is its own as well. */
+	private int byOthers(String me,String item){
+		int n=Mind.reserve.byOthers(me,item);
+		if(me.equals(BUILD))for(String o:twins())n-=Mind.reserve.of(o,item);
+		return Math.max(0,n);
 	}
 	/** What the build needed when it was last looked at. */
 	private Map<String,Integer> building=Map.of();
@@ -537,7 +562,7 @@ final class Survival {
 			for(int pass=0;pass<8&&!there(goal);pass++)if(!cook(goal))break;
 			if(there(goal))return true;
 			// for the build itself its other material may be used after all, rather than stopping
-			if(outer&&Mind.reserve.all().containsKey(BUILD)&&goal.keySet().stream().anyMatch(it->!GameBook.of(j).ways(id(it)).isEmpty()&&missing(it)>0)){
+			if(outer&&(Mind.reserve.all().containsKey(BUILD)||!twins().isEmpty())&&goal.keySet().stream().anyMatch(it->!GameBook.of(j).ways(id(it)).isEmpty()&&missing(it)>0)){
 				who=BUILD;
 				for(int pass=0;pass<4&&!there(goal);pass++)if(!cook(goal))break;
 			}
@@ -672,7 +697,7 @@ final class Survival {
 		boolean full=false;
 		try{
 			boolean others=false;
-			for(String o:others(s)){others=true;byHand|=Mind.reserve.byOthers(who,o)>0;}
+			for(String o:others(s)){others=true;byHand|=byOthers(who,o)>0;}
 			while(left>0){
 				List<Integer> stacks=new ArrayList<>();
 				int empty=0;
@@ -769,8 +794,14 @@ final class Survival {
 	// ---- fields: what grows is remembered, other work is done meanwhile ----
 	private static Crops crops=new Crops();private static Object cropsOf;private long lastField=-1000;
 	/** Kept from job to job in the same world. */
-	Crops fields(){if(cropsOf!=j.level){cropsOf=j.level;crops=new Crops();ripeSaid=false;fieldAt=-1;}return crops;}
-	private static boolean ripeSaid;private static long fieldAt=-1;private long lookedAt=-1;
+	Crops fields(){if(cropsOf!=j.level){cropsOf=j.level;crops=new Crops();fieldAt=-1;}return crops;}
+	/** The beds it planted in this world, for Senses, which tells when they are ripe. */
+	static Set<BlockPos> planted(Object level){
+		Set<BlockPos> l=new LinkedHashSet<>();
+		if(cropsOf==level)for(Cell c:crops.beds())l.add(pos(c));
+		return l;
+	}
+	private static long fieldAt=-1;private long lookedAt=-1;
 	/** One bed as it is now. */
 	private void look(BlockPos p){
 		if(!j.level.hasChunkAt(p))return;
@@ -778,7 +809,7 @@ final class Survival {
 		if(b.getBlock() instanceof CropBlock c)fields().saw(cell(p),Printer.name(b),c.getAge(b),c.getMaxAge());
 		else fields().gone(cell(p));
 	}
-	/** A look at all the beds that are loaded, every ten seconds at most. The first time most of them are ripe it is told to whoever listens. */
+	/** A look at all the beds that are loaded, every ten seconds at most. */
 	void field(){
 		lastField=j.age;
 		Crops c=fields();
@@ -789,16 +820,28 @@ final class Survival {
 		if(gone>0)c.pass(gone,p->j.level.hasChunkAt(pos(p)));
 		fieldAt=now;lookedAt=j.age;
 		for(Cell p:List.copyOf(c.beds()))look(pos(p));
-		boolean ripe=c.size()>0&&c.until(.8)<=0;
-		if(ripe&&!ripeSaid)Mind.events.fire(blueprint.mod.core.run.Events.Type.CROP_RIPE,j.age,"crops",c.beds().iterator().next().toString(),c.ripe());
-		ripeSaid=ripe;
 	}
 	/** Loaded seconds until most of the crops should be ripe; 0: now. Infinite: nothing is growing. */
 	double cropsIn(){field();return Math.max(0,fields().until(.8));}
-	/** Between two pieces of other work: when most of what was planted is ripe and worth the way, it is harvested and planted again, and the character comes back here. True when something was harvested. */
+	private long triedOven=-9999;
+	/** Between two pieces of other work: a furnace that is done is emptied, and when most of what was planted is ripe and worth the way, it is harvested and planted again. The character comes back here. True when something was done. Costs nothing when nothing is due. */
 	boolean tendIfDue(){
+		if(preparing||deep>0||j.mc.player.getAbilities().instabuild)return false; // these see to it themselves
+		boolean oven=emptyOven();
+		return harvestIfDue()||oven;
+	}
+	/** The furnace is not waited for here, and not walked to across the country. */
+	private boolean emptyOven(){
+		if(cooking==null||j.age<cookingDone||j.age-triedOven<600||cooking.distManhattan(j.feet())>48)return false;
+		triedOven=j.age;
+		BlockPos at=j.feet();
+		boolean ok=take();
+		if(!j.feet().equals(at))j.reach(at);
+		return ok;
+	}
+	private boolean harvestIfDue(){
 		if(!Gather.ready()||fields().size()==0||late(60))return false;
-		field();
+		if(j.age-lastField>=200)field();
 		BlockPos at=j.feet();
 		Cell here=cell(at);
 		double way=2*fields().beds().stream().mapToInt(here::steps).min().orElse(0)/4.3;
@@ -925,6 +968,24 @@ final class Survival {
 	// ---- getting ready ----
 	/** Leaves in the marked chests what this trip does not need, and brings what it does. Only when there are marked chests; what is held or special stays in the bag. True when the trip has what it must have. */
 	boolean prepare(Loadout.Trip trip,Rations.Work work,double seconds,double travel){
+		if(preparing)return true; // what it gathers itself does not get ready for a trip of its own
+		preparing=true;
+		try{
+			if(j.home==null)j.home=j.feet();
+			return prepare1(trip,work,seconds,travel);
+		}finally{
+			preparing=false;
+			preparedFor=trip;
+			preparedAt=j.age;
+		}
+	}
+	private boolean preparing;private Loadout.Trip preparedFor;private long preparedAt=-9999;
+	/** The same before a trip, unless it was just done for one like it: whoever sends the character off and whoever goes may both ask. */
+	boolean prepareOnce(Loadout.Trip trip,Rations.Work work,double seconds,double travel){
+		if(preparing||deep>0||trip==preparedFor&&j.age-preparedAt<1200||j.mc.player.getAbilities().instabuild)return true;
+		return prepare(trip,work,seconds,travel);
+	}
+	private boolean prepare1(Loadout.Trip trip,Rations.Work work,double seconds,double travel){
 		boolean fed=packFood(work,seconds,travel,false);
 		List<Loadout.Thing> bag=new ArrayList<>(),stored=new ArrayList<>();
 		Map<String,Integer> keep=new HashMap<>();
@@ -939,7 +1000,7 @@ final class Survival {
 		for(var e:kinds.entrySet()){
 			String i=id(e.getKey());
 			bag.add(new Loadout.Thing(i,e.getValue(),j.count(e.getKey()),new ItemStack(e.getKey()).getMaxStackSize()));
-			keep.merge(i,Mind.reserve.byOthers(BUILD,i)+(trip==Loadout.Trip.BUILD?building.getOrDefault(i,0):0),Integer::sum); // the build's material may wait in a chest while something else is done
+			keep.merge(i,byOthers(BUILD,i)+(trip==Loadout.Trip.BUILD?building.getOrDefault(i,0):0),Integer::sum); // the build's material may wait in a chest while something else is done
 		}
 		if(j.supply.any())for(Item it:j.supply.known())stored.add(new Loadout.Thing(id(it),Care.use(new ItemStack(it)),j.supply.stock(it),new ItemStack(it).getMaxStackSize()));
 		Loadout.Pack p=Loadout.choose(trip,bag,stored,keep,empty);

@@ -23,8 +23,10 @@ final class Perils {
 	Perils(Printer.Job j) { this.j = j; }
 	boolean acting() { return acting; }
 	Danger now() { return order.now(); }
-	/** Something is wrong that comes before this. */
-	boolean before(Danger d) { return acting || now() != Danger.NONE && now().before(d); }
+	/** Something is wrong that comes before this, and is dealt with. What nobody looks at any more, or cannot be helped, holds nobody up. */
+	boolean before(Danger d) { return acting || mine() && now() != Danger.NONE && now().before(d) && !(now() == Danger.FIRE && burnsOut); }
+	/** On fire with nothing to put it out. */
+	private boolean burnsOut;
 
 	private boolean mine() { return j.miner.on || j.survival.active || j.gather.busy || Gather.auto; }
 	private Urgency.State look() {
@@ -38,6 +40,7 @@ final class Perils {
 		if (!mine() || j.inventory || j.mc.gui.screen() != null) { return; }
 		boolean news = order.change(look());
 		Danger d = now();
+		if (d != Danger.FIRE) burnsOut = false;
 		if (!news && (d.ordinal() > Danger.FALL.ordinal() || d == Danger.FIRE && j.age - actedAt < 60)) return;
 		if (d == Danger.NONE || d == Danger.DARK) return;
 		if (j.age - firedAt > 100 && d.ordinal() <= Danger.ATTACKER.ordinal()) {
@@ -47,7 +50,8 @@ final class Perils {
 		}
 		if (d.ordinal() > Danger.FALL.ordinal()) return;
 		if (d == Danger.FALL && (j.miner.on || j.count(Items.WATER_BUCKET) == 0 || j.leaping)) return; // the miner has its own way out of a fall
-		if (d == Danger.FIRE && (world().endsWith("the_nether") || puddle() == null && j.count(Items.WATER_BUCKET) == 0)) return; // nothing to put it out with: the work goes on, it burns out by itself
+		if (d == Danger.FIRE && (world().endsWith("the_nether") || puddle() == null && j.count(Items.WATER_BUCKET) == 0)) { burnsOut = true; return; } // nothing to put it out with: the work goes on, it burns out by itself
+		burnsOut = false;
 		actedAt = j.age;
 		acting = true;
 		j.releaseAll(); // whatever was pressed belongs to other work
