@@ -1,5 +1,8 @@
 package blueprint.mod;
 
+import blueprint.mod.core.Cell;
+import blueprint.mod.core.plan.*;
+import blueprint.mod.core.run.Events;
 import com.google.gson.*;
 import java.lang.reflect.Field;
 import java.nio.file.*;
@@ -62,6 +65,8 @@ public final class Printer {
 	public boolean bridges = true;
 	/** Natural ground where a thing goes is dug out before the thing is built. Off: such blocks are left alone and reported. */
 	public boolean digFirst = false;
+	/** Set by repair() for one run: wrong blocks are taken out before the build goes on. */
+	private boolean repairing, repairExtras;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
 	private final Permission permission;
 	private final Path log;
@@ -133,6 +138,39 @@ public final class Printer {
 		boolean ok = start(null, true); if (!ok) errand = null; return ok;
 	}
 	public boolean start(Placement pl) { errand = null; return start(pl, false); }
+	/** Is this blueprint being worked on right now? */
+	boolean building(Placement p) { Job j = job; return j != null && p != null && j.pl == p; }
+	/** Brings a damaged building back to its blueprint: wrong blocks are taken out (only ground, or kinds the blueprint uses itself; see Repair), then everything missing is built. extras: also what stands in the blueprint's own air, because the player asked for it. */
+	boolean repair(Placement pl, boolean extras) {
+		if (on() || pl == null) return false;
+		errand = null;
+		repairing = true;
+		repairExtras = extras;
+		boolean ok = start(pl, false);
+		if (!ok) repairing = false;
+		return ok;
+	}
+	/** Only the ground: everything natural that stands where the blueprint wants something else is dug out, whether digFirst is on or not. Builds nothing. */
+	boolean prepare(Placement pl) {
+		return errand(pl, j -> {
+			j.shopping = false;
+			j.caring = false;
+			j.home = j.feet();
+			return j.prepareGround();
+		});
+	}
+	/** Compares places and turns for this blueprint round where it lies now and hands the best ones to "to" on the game thread. Moves nothing: Site.apply does, when the player says so. */
+	boolean compareSites(Placement p, int radius, int most, java.util.function.Consumer<List<Site.Option>> to) {
+		return errand(null, j -> {
+			j.shopping = false;
+			j.caring = false;
+			j.say("compare", "places and turns for " + p.bp.name);
+			List<Site.Option> l = Site.options(j, p, radius, most);
+			for (Site.Option o : l) j.say("place", o.line());
+			j.later(() -> to.accept(l));
+			return l.isEmpty() ? "no place to compare" : "compared: best " + l.getFirst().line();
+		});
+	}
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
 	/** Something else than building, under the same gate and the same stop rules. What it returns is shown as the state afterwards. */
 	boolean errand(Placement pl, java.util.function.Function<Job, String> f) { if (on()) return false; errand = f; boolean ok = start(pl, pl == null); if (!ok) errand = null; return ok; }
@@ -147,7 +185,7 @@ public final class Printer {
 		for (KeyMapping k : List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keySprint, mc.options.keyJump, mc.options.keyShift, mc.options.keyUse, mc.options.keyAttack, mc.options.keyInventory))
 			if (k.isUnbound()) { status = "bind all movement, use, attack and inventory keys first"; return false; }
 		Planner.seen = null; Planner.range(mc.player.blockInteractionRange()); doing = ""; inputs = clicks = placed = helpers = filled = skipped = eaten = 0; problems.clear(); fights.clear(); fightLooks = 0; status = "ON"; goal = null; track.reset(); supplyTrips = chestsOpened = 0; supplyTicks = 0;
-		job = new Job(mc, pl, permission.here().id()); workerTurn = false; job.thread.start();
+		job = new Job(mc, pl, permission.here().id()); job.repair = repairing; job.extras = repairExtras; repairing = repairExtras = false; workerTurn = false; job.thread.start();
 		return true;
 	}
 
@@ -203,6 +241,7 @@ public final class Printer {
 
 	// ---- worker ----
 	final class Job implements Runnable {
+		boolean repair, extras;
 		final Sight sight; final Gather gather = new Gather(this); final Survival survival = new Survival(this); final Miner miner;
 		Printer pr() { return Printer.this; }
 		final Minecraft mc; final Placement pl; final String place; final ClientLevel level;
@@ -225,10 +264,19 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (mc.player.isCreative()) for (int n = 0; n < 200 && !mc.player.onGround(); n++) tick(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) { BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) { releaseAll(); writeNotes(); finish("no way to walk to the build from here: move closer and press Start again"); return; } if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl; } if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); } home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); String end = trips != null ? travel() : build(); releaseAll(); if (trips != null) writeNotes(); finish(end); }
+			try { waitTurn(); if (mc.player.isCreative()) for (int n = 0; n < 200 && !mc.player.onGround(); n++) tick(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } String end = construct(); releaseAll(); if (trips != null || notes.length() > 0) writeNotes(); finish(end); }
 			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); if(survival.owns(mc.gui.screen()) || inventory && mc.gui.screen() instanceof InventoryScreen)later(()->mc.player.closeContainer()); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
+		}
+		/** The build itself, from wherever the character stands: walks there, puts everything in order, builds what is missing, takes its own temporary blocks away. Goes on with a build that was begun. Returns how it ended. An errand with a placement may call it once. */
+		String construct() {
+			if (trips == null && !supply.near(feet()) && (baseFor != pl || base == null || !way(feet(), base, null))) {
+				BlockPos b = supply.goToStart(baseFor == pl ? base : null); if (b == null) return "no way to walk to the build from here: move closer and press Start again";
+				if (!b.equals(base)) { inside = null; stairs.clear(); } base = b; baseFor = pl;
+			}
+			if (baseFor != pl || base == null || !way(feet(), base, null)) { base = feet(); baseFor = pl; inside = null; stairs.clear(); }
+			home = base; chose(new JsonObject(), "seed", routes.seed); if (trips == null) sortOut(); return trips != null ? travel() : build();
 		}
 		Things things; List<Map.Entry<Integer, List<BlockPos>>> lines; Things.Thing current;
 		/** What the blueprint consists of and in which order it is built. Goes into the decision log. */
@@ -271,12 +319,52 @@ public final class Printer {
 			}
 			List<BlockPos> cells = new ArrayList<>(); String what;
 			Things.Thing next = null; if (things != null) { int upTo = all ? Integer.MAX_VALUE : current == null ? 0 : current.number + 1; for (Things.Thing t : things.order) if (t.number <= upTo && !dugOut.contains(t)) { next = t; break; } }
-			if (next != null) { dugOut.add(next); cells.addAll(next.cells); cells.addAll(airOf.getOrDefault(next, List.of())); what = "ground for " + (next.number + 1) + " of " + things.order.size() + ": " + next.kind.name().toLowerCase(Locale.ROOT); }
+			if (next != null) return digFor(next);
 			else if (things == null || all) { if (dugRest) return false; dugRest = true; if (things == null) cells.addAll(want.keySet()); cells.addAll(airOf.getOrDefault(null, List.of())); if (things == null) for (List<BlockPos> l : airOf.values()) cells.addAll(l); what = "ground in the way of the build"; }
 			else return false;
-			Excavate x = new Excavate(this); int n = x.ground(cells, what); if (n == 0) return false;
+			return dig(cells, what);
+		}
+		/** The ground where this one thing goes, once. */
+		private boolean digFor(Things.Thing next) {
+			dugOut.add(next); List<BlockPos> cells = new ArrayList<>(next.cells); cells.addAll(airOf.getOrDefault(next, List.of()));
+			return dig(cells, "ground for " + (next.number + 1) + " of " + things.order.size() + ": " + next.kind.name().toLowerCase(Locale.ROOT));
+		}
+		int dugBlocks;
+		private boolean dig(List<BlockPos> cells, String what) {
+			Mind.Run run = Mind.begin("dig", "ground", age); Excavate x = new Excavate(this); int n = x.ground(cells, what); if (n == 0) return false;
+			run.end(true, n, 0, age); dugBlocks += n;
 			for (BlockPos p : x.dug) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 			return true;
+		}
+		/** For Printer.prepare(): all of the ground at once. */
+		String prepareGround() {
+			boolean was = digFirst; digFirst = true;
+			try {
+				sortOut();
+				int all = things == null ? 1 : things.order.size() + 1; // each thing once, then what is left between them; a thing with nothing to dig says no
+				for (int i = 0; i < all; i++) { breathe(); clearAhead(true); }
+			} finally { digFirst = was; }
+			return dugBlocks == 0 ? "nothing natural in the way" : "ground ready: " + dugBlocks + " blocks dug";
+		}
+		/** Short of something that lies in the ground which has to go anyway: that ground is dug now, before anybody walks to a chest or a mine for it. Only when the ground is to be dug at all. True: there is enough of it now. */
+		private boolean fromTheGround() {
+			Item i = shortOf; int need = Math.max(1, shortBy);
+			if (!digFirst || i == null || pl == null || things == null || mc.player.isCreative() || aloft || deck != null || raised > 0) return false;
+			settleSent(); if (!sent.isEmpty()) return false; String id = BlueprintAccounting.id(i);
+			for (Things.Thing t : things.order) {
+				if (count(i) >= need) break; if (dugOut.contains(t) || airOf == null || !groundGives(t, id)) continue;
+				say("dig first", new ItemStack(i).getHoverName().getString() + " lies in the ground for " + (t.number + 1) + " of " + things.order.size()); digFor(t);
+			}
+			if (count(i) < need) return false; shortOf = null; shortBy = 0; pr().problems.removeIf(x -> x.startsWith("stairs need")); return true;
+		}
+		private boolean groundGives(Things.Thing t, String item) {
+			int n = 0;
+			for (List<BlockPos> l : List.of(t.cells, airOf.getOrDefault(t, List.of()))) for (BlockPos p : l) {
+				if ((++n & 255) == 0) breathe(); if (!level.hasChunkAt(p)) continue; BlockState s = level.getBlockState(p);
+				if (s.isAir() || !item.equals(Salvage.of(Site.id(s)).item()) || !Site.inTheWay(level, p, s, want.get(p))) continue;
+				if (!s.requiresCorrectToolForDrops() || miner.pick.tool(s) >= 0) return true;
+			}
+			return false;
 		}
 		Things.Thing only; boolean byHelp;
 		/** What was begun is finished first, with a jump or temporary blocks if need be, before the next thing is started. */
@@ -294,7 +382,32 @@ public final class Printer {
 			}
 			return null;
 		}
-		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } } return p; }
+		BlockPos working(BlockPos p) { if (p != null && things != null) { Things.Thing t = things.of.get(p); if (t != current) { stopClock(); current = t; thing = (t.number + 1) + " of " + things.order.size() + ": " + t.kind.name().toLowerCase(Locale.ROOT); say("thing", thing); } } return p; }
+		/** Ticks of work on each thing in this run, blocks placed for it, and which are finished and told. Trips for material are not counted. */
+		private final Map<Things.Thing, Long> spent = new LinkedHashMap<>(); private final Map<Things.Thing, Integer> putIn = new HashMap<>(); private final Set<Things.Thing> toldDone = new HashSet<>(); private long clockAt;
+		/** It turns to another thing: the time goes to the old one, and everything that is whole now is told. */
+		private void stopClock() {
+			if (things == null) return; if (current != null) spent.merge(current, Math.max(0, age - clockAt), Long::sum); clockAt = age;
+			for (Things.Thing t : spent.keySet()) if (!toldDone.contains(t) && putIn.getOrDefault(t, 0) > 0 && whole(t)) {
+				toldDone.add(t); String kind = t.kind.name().toLowerCase(Locale.ROOT); int n = putIn.get(t); Mind.events.fire(Events.Type.STAGE_DONE, age, kind + " " + (t.number + 1) + " of " + things.order.size(), at(t.low), t.cells.size());
+				Mind.begin("object", kind, age - spent.get(t)).end(true, n, 0, age);
+			}
+		}
+		/** Nothing of it is missing any more. Looks only at what is still on its lists. */
+		private boolean whole(Things.Thing t) {
+			for (BlockPos p : sent.keySet()) if (things.of.get(p) == t) return false; // not answered yet
+			for (List<BlockPos> row : t.rows.values()) { Todo td = todos.get(row); if (td == null) return false; breathe();
+				for (int i = td.left.nextSetBit(0); i >= 0 && i < td.size; i = td.left.nextSetBit(i + 1)) { BlockPos p = row.get(i); BlockState w = want.get(p); if (!Placement.done(level.getBlockState(p), w) && !Placement.secondHalf(w) && (Steps.source(w) || !Steps.unsupported(w))) return false; } }
+			return true;
+		}
+		private static String at(BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
+		/** The server has this block of the blueprint now. */
+		private void stands(BlockPos p) {
+			BlockState w = want.get(p); if (w == null) return; if (things != null) { Things.Thing t = things.of.get(p); if (t != null) putIn.merge(t, 1, Integer::sum); }
+			Mind.events.fire(Events.Type.BLOCK_PLACED, age, BlueprintAccounting.id(Steps.source(w) ? Steps.bucket(w) : Steps.item(w)), at(p), 1);
+		}
+		/** What placing is measured by: blocks of one kind take about the same time. */
+		static String sort(BlockState w) { return Steps.source(w) ? "fluid" : plant(w) ? "plant" : Things.machine(w) ? "redstone" : Steps.directional(w) ? "turned" : w.isCollisionShapeFullBlock(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? "full" : "other"; }
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
@@ -540,7 +653,7 @@ public final class Printer {
 				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
 				int rowBonus = !moving && !job.pour && p.equals(job.continuation) && w.is(Block.byItem(inHand)) ? 100 : 0;
-    l.add(new Cand(p, a - rowBonus + (given && !moving ? -1000 : 0) + (job.pour ? 0 : (w.is(Block.byItem(inHand)) ? 0 : 400) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
+    l.add(new Cand(p, a - rowBonus + (given && !moving ? -1000 : 0) + (job.pour ? 0 : Batches.later(w.is(Block.byItem(inHand)), slotOf(Steps.item(w)) >= 0, Steps.item(w) == nextUp) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
 			}
 			if (!moving) l.replaceAll(c -> { Vec3 q = Vec3.atCenterOf(c.p).subtract(eyes(low)); double x = Mth.wrapDegrees(yaw(q.x, q.z) - yaw); return new Cand(c.p, c.key + (sweep * x < -8 ? 45 - x * sweep * .5 : 0), c.turn); }); // on round the same way rather than back and forth
 			l.sort(Comparator.comparingDouble(Cand::key)); int looked = 0;
@@ -550,6 +663,7 @@ public final class Printer {
 				boolean given = p.equals(job.first); if (!w.canSurvive(level, p) || Steps.falls(level, p, w) || !Steps.railSafe(level, p, w, want) || !given && (!ready(p) || !touches(p))) continue;
 				boolean solid = !w.getCollisionShape(level, p).isEmpty(); Item item = Steps.item(w); if (w.is(Blocks.SCAFFOLDING) && inHand != item) { if (moving) continue; if (!select(item)) continue; } // its outline depends on the item in hand
 				if (leaping && solid && !given && !wall(p)) continue;
+				if (moving && solid && crosses(p, w)) continue; // finding another way to the chest takes too long while walking
 				if (solid && !given && (closesIn(p) || shutsRoom(p, w) || lastWayIn(p, w))) { note("exit kept", p, "left out for now: it would shut in a place that is still needed"); continue; }
 				if (solid && !given && p.getY() > here.getY() && depth(p) < mine - 1 || count(item) == 0 || moving && slotOf(item) < 0) continue;
 				if (solid && new AABB(p).inflate(.02).intersects(mc.player.getBoundingBox()) || w.getBlock() instanceof BedBlock && new AABB(p.relative(w.getValue(BedBlock.FACING))).inflate(.02).intersects(mc.player.getBoundingBox())) continue;
@@ -658,7 +772,7 @@ public final class Printer {
 				var e = it.next(); BlockPos p = e.getKey(); long old = age - e.getValue().at; BlockState w = want.get(p), got = level.getBlockState(p); boolean pour = e.getValue().pour;
 				if (old < 4 || pour && !Steps.wet(got) && old < 12 || pending(p) && old < 60) continue; it.remove(); // rails and leaves settle one update later
 				if (pour && Steps.wet(got)) { filled++; built.add(p); why.remove(p); }
-				else if (!pour && !pending(p) && Steps.same(got, Steps.next(level, p, Blocks.AIR.defaultBlockState(), w)) || !pour && !pending(p) && w.getBlock() instanceof MultifaceBlock && Steps.canGrow(got, w)) { placed++; did(p); why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+				else if (!pour && !pending(p) && Steps.same(got, Steps.next(level, p, Blocks.AIR.defaultBlockState(), w)) || !pour && !pending(p) && w.getBlock() instanceof MultifaceBlock && Steps.canGrow(got, w)) { placed++; did(p); stands(p); why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 				else { retries++; tries.merge(p, 1, Integer::sum); fail(p, "server", pour ? "the water did not go in" : pending(p) ? "the server did not confirm the click" : "the server made it " + got); }
 			}
 		}
@@ -679,6 +793,7 @@ public final class Printer {
 			int from = -1, to = -1;
 			for (int i = 9; i < 36 && from < 0; i++) if (inv.getItem(i).is(it)) from = i;
 			if (from < 0) return -1;
+			List<Item> coming = mc.player.isCreative() ? List.of() : comingItems(96); if (!coming.isEmpty()) to = placeFor(coming, new HashSet<>(List.of(it, HELPER.asItem()))); // an empty place, or a block the coming work can do without; tools and food stay
 			for (int i = 0; i < 9 && to < 0; i++) if (inv.getItem(i).isEmpty()) to = i;
 			if (to < 0) {
 				Set<Item> need = new HashSet<>(Set.of(HELPER.asItem()));
@@ -699,10 +814,41 @@ public final class Printer {
 				if (i == t || inv.getItem(i).is(it)) continue; while (j < 36 && (j == f || !inv.getItem(j).is(it))) j++; if (j >= 36) break;
 				final int a = j++, b = i; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag() / 2.0, 1, age)); until(() -> inv.getItem(b).is(it), 10);
 			}
+			if (!coming.isEmpty() && BlueprintMod.care.sort()) stage(coming, it);
 			forGameThread.add(() -> mc.player.closeContainer()); closed();
 			inventory = false;
 			return inv.getItem(t).is(it) ? t : -1;
 		}
+		/** One item for each of the next blocks, in the order of work: the thing at hand first, then the ones after it. Buckets where water or lava goes in. Only what is in the bag. Empty before the order of work is known. A planner for the whole stock can take this list, or replace what Coming makes of it. */
+		private List<Item> comingItems(int most) {
+			List<Item> l = new ArrayList<>(); Map<Item, Boolean> have = new HashMap<>(); int[] n = {0};
+			for (int turn = 0; turn < 2; turn++) for (var row : things == null || lines == null ? rows.entrySet() : lines) {
+				if (l.size() >= most) return l; boolean now = things == null || current == null || row.getValue().isEmpty() || things.of.get(row.getValue().getFirst()) == current; if (now != (turn == 0)) continue;
+				Todo td = todo(row.getValue());
+				for (int i = td.left.nextSetBit(0); i >= 0 && i < td.size && l.size() < most; i = td.left.nextSetBit(i + 1)) {
+					if ((++n[0] & 127) == 0) breathe(); BlockPos p = td.row.get(i); BlockState w = want.get(p), s = level.getBlockState(p); if (sent.containsKey(p) || Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w)) continue;
+					Item a = Steps.source(w) ? Steps.bucket(w) : Steps.same(s, w) || Steps.till(s, w) ? null : Steps.item(w); if (a != null && have.computeIfAbsent(a, k -> count(k) > 0)) l.add(a);
+					if (Steps.wet(w) && !Steps.wet(s) && have.computeIfAbsent(Items.WATER_BUCKET, k -> count(k) > 0)) l.add(Items.WATER_BUCKET);
+				}
+			}
+			return l;
+		}
+		/** Which place in the hotbar may be used for something else. -1: none without a loss. */
+		private int placeFor(List<Item> coming, Set<Item> keep) {
+			List<Coming.Slot<Item>> bar = new ArrayList<>(); for (int i = 0; i < 9; i++) { ItemStack s = mc.player.getInventory().getItem(i); bar.add(new Coming.Slot<>(s.getItem(), s.isEmpty(), s.getItem() instanceof BlockItem && !Care.plain(s))); }
+			return Coming.giveUp(bar, coming, 48, keep);
+		}
+		/** The bag is open for one item: up to two more that come soon are brought up with it. */
+		private void stage(List<Item> coming, Item got) {
+			var inv = mc.player.getInventory(); List<Item> first = Coming.first(coming, 6); Set<Item> keep = new HashSet<>(first); keep.add(got); keep.add(HELPER.asItem()); int more = 0;
+			for (Item i : first) {
+				if (more >= 2) return; boolean here = false; int from = -1; for (int k = 0; k < 36; k++) if (inv.getItem(k).is(i)) { if (k < 9) here = true; else if (from < 0) from = k; } if (here || from < 0) continue;
+				int to = placeFor(coming, keep); if (to < 0) return; final int a = from, b = to; more++; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag() / 2.0, 1, age)); until(() -> inv.getItem(b).is(i), 10);
+			}
+		}
+		/** What the stops after this one need most: at this stop it goes last, and is in hand for the next. */
+		private Item nextUp;
+		private void lookAhead() { List<Item> l = comingItems(160); nextUp = l.size() < 60 ? null : Coming.first(l.subList(40, l.size()), 1).stream().findFirst().orElse(null); }
 
 		// ---- looking after the character: only while the Printer is ON, each with its own switch ----
 		boolean caring, shopping; private long caredAt = -99, laidOut = -999; private final Set<String> told = new HashSet<>();
@@ -787,11 +933,13 @@ public final class Printer {
 		}
 		/** Before a layer: what it needs goes to the hotbar in one go, half stacks are joined, marked junk goes out. Opens the bag only when there is enough to do. */
 		void layOut() {
-			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200) return; var l = bag(); List<BlockPos> next = new ArrayList<>();
-			for (List<BlockPos> row : rows.values()) { for (BlockPos p : row) if (next.size() < 250 && level.getBlockState(p).getBlock() != want.get(p).getBlock() && !Placement.secondHalf(want.get(p))) next.add(p); if (next.size() >= 250) break; }
-			Map<Item, Integer> use = new HashMap<>(); for (BlockPos p : next) use.merge(Steps.item(want.get(p)), 1, Integer::sum); use.remove(Items.AIR); List<Item> first = new ArrayList<>(use.keySet()); first.removeIf(i -> count(i) == 0); first.sort(Comparator.comparingInt(i -> -use.get(i))); if (first.size() > 8) first = new ArrayList<>(first.subList(0, 8)); if (count(HELPER.asItem()) > 0 && !first.contains(HELPER.asItem())) first.add(HELPER.asItem());
-			List<Item> bring = new ArrayList<>(); for (Item i : first) { boolean here = false; for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) bring.add(i); } int junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
-			if (bring.size() < 2 && junk == 0 && halves < 3 || !junkAway(junk) || !openBag("order for the coming layer")) return; laidOut = age;
+			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200) return; var l = bag();
+			List<Item> first = Coming.first(comingItems(250), 8); if (count(HELPER.asItem()) > 0 && !first.contains(HELPER.asItem())) first.add(HELPER.asItem());
+			// while the bag is open anyway: the food for the next hunger, and the tool for the ground that is dug next
+			List<Item> also = new ArrayList<>(); var f = mc.player.getFoodData(); if (c.eat() && f.getFoodLevel() <= 14) { ItemStack s = Care.food(l, f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null) also.add(s.getItem()); }
+			if (digFirst && things != null && dugOut.size() < things.order.size()) { int t = miner.pick.tool(Blocks.STONE.defaultBlockState()); if (t >= 9) also.add(l.get(t).getItem()); }
+			List<Item> bring = new ArrayList<>(); for (Item i : first) { boolean here = false; for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) bring.add(i); } int blocks = bring.size(); for (Item i : also) { boolean here = first.contains(i); for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) { bring.add(i); first.add(i); } } int junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
+			if (blocks < 2 && junk == 0 && halves < 3 || !junkAway(junk) || !openBag("order for the coming layer")) return; laidOut = age;
 			for (int i = 0; i < l.size(); i++) if (c.isJunk(l.get(i))) bagClick(place(i), 1, ContainerInput.THROW);
 			for (int i = l.size() - 1; i > 0; i--) { for (int j = 0; j < i; j++) { ItemStack s = l.get(i), t = l.get(j); if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) break; if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue; bagClick(place(i), 0, ContainerInput.PICKUP); bagClick(place(j), 0, ContainerInput.PICKUP); if (!mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(i), 0, ContainerInput.PICKUP); } }
 			for (Item i : bring) { int from = -1, to = -1; for (int k = 9; k < 36 && from < 0; k++) if (l.get(k).is(i)) from = k; if (from < 0) continue; for (int k = 0; k < 9 && to < 0; k++) if (l.get(k).isEmpty()) to = k; for (int k = 8; k >= 0 && to < 0; k--) if (l.get(k).getItem() instanceof BlockItem && !first.contains(l.get(k).getItem())) to = k; if (to < 0) break; bagClick(from, to, ContainerInput.SWAP); } // tools and food stay where the player keeps them
@@ -906,7 +1054,7 @@ public final class Printer {
 			if (plan == null && climb && counts && bridges && deck == null && pillarBridge(t, w, now, safe)) return true;
 			if (plan == null) { bad.remove(t); Set<BlockPos> a = aimBad.get(t); if (a != null) bad.put(t, new HashSet<>(a)); } else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance()); // a spot where the real crosshair missed stays out, so a pillar or another side gets its turn
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
-			inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
+			if (counts) lookAhead(); inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
 			if (there) routes.stood(plan.stance()); if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
 			if (up > 0 && !raise(up, " for " + name(w) + " at " + t.toShortString())) { lower(); return fail(t, "walk", "could not climb"); }
 			if (work != null) { // the first block of a group is checked together with the rest
@@ -1008,7 +1156,7 @@ public final class Printer {
 			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
 			boolean ok = n >= 0 && Steps.same(got, w);
 			if (w.is(HELPER) && !ok) { until(() -> { for (BlockPos q : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(q) && level.getBlockState(q).is(HELPER)) return true; return false; }, 3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
-			if (ok && counts) { placed++; did(t); }
+			if (ok && counts) { placed++; did(t); stands(t); }
 			if (!ok) retries++;
 			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : n < 0 ? "the server did not confirm" : "became " + got + ", looking " + mc.player.getYRot() + " " + mc.player.getXRot() + ", sent " + sentYaw + " " + sentPitch);
 			return ok || fail(t, "server", n < 0 ? "the server did not confirm the click" : "the server made it " + got);
@@ -1131,6 +1279,32 @@ public final class Printer {
 			return false;
 		}
 
+		/** The repair: everything the bill says is taken out, from the top, before anything is built. What stays is named with the reason. */
+		private void takeOutWrong() {
+			Repair.Bill bill = Repair.bill(level, pl, extras, s -> mc.player.isCreative() || !s.requiresCorrectToolForDrops() || miner.pick.tool(s) >= 0, this::breathe);
+			BlueprintMod.LOG.info("Repair: {}", bill.line()); say("repair", bill.line()); bill.left().forEach((why, n) -> pr().problems.add("left alone, " + n + " x " + why));
+			List<Cell> l = new ArrayList<>(); for (Restore.Fix f : List.of(Restore.Fix.REPLACE, Restore.Fix.CLEAR)) for (BlockPos p : bill.cells().getOrDefault(f, List.of())) l.add(Site.cell(p));
+			Set<Item> drops = new LinkedHashSet<>(); Mind.Run run = Mind.begin("take out", "wrong block", age); int out = 0;
+			for (Cell c : Restore.out(l, Site.cell(feet()))) { eat(); BlockPos p = Site.pos(c); BlockState s = level.getBlockState(p); if (s.isAir()) continue; if (takeOut(p)) { out++; Salvage.Drop d = Excavate.natural(s) ? Salvage.of(Site.id(s)) : null; if (d == null) drops.add(Steps.item(s)); else if (d.item() != null) drops.add(BlueprintAccounting.item(d.item())); } else why.put(p, "a different block is here and could not be taken out: " + lookWhy); }
+			if (out > 0) { run.end(true, out, 0, age); if (!mc.player.isCreative()) for (Item i : drops) pickUp(i); recheckAll(); }
+		}
+		/** One block that is in the way, with the right tool, from a safe spot or a pillar. The caller decided that it may go. */
+		boolean takeOut(BlockPos p) {
+			BlockState s = level.getBlockState(p); if (s.isAir()) return true; say("repair", "takes out " + name(s) + " at " + p.toShortString());
+			boolean seen = false; for (int i = 0; i < 4 && !seen; i++) seen = goLook(p);
+			try {
+				if (!seen) return false; int tool = mc.player.isCreative() ? -1 : miner.pick.tool(s); // only now: a pillar may have changed what is in the hand
+				if (tool < 0 && s.requiresCorrectToolForDrops() && !mc.player.isCreative()) { lookWhy = "no tool for it"; return false; }
+				if (tool >= 0 && tool != mc.player.getInventory().getSelectedSlot() && !miner.pick.take(tool)) { lookWhy = "the tool did not come to hand"; return false; }
+				if (!aimed(p, 3)) { lookWhy = "the crosshair is on something else"; return false; }
+				int limit = Math.min(900, Game.ticksNow(mc.player, mc.player.getMainHandItem(), s, level) * 2 + 60); hold(mc.options.keyAttack);
+				try { for (int n = 0; n < limit && level.getBlockState(p).getBlock() == s.getBlock() && mc.hitResult instanceof BlockHitResult h && h.getBlockPos().equals(p); n++) tick(); } finally { if (!dead) release(mc.options.keyAttack); }
+				settle(p);
+			} finally { if (!dead) lower(); }
+			if (level.getBlockState(p).getBlock() == s.getBlock()) { lookWhy = "it did not break"; return false; }
+			why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); lookBad.remove(p); return true;
+		}
+
 		/** Ticks until the server answered for this block, or -1. A prediction on screen is not an answer. */
 		int settle(BlockPos t) { for (int n = 0; n < 60; n++) { if (n > 0 && !pending(t)) return n; tick(); } return -1; }
 		boolean pending(BlockPos p) { return Printer.pending(level, p); }
@@ -1210,20 +1384,30 @@ public final class Printer {
 			BlockPos b = p.below(); return far == 1 && wall(p) && things.of.get(b) == things.of.get(p) && Steps.same(level.getBlockState(b), want.get(b)); // up the same wall is next to it as well
 		}
 
+		private void layers() { if (rows.isEmpty()) for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p); }
+		/** For an errand with a placement: this one block of the blueprint, now, from a pillar or beside temporary blocks when it cannot be reached otherwise; those are taken away again. What it stands on must be there, and nothing of another kind in its place. True: it stands. Otherwise why.get(p) says what is wrong. */
+		boolean put(BlockPos p) {
+			BlockState w = want.get(p); if (w == null) return false; if (home == null) home = feet(); if (things == null && byThing) sortOut(); layers(); BlockState s = level.getBlockState(p); if (Placement.done(s, w)) return true;
+			if (!Steps.source(w) && Steps.unsupported(w) || Placement.secondHalf(w)) { why.put(p, "not placed by hand"); return false; }
+			boolean there = Steps.same(s, w) || Steps.till(s, w); if (!there && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); return false; }
+			if (!there && !Steps.source(w) && (!ready(p) || Steps.falls(level, p, w) || !w.canSurvive(level, p))) { why.put(p, "would not hold here yet"); return false; }
+			boolean ok = Steps.source(w) ? pourable(p, true) && pour(p) : attempt(p, false) || attempt(p, true); String l = last;
+			settleSent(); clearKept("done with it"); if (aloft) downFromHere("done with it"); lower(); last = l; BlockState now = level.getBlockState(p); return ok && (Placement.done(now, w) || Steps.same(now, w));
+		}
+
 		/** Layer by layer, farthest from the way out first. Stops and says so as soon as something runs out. */
 		String build() {
 			want.forEach((p, w) -> { if (Steps.unsupported(w) && !(w.getBlock() instanceof LiquidBlock) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
-			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
-			int floor = Integer.MIN_VALUE;
-			creative(); while (shortOf == null || creative() || supply.fetch() || !mc.player.isCreative() && gather.fetch() || shop != null && shop.fetch(this)) {
-				confirm(); eat(); restock(); supply.topUp(); if (clearAhead(false)) continue; say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
+			layers(); int floor = Integer.MIN_VALUE; Things.Thing laidFor = null; planWays(); if (repair) takeOutWrong(); clockAt = age;
+			creative(); while (supplied()) {
+				confirm(); eat(); restock(); supply.topUp(); long dug = age; boolean more = clearAhead(false); clockAt += age - dug; if (more) continue; say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
 				}
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (deck != null && (t == null || things.of.get(t) != deck)) { clearKept("before coming down"); comeDown(); continue; }
-				if (t != null && t.getY() != floor) layOut(); if (t != null) floor = t.getY();
+				if (t != null && (t.getY() != floor || things != null && things.of.get(t) != laidFor)) layOut(); if (t != null) { floor = t.getY(); if (things != null) laidFor = things.of.get(t); }
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); if (!out) moved(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
 				if (t == null && !lastly && mend()) continue; // nothing is taken out any more once the TNT stands
 				if (t == null && inTheWay++ < 3) { // our own dirt stands where something belongs
@@ -1233,11 +1417,13 @@ public final class Printer {
 				if (t == null && clearAhead(true)) continue; // something only ground stood in the way of
 				if (t == null && recheckedAt != built.size()) { recheckedAt = built.size(); if (recheckAll()) continue; } // before giving up: is a block that was done missing again?
 				if (t == null) break; if (dropKept(t)) continue; if (climbOn(t)) continue;
+				Mind.Run run = Mind.begin("place", sort(want.get(t)), age); int had = placed + filled + sent.size();
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.source(w)) { long b = System.nanoTime(); ok = pour(t); inWater += System.nanoTime() - b; } else
 				if (Steps.same(s, w) && Steps.tune(s, w) == net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) { long b = System.nanoTime(); ok = fill(t); inWater += System.nanoTime() - b; }
 				else if (w.getBlock() instanceof TntBlock && !quiet(t)) ok = fail(t, "power", lit(t) == null ? "pulses beside this TNT do not stop" : lit(t));
 				else { if (!Steps.same(s, w) && !Steps.till(s, w) && count(w) == 0) { shortOf = Steps.item(w); continue; } ok = up ? place(t, w, true) || viaHelper(t, w) : s.isAir() && tall(t, w) && (leapTo(t, w) || stool(t, w)) || attempt(t, helped) || !helped && s.isAir() && last.equals("reach") && leapTo(t, w); }
+				int put = Math.max(ok ? 1 : 0, placed + filled + sent.size() - had); if (put > 0 || age > run.from()) run.end(put > 0, put, 0, age); // the whole stop: planning, the walk, every block set from there
 				if (ok && aloft) { settleSent(); BlockState n = level.getBlockState(t); if (Steps.same(n, w) && Steps.tune(n, w) != null && Steps.tune(n, w) != net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED) tune(t, w); } // a delay or a note is set while it can still be seen from up here
 				if (ok) { why.remove(t); tries.remove(t); triedAt.remove(t); helpedAt.remove(t); bad.remove(t); ticks(feel().pause() == 0 ? 0 : rhythm.ticks(feel().pause(), 0, age)); }
 				if ((System.nanoTime() - started) / 1000000000 > 4) BlueprintMod.LOG.info("slow: {} {} {} s, {} {}", t.toShortString(), name(w), (System.nanoTime() - started) / 1000000000, helped ? "with help" : "", ok ? "ok" : last);
@@ -1247,9 +1433,14 @@ public final class Printer {
 				if (!ok && aloft) failedUp.add(t); if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
 			if (deck != null) { clearKept("before coming down"); comeDown(); } if (aloft) downFromHere("all done");
-			settleSent(); writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
+			settleSent(); stopClock(); current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
+		}
+		/** Nothing is short, or it was got: out of the ground that is to be dug, from the chests, from the land, from the shop. */
+		private boolean supplied() {
+			if (shortOf == null) return true; long from = age;
+			try { return creative() || fromTheGround() || supply.fetch() || !mc.player.isCreative() && gather.fetch() || shop != null && shop.fetch(this); } finally { clockAt += age - from; }
 		}
 		/** The next block to place. Only the blocks still on each row's to-do list are looked at (rows and things that are finished are passed by), and the costly ready() only for the block whose turn it is, in order. */
 		BlockPos next(boolean helped, boolean wide, boolean doors) {
@@ -1277,7 +1468,7 @@ public final class Printer {
 					order.add(Map.entry(v, p));
 				}
 				if (far != null) order.removeIf(o -> Vec3.atCenterOf(o.getValue()).distanceTo(eye) > 4 || !touches(o.getValue()) && level.getBlockState(o.getValue().below()).isAir());
-				order.sort(Map.Entry.comparingByKey());
+				order.sort(Map.Entry.comparingByKey()); if (far == null && !helped && !wide && !doors) batch(order, me);
 				search: for (boolean strict : new boolean[]{true, false}) for (var o : order) { // the costly questions only for the block whose turn it is
 					BlockPos p = o.getValue(); breathe(); if (notReady.contains(p)) continue; if (unasked.remove(p) && !ready(p)) { why.put(p, "waits for the block below it"); notReady.add(p); continue; } // asked once, in turn: what was not ready is left out, as before
 					BlockState w = want.get(p); if (Steps.same(level.getBlockState(p), w) || Steps.till(level.getBlockState(p), w)) return p;
@@ -1292,13 +1483,27 @@ public final class Printer {
 			return working(far);
 		}
 
+		/** Of the first few in the order: the one whose material and place get the most done is asked first (Batches). Never past another kind of work, and hardly nearer to the way out. */
+		private void batch(List<Map.Entry<Long, BlockPos>> order, BlockPos me) {
+			if (order.size() < 2) return; long kind = order.getFirst().getKey() >> 38; if ((kind >> 11 & 1) != 0) return; // settings by a click need no material
+			Map<Item, Integer> no = new HashMap<>(); Set<Integer> none = new HashSet<>(); List<Batches.Spot> l = new ArrayList<>(); long bar = 0;
+			for (var o : order) {
+				if (l.size() >= 40 || o.getKey() >> 38 != kind) break; BlockPos p = o.getValue(); Item a = Steps.item(want.get(p)); Integer k = no.get(a);
+				if (k == null) { no.put(a, k = no.size()); if (slotOf(a) >= 0) bar |= 1L << k; else if (count(a) == 0) none.add(k); }
+				l.add(new Batches.Spot(p.getX(), p.getY(), p.getZ(), k, depth(p), none.contains(k) ? 9999 : p.distManhattan(me)));
+			}
+			if (none.contains(l.getFirst().item())) return; // it has to be fetched first, as before
+			int i = Batches.pick(l, no.getOrDefault(mc.player.getMainHandItem().getItem(), -1), bar); if (i > 0) order.addFirst(order.remove(i));
+		}
 		/** Of the spots near by from which t can be clicked: the one with the most other work in reach for the time it costs to get there. */
 		Planner.Click busiest(ItemStack stack, BlockPos t, BlockState w, Planner.Flood now, Planner.Flood safe, Set<BlockPos> tried) {
 			List<BlockPos> cells = new ArrayList<>(), todo = new ArrayList<>(); int y = t.getY();
 			for (BlockPos c : now.prev.keySet()) if (Math.abs(c.getX() - t.getX()) <= 4 && Math.abs(c.getZ() - t.getZ()) <= 4 && Math.abs(c.getY() - y) <= 5 && !c.equals(t) && !c.above().equals(t) && !tried.contains(c) && safe.contains(c) && Planner.standable(level, c)) cells.add(c);
 			for (BlockPos p : rows.get(y)) if (p.distSqr(t) < 80 && level.getBlockState(p).canBeReplaced() && ready(p)) todo.add(p);
 			Map<BlockPos, Double> value = new HashMap<>(); Map<BlockPos, Integer> seen = new HashMap<>();
-			for (BlockPos c : cells) { Vec3 e = Planner.eye(level, c, 0); int n = 0; for (BlockPos p : todo) { double d = Math.hypot(p.getX() + .5 - e.x, p.getZ() + .5 - e.z), h = e.y - p.getY(); if (d * d + h * h < 16 && (h > .4 && h < 1 ? d < 3 : h > 0 || d < 2)) n++; } value.put(c, (n + 1) / (now.cost.get(c) * 4.0 + 40 + 2.5 * n)); seen.put(c, n); }
+			Map<Item, Integer> no = new HashMap<>(); int[] of = new int[todo.size()]; for (int i = 0; i < of.length; i++) { Item a = Steps.item(want.get(todo.get(i))); Integer k = no.get(a); if (k == null) no.put(a, k = count(a) == 0 ? -1 : Math.min(63, no.size())); of[i] = k; } // materials by number; what is not in the bag cannot be placed from anywhere
+			long bar = 0; for (var e : no.entrySet()) if (e.getValue() >= 0 && slotOf(e.getKey()) >= 0) bar |= 1L << e.getValue(); int mine = no.getOrDefault(Steps.item(w), -1); long own = mine < 0 ? 0 : 1L << mine;
+			for (BlockPos c : cells) { Vec3 e = Planner.eye(level, c, 0); int n = 0; long kinds = 0; for (int i = 0; i < of.length; i++) { if (of[i] < 0) continue; BlockPos p = todo.get(i); double d = Math.hypot(p.getX() + .5 - e.x, p.getZ() + .5 - e.z), h = e.y - p.getY(); if (d * d + h * h < 16 && (h > .4 && h < 1 ? d < 3 : h > 0 || d < 2)) { n++; kinds |= 1L << of[i]; } } kinds &= ~own; value.put(c, Batches.stance(n, now.cost.get(c), Long.bitCount(kinds & bar), Long.bitCount(kinds & ~bar))); seen.put(c, n); }
 			cells.sort(Comparator.comparingDouble(c -> -value.get(c)));
 			List<Planner.Click> good = new ArrayList<>(); double least = 0; int vary = feel().vary();
 			for (int i = 0; i < cells.size() && i < 60; i++) { BlockPos c = cells.get(i); if (!good.isEmpty() && (vary == 0 || good.size() >= 4 || value.get(c) < least)) break; breathe(); Planner.Click k = Planner.aimFrom(level, mc.player, stack, t, w, c, Planner.eye(level, c, 0), Planner.PLAN_REACH, true); if (k != null) { if (good.isEmpty()) least = value.get(c) / (1 + vary / 100.0); good.add(k); } }
@@ -1413,12 +1618,77 @@ public final class Printer {
 			return false;
 		}
 
+		/** Gaps planned ahead in the walls of rooms that would have no way in once they stand, and the work inside each one waits for; how much of that work was seen done. */
+		private Map<BlockPos, List<BlockPos>> gaps = Map.of(); private final Map<List<BlockPos>, Integer> gapAt = new IdentityHashMap<>();
+		/** Before the first block: which rooms of the finished building can only be got into through a wall, and where that wall stays open until the machines and loose parts inside are done (Corridor). And the ways to the marked chests. */
+		private void planWays() {
+			gaps = Map.of(); gapAt.clear(); planSupply(); if (things == null || trips != null) return; boolean any = false; for (Things.Thing t : things.order) any |= (t.kind == Things.Kind.MACHINE || t.kind == Things.Kind.PART) && !t.cells.isEmpty(); if (!any) return;
+			Corridor.Finished f = new Corridor.Finished() {
+				@Override public boolean solid(Cell c) { BlockPos p = Site.pos(c); if (!level.hasChunkAt(p)) return true; BlockState s = then(p); return !(s.getBlock() instanceof DoorBlock) && (!s.getFluidState().isEmpty() || !s.getCollisionShape(level, p).isEmpty()); }
+				@Override public boolean floor(Cell c) { BlockPos p = Site.pos(c); if (!level.hasChunkAt(p)) return false; BlockState s = then(p); return s.isFaceSturdy(level, p, net.minecraft.core.Direction.UP) || s.isCollisionShapeFullBlock(level, p); }
+				@Override public boolean closes(Cell c) { BlockPos p = Site.pos(c); BlockState w = want.get(p); return w != null && level.getBlockState(p).canBeReplaced() && w.isCollisionShapeFullBlock(level, p) && !Steps.unsupported(w) && !Steps.wet(w) && !Steps.directional(w) && !(w.getBlock() instanceof FallingBlock) && things.of.get(p).kind != Things.Kind.MACHINE; }
+			};
+			BlockPos me = home; Cell low = new Cell(Math.min(x0, me.getX()) - 3, rows.firstKey() - 3, Math.min(z0, me.getZ()) - 3), high = new Cell(Math.max(x1, me.getX()) + 3, rows.lastKey() + 3, Math.max(z1, me.getZ()) + 3);
+			Corridor.Plan plan = Corridor.plan(Site.cell(me), f, c -> insideWork(Site.pos(c)), low, high, 12000, this::breathe); if (plan.waits().isEmpty()) return;
+			Map<List<Cell>, List<BlockPos>> same = new IdentityHashMap<>(); gaps = new HashMap<>();
+			plan.waits().forEach((c, work) -> gaps.put(Site.pos(c), same.computeIfAbsent(work, k -> k.stream().map(Site::pos).toList())));
+			for (Corridor.Gate g : plan.gates()) if (!g.cells().isEmpty() && gaps.containsKey(Site.pos(g.cells().getFirst()))) note("way in", Site.pos(g.cells().getFirst()), "stays open until " + gaps.get(Site.pos(g.cells().getFirst())).size() + " blocks inside are done");
+		}
+		/** The cell as it will be when everything stands. */
+		private BlockState then(BlockPos p) { BlockState w = want.get(p); return w != null ? w : digFirst && pl.air.contains(p) ? Blocks.AIR.defaultBlockState() : level.getBlockState(p); }
+		private boolean insideWork(BlockPos p) {
+			BlockState w = want.get(p); if (w == null || w.getBlock() instanceof TntBlock || w.getBlock() instanceof DoorBlock || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w)) return false; Things.Kind k = things.of.get(p).kind;
+			return (k == Things.Kind.MACHINE || k == Things.Kind.PART) && !Placement.done(level.getBlockState(p), w);
+		}
+		private boolean keptOpen(BlockPos p) {
+			List<BlockPos> work = gaps.get(p); if (work == null) return false;
+			for (int i = gapAt.getOrDefault(work, 0); i < work.size(); i++) {
+				BlockPos q = work.get(i); BlockState v = want.get(q), n = level.getBlockState(q); if (Placement.done(n, v) || Steps.same(n, v) || hopeless(q, v) || tries.getOrDefault(q, 0) >= 12) continue;
+				gapAt.put(work, i); return true;
+			}
+			gapAt.put(work, work.size()); return false;
+		}
+		/** The way from home to each marked chest that leads through cells the blueprint fills: a solid block there is only put in when another way is left, or nothing has to be fetched any more. */
+		private final Map<BlockPos, List<BlockPos>> supplyWay = new HashMap<>(); private final Set<BlockPos> onWay = new HashSet<>(); private final Map<BlockPos, Integer> cutAt = new HashMap<>(); private int tripsAt = -999; private boolean trips2;
+		private void planSupply() {
+			supplyWay.clear(); onWay.clear(); cutAt.clear(); if (mc.player.isCreative() || trips != null) return; List<BlockPos> l = new ArrayList<>(supplies); l.sort(Comparator.comparingDouble(c -> c.distSqr(home)));
+			for (BlockPos c : l.subList(0, Math.min(4, l.size()))) { if (!level.hasChunkAt(c) || c.distSqr(home) > 48 * 48) continue; List<BlockPos> w = wayTo(c, null); if (w != null) supplyWay.put(c, w); }
+			indexWays();
+		}
+		private void indexWays() { onWay.clear(); for (List<BlockPos> w : supplyWay.values()) for (BlockPos c : w) { if (want.containsKey(c)) onWay.add(c); if (want.containsKey(c.above())) onWay.add(c.above()); } }
+		private List<BlockPos> wayTo(BlockPos chest, BlockPos blocked) {
+			Planner.Flood f = Planner.flood(level, home, Math.min(Math.min(home.getX(), chest.getX()), x0) - 6, Math.max(Math.max(home.getX(), chest.getX()), x1) + 6, Math.min(Math.min(home.getZ(), chest.getZ()), z0) - 6, Math.max(Math.max(home.getZ(), chest.getZ()), z1) + 6, blocked, 1, this::breathe);
+			BlockPos best = null; for (BlockPos c : f.prev.keySet()) if (c.distSqr(chest) <= 9 && (best == null || f.cost.get(c) < f.cost.get(best))) best = c; return best == null ? null : f.path(best);
+		}
+		/** It stands in a way to a chest, and is no floor one simply steps onto. */
+		private boolean crosses(BlockPos p, BlockState w) {
+			if (!onWay.contains(p) || w.getCollisionShape(level, p).isEmpty()) return false; if (!w.isCollisionShapeFullBlock(level, p) || level.getBlockState(p.below()).getCollisionShape(level, p.below()).isEmpty()) return true;
+			for (int i = 1; i <= 2; i++) if (!level.getBlockState(p.above(i)).getCollisionShape(level, p.above(i)).isEmpty()) return true; return false;
+		}
+		private boolean cutsSupply(BlockPos p, BlockState w) {
+			if (aloft || deck != null || !crosses(p, w)) return false; Integer at = cutAt.get(p); if (at != null && at == built.size()) return true;
+			for (BlockPos c : List.copyOf(supplyWay.keySet())) {
+				boolean on = false; for (BlockPos k : supplyWay.get(c)) on |= k.equals(p) || k.above().equals(p); if (!on) continue;
+				List<BlockPos> other = wayTo(c, p); if (other != null) { supplyWay.put(c, other); indexWays(); continue; } // round it
+				if (!moreTrips() || wayTo(c, null) == null) { supplyWay.remove(c); indexWays(); continue; } // not needed any more, or shut already
+				cutAt.put(p, built.size()); note("exit kept", p, "left out for now: it would shut the way to the chest at " + c.toShortString()); return true;
+			}
+			return false;
+		}
+		/** Is anything still missing that is not in the bag? */
+		private boolean moreTrips() {
+			if (Math.abs(built.size() - tripsAt) < 64) return trips2; tripsAt = built.size(); Map<Item, Integer> need = new HashMap<>(); int n = 0;
+			for (Todo t : todoList) for (int i = t.left.nextSetBit(0); i >= 0 && i < t.size; i = t.left.nextSetBit(i + 1)) { if ((++n & 1023) == 0) breathe(); BlockState w = want.get(t.row.get(i)); if (!Placement.secondHalf(w) && !Steps.unsupported(w)) need.merge(Steps.item(w), 1, Integer::sum); }
+			need.remove(Items.AIR); trips2 = false; for (var e : need.entrySet()) trips2 |= e.getValue() > count(e.getKey()); return trips2;
+		}
+
 		int outs; final List<BlockPos> strays = new ArrayList<>();
 		final Map<BlockPos, BlockPos> waitsFor = new HashMap<>();
 		/** Its support is there and it still would not stay: cane beside a slab that cannot hold water. */
 		boolean hopeless(BlockPos q, BlockState v) { BlockState under = want.get(q.below()); return plant(v) && (under == null || Steps.same(level.getBlockState(q.below()), under)) && !v.canSurvive(level, q) || plant(v) && under != null && plant(under) && !Steps.same(level.getBlockState(q.below()), under) && hopeless(q.below(), under); }
 		/** Would this solid block shut off the inside while something in there is still missing? */
 		boolean lastWayIn(BlockPos p, BlockState w) {
+			if (keptOpen(p) || cutsSupply(p, w)) return true;
 			BlockPos still = waitsFor.get(p); if (still != null && tries.getOrDefault(still, 0) < 12 && !hopeless(still, want.get(still)) && !Placement.done(level.getBlockState(still), want.get(still)) && !Steps.same(level.getBlockState(still), want.get(still))) return true;
 			if (inside == null || p.getY() < inside.getY() || w.getCollisionShape(level, p).isEmpty() || way(home, inside, p) || !way(home, inside, null)) return false;
 			Set<BlockPos> lost = new HashSet<>(around(home, null, p).prev.keySet()); lost.removeAll(around(home, p, p).prev.keySet());
@@ -1520,7 +1790,7 @@ public final class Printer {
 			if (Steps.run(level, t, w, want).leak() != null) return fail(t, "aim", "it would run out now");
 			clicks++; long t0 = System.nanoTime(); click(mc.options.keyUse); for (int i = 0; i < 40 && (pending(t) || i < 3); i++) tick(); boolean ok = Steps.source(level.getBlockState(t)) && level.getBlockState(t).getBlock() == w.getBlock();
 			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : "became " + level.getBlockState(t)); if (!ok) { retries++; return fail(t, "server", "the bucket did not empty here: " + level.getBlockState(t)); }
-			filled++; did(t); why.remove(t); tries.remove(t); triedAt.remove(t); bad.remove(t); return true;
+			filled++; did(t); stands(t); why.remove(t); tries.remove(t); triedAt.remove(t); bad.remove(t); return true;
 		}
 		/** Until water and lava have stopped running: lava takes a step every 30 ticks, and may pause for longer. */
 		void settleFlow() {
