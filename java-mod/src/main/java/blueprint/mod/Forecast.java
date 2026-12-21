@@ -1,205 +1,139 @@
 package blueprint.mod;
 
+import blueprint.mod.core.machine.*;
+import blueprint.mod.core.machine.sim.Dir;
+import blueprint.mod.core.machine.sim.Pos;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
 
-/** Read-only local forecasts. A tick is a simulation tick, not wall time.
+/** Read-only local forecasts: reads the world here, the rules and numbers are in core.machine (Blasts, Forecasts, Line). A tick is a simulation tick, not wall time.
  * Unknown inventories, unloaded terrain and unsupported recipes are not assumed empty. */
 public final class Forecast {
 	private Forecast(){}
 	public record Charge(Vec3 pos, Vec3 velocity, int fuse){}
-	public record Blast(int tick, Vec3 center, double radius){
-		public double impact(Vec3 p,double exposure){
-			return Math.max(0,1-center.distanceTo(p)/radius)*Math.clamp(exposure,0,1);
-		}
+	/** chained: only goes off because another blast lights it; the tick is then the earliest it can be. */
+	public record Blast(int tick, Vec3 center, double radius, boolean chained){
+		public Blast(int tick,Vec3 center,double radius){this(tick,center,radius,false);}
+		public double impact(Vec3 p,double exposure){return Blasts.impact(radius/2,center.distanceTo(p),exposure);}
 		public Vec3 impulse(Vec3 p,double exposure){return p.subtract(center).normalize().scale(impact(p,exposure));}
-		public int damage(Vec3 p,double exposure){
-			double d=impact(p,exposure);return d<=0?0:(int)((d*d+d)*.5*7*radius+1);
-		}
+		/** Before armour and difficulty. Within reach it is at least 1, also with nothing in sight. */
+		public float damage(Vec3 p,double exposure){return Blasts.damage(radius/2,center.distanceTo(p),exposure);}
 	}
-	static boolean solid(Level l,Vec3 v){
-		var p=BlockPos.containing(v);
-		return !l.hasChunkAt(p)||!l.getBlockState(p).getCollisionShape(l,p).isEmpty();
+	private static Blasts.Place place(Level l){
+		return new Blasts.Place(){
+			@Override public boolean solid(double x,double y,double z){
+				var p=BlockPos.containing(x,y,z);
+				return !l.hasChunkAt(p)||!l.getBlockState(p).getCollisionShape(l,p).isEmpty();
+			}
+			@Override public boolean tnt(int x,int y,int z){
+				var p=new BlockPos(x,y,z);
+				return l.hasChunkAt(p)&&l.getBlockState(p).is(Blocks.TNT);
+			}
+		};
 	}
-	static boolean visible(Level l,Vec3 a,Vec3 b){
-		int n=Math.max(1,(int)Math.ceil(a.distanceTo(b)*4));
-		for(int i=1;i<n;i++)if(solid(l,a.lerp(b,i/(double)n)))return false;
-		return true;
+	private static List<Blast> run(Level l,List<Blasts.Charge> all,int ticks){
+		return Blasts.run(place(l),all,ticks).stream().map(b->new Blast(b.tick(),new Vec3(b.x(),b.y(),b.z()),b.radius(),b.chain())).toList();
 	}
-	// Multiple active charges share a timeline. A blast imparts velocity to the remaining projectiles.
+	// Multiple active charges share a timeline. A blast pushes the remaining projectiles and lights TNT blocks and TNT carts it reaches.
 	public static List<Blast> cannon(Level l,List<Charge> input,int ticks){
-		List<Charge> active=new ArrayList<>(input);var out=new ArrayList<Blast>();
-		for(int t=1;t<=Math.min(200,ticks)&&!active.isEmpty();t++){
-			List<Charge> next=new ArrayList<>();int first=out.size();
-			for(var c:active){
-				Vec3 v=c.velocity.add(0,-.04,0),p=c.pos;
-				int steps=Math.max(1,(int)Math.ceil(v.length()*4));
-				for(int k=0;k<steps;k++){
-					Vec3 x=p.add(v.x/steps,0,0);if(solid(l,x))v=new Vec3(0,v.y,v.z);else p=x;
-					Vec3 z=p.add(0,0,v.z/steps);if(solid(l,z))v=new Vec3(v.x,v.y,0);else p=z;
-					Vec3 y=p.add(0,v.y/steps,0);
-					if(solid(l,y))v=v.multiply(.7,-.5,.7);else p=y;
-				}
-				if(c.fuse<=1)out.add(new Blast(t,p.add(0,.0625,0),8));
-				else next.add(new Charge(p,v.scale(.98),c.fuse-1));
-			}
-			for(int i=first;i<out.size();i++){
-				var blast=out.get(i);
-				for(int k=0;k<next.size();k++){
-					var c=next.get(k);Vec3 mid=c.pos.add(0,.49,0);
-					if(blast.center.distanceTo(mid)<8&&visible(l,blast.center,mid))
-						next.set(k,new Charge(c.pos,c.velocity.add(blast.impulse(mid,1)),c.fuse));
-				}
-			}
-			active=next;
-		}
-		return List.copyOf(out);
+		return run(l,input.stream().map(c->Blasts.Charge.tnt(c.pos.x,c.pos.y,c.pos.z,c.velocity.x,c.velocity.y,c.velocity.z,c.fuse)).toList(),ticks);
 	}
+	/** Lit TNT and TNT carts around this place. A client is not told whether a cart is lit: one on a powered activator rail counts as lit now (80 ticks), any other as unlit. */
 	public static List<Blast> nearby(Level l,Vec3 p){
-		List<Charge> charges=new ArrayList<>();
+		List<Blasts.Charge> charges=new ArrayList<>();boolean lit=false;
 		for(var e:l.getEntitiesOfClass(PrimedTnt.class,new AABB(p,p).inflate(20))){
 			if(charges.size()>=32)break;
-			charges.add(new Charge(e.position(),e.getDeltaMovement(),e.getFuse()));
+			Vec3 v=e.getDeltaMovement();lit=true;
+			charges.add(Blasts.Charge.tnt(e.getX(),e.getY(),e.getZ(),v.x,v.y,v.z,e.getFuse()));
 		}
-		return charges.isEmpty()?List.of():cannon(l,charges,100);
+		for(Entity e:l.getEntitiesOfClass(Entity.class,new AABB(p,p).inflate(12),x->id(x).equals("tnt_minecart"))){
+			if(charges.size()>=48)break;
+			var rail=l.getBlockState(BlockPos.containing(e.getX(),e.getY()+.1,e.getZ()));boolean on=Machines.text(rail).startsWith("minecraft:activator_rail")&&"true".equals(state(rail).get("powered"));
+			Vec3 v=e.getDeltaMovement();lit|=on;
+			charges.add(Blasts.Charge.cart(e.getX(),e.getY(),e.getZ(),v.x,v.z,on?80:-1));
+		}
+		return lit?run(l,charges,100):List.of();
 	}
+	private static String id(Entity e){return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();}
 
 	public record Cart(List<BlockPos> path,int ticks,double speed,int detectors,String end){}
-	/** Follow connected rail endpoints, including corners and changes in elevation. */
+	/** Lets an empty cart run over a copy of the rails around the start, by the default cart rules (not the "Minecart Improvements" experiment, which a client cannot see). */
 	public static Cart rail(Level l,BlockPos start,Direction travel,double speed,int horizon){
-		List<BlockPos> path=new ArrayList<>();int detectors=0,t=0;BlockPos p=start;
-		double v=Math.clamp(speed,0,.4);
-		String end="horizon";
-		outer:while(t<horizon&&path.size()<128){
-			if(!l.hasChunkAt(p)){end="unloaded";break;}
-			var s=l.getBlockState(p);
-			if(!(s.getBlock() instanceof BaseRailBlock r)){end="off rail";break;}
-			String shape=s.getValue(r.getShapeProperty()).getSerializedName();
-			Direction up=shape.startsWith("ascending_")?Direction.valueOf(shape.substring(10).toUpperCase(Locale.ROOT)):null;
-			Direction a,b;
-			if(up!=null){a=up;b=up.getOpposite();}
-			else{String[] sides=shape.split("_");a=Direction.valueOf(sides[0].toUpperCase(Locale.ROOT));b=Direction.valueOf(sides[1].toUpperCase(Locale.ROOT));}
-			Direction from=travel.getOpposite();
-			if(from!=a&&from!=b){end="disconnected";break;}
-			travel=from==a?b:a;path.add(p);
-			if(s.is(Blocks.DETECTOR_RAIL))detectors++;
-			double distance=0;
-			while(distance<1&&t<horizon){
-				t++;
-				if(up!=null)v+=travel==up?-.0078125:.0078125;
-				if(s.is(Blocks.POWERED_RAIL))v=s.getValue(PoweredRailBlock.POWERED)?v+.06:v*.5;
-				v=Math.clamp(v*.96,0,.4);
-				if(v<.005){end="stopped";break outer;}distance+=v;
-			}
-			p=p.relative(travel);if(travel==up)p=p.above();
-			else if(l.hasChunkAt(p)&&!(l.getBlockState(p).getBlock() instanceof BaseRailBlock)&&l.getBlockState(p.below()).getBlock() instanceof BaseRailBlock)p=p.below();
-		}
-		return new Cart(List.copyOf(path),t,v,detectors,end);
+		int far=Math.clamp((int)Math.ceil(horizon*.4)+2,4,40);
+		var g=Machines.box(l,start.offset(-far,-12,-far),start.offset(far,12,far),null);g.carts.clear();
+		var r=Forecasts.ride(g,Machines.pos(start),Dir.byId(travel.getSerializedName()),speed,horizon);
+		return new Cart(r.path().stream().map(Machines::pos).toList(),r.ticks(),r.speed(),r.detectors(),r.end());
 	}
 
 	public record Output(String kind,int ticks,String result,int count){}
+	private static Output of(Forecasts.Output o){return new Output(o.kind(),o.ticks(),o.result(),o.count());}
+	/** fuelTicks: burning time of all the fuel that waits. */
 	public static Output furnace(String raw,int input,int burn,int progress,int fuelTicks,int room){
-		String product=switch(raw){
-			case "raw_iron","iron_ore"->"iron_ingot";case "raw_gold","gold_ore"->"gold_ingot";
-			case "raw_copper","copper_ore"->"copper_ingot";case "sand","red_sand"->"glass";
-			case "cobblestone"->"stone";case "stone"->"smooth_stone";case "clay_ball"->"brick";
-			case "potato"->"baked_potato";case "beef"->"cooked_beef";case "chicken"->"cooked_chicken";
-			default->raw.endsWith("_log")?"charcoal":"unknown";};
-		int n=product.equals("unknown")?0:Math.max(0,Math.min(Math.min(room,input),(burn+fuelTicks+progress)/200));
-		return new Output("furnace",Math.max(0,n*200-progress),product,n);
+		return of(Forecasts.furnace("furnace",raw,input,"",0,burn+fuelTicks,progress,"",64-room));
 	}
-	public static Output crafter(List<String> grid){
-		if(grid.size()!=9)throw new IllegalArgumentException("3x3 grid required");
-		String first="";List<Integer> cells=new ArrayList<>();
-		for(int i=0;i<9;i++)if(!grid.get(i).isEmpty()){
-			if(cells.isEmpty())first=grid.get(i);
-			else if(!first.equals(grid.get(i)))return new Output("crafter",4,"unknown",0);
-			cells.add(i);
-		}
-		if(cells.size()==1&&first.endsWith("_log"))return new Output("crafter",4,first.substring(0,first.length()-4)+"_planks",4);
-		if(first.endsWith("_planks")){
-			if(cells.size()==2&&cells.get(1)-cells.get(0)==3)return new Output("crafter",4,"stick",4);
-			if(cells.size()==4){int a=cells.get(0);if(a%3!=2&&cells.equals(List.of(a,a+1,a+3,a+4)))return new Output("crafter",4,"crafting_table",1);}
-			if(cells.equals(List.of(0,1,2,3,5,6,7,8)))return new Output("crafter",4,"chest",1);
-		}
-		if(cells.size()==9&&Set.of("iron_ingot","gold_ingot","redstone","coal").contains(first))
-			return new Output("crafter",4,first.replace("_ingot","")+"_block",1);
-		return new Output("crafter",4,"unknown",0);
-	}
+	public static Output crafter(List<String> grid){return of(Forecasts.crafter(grid));}
+	/** For a plain space in front: air, a fluid source, or something solid. */
 	public static Output dispenser(String item,boolean air,boolean source){
-		return switch(item){
-			case "tnt"->new Output("dispenser",4,"primed TNT (80 tick fuse)",1);
-			case "water_bucket","lava_bucket"->new Output("dispenser",4,air?item.replace("_bucket",""):"blocked",air?1:0);
-			case "bucket"->new Output("dispenser",4,source?"collect source":"eject bucket",1);
-			case "bone_meal"->new Output("dispenser",4,"fertilize eligible target",1);
-			case "arrow","snowball","egg","fire_charge"->new Output("dispenser",4,"launch "+item,1);
-			default->new Output("dispenser",4,"unknown",0);
-		};
+		return of(Forecasts.dispenser(item,new Forecasts.Front(blueprint.mod.core.machine.sim.BlockState.of(source?"minecraft:water":air?"minecraft:air":"minecraft:stone"),source?"water":"",source,air,blueprint.mod.core.machine.sim.BlockState.of("minecraft:stone"),Set.of())));
 	}
 	/** Probability of reaching level seven after n attempts. The first valid layer always succeeds. */
-	public static double compost(int level,int n,double chance){
-		double[] prob=new double[8];prob[Math.clamp(level,0,7)]=1;
-		for(int i=0;i<Math.min(n,4096);i++)for(int k=6;k>=0;k--){
-			double moved=prob[k]*(k==0&&chance>0?1:Math.clamp(chance,0,1));prob[k]-=moved;prob[k+1]+=moved;
-		}
-		return prob[7];
-	}
-	public static double ripe(int age,int max,int uses){
-		double[] prob=new double[max+1];prob[Math.clamp(age,0,max)]=1;
-		for(int n=0;n<Math.min(uses,max);n++)for(int i=max-1;i>=0;i--){
-			double p=prob[i]/4;prob[i]=0;for(int k=2;k<=5;k++)prob[Math.min(max,i+k)]+=p;
-		}
-		return prob[max];
-	}
+	public static double compost(int level,int n,double chance){return Forecasts.compost(level,n,chance);}
+	/** For a crop that bone meal takes 2 to 5 steps further, like wheat. */
+	public static double ripe(int age,int max,int uses){return Forecasts.ripe(age,max,uses,new double[]{0,0,.25,.25,.25,.25});}
 	static String name(ItemStack s){return s.isEmpty()?"":BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();}
-	static String describe(Output o){return o.kind+": "+o.result+" x"+o.count+" after "+o.ticks+" ticks";}
-	static double chance(String item){
-		return switch(item){
-			case "cake","pumpkin_pie"->1;
-			case "bread","baked_potato","cookie","hay_block"->.85;
-			case "wheat","potato","carrot","apple","beetroot","pumpkin"->.65;
-			case "cactus","melon_slice","sugar_cane"->.5;
-			case "wheat_seeds","beetroot_seeds","kelp","short_grass"->.3;
-			default->item.endsWith("_leaves")||item.endsWith("_sapling")?.3:0;
-		};
+	static String describe(Output o){return o.kind+": "+o.result+(o.count>0?" x"+o.count+" after "+o.ticks+" ticks":"");}
+	private static Forecasts.Front front(Level l,BlockPos p){
+		var s=l.getBlockState(p);var f=l.getFluidState(p);var kinds=new TreeSet<String>();
+		for(Entity e:l.getEntitiesOfClass(Entity.class,new AABB(p)))kinds.add(id(e));
+		String water=f.isEmpty()?"":f.is(net.minecraft.tags.FluidTags.LAVA)?"lava":"water";
+		return new Forecasts.Front(state(s),water,f.isSource(),s.canBeReplaced(),state(l.getBlockState(p.below())),kinds);
 	}
+	private static blueprint.mod.core.machine.sim.BlockState state(net.minecraft.world.level.block.state.BlockState s){return blueprint.mod.core.machine.sim.BlockState.parse(Machines.text(s));}
+	/** Power reaches a dispenser also through the space above it; what counts is that it arrives, not that it stays. */
+	private static String power(net.minecraft.world.level.block.state.BlockState s){return "true".equals(state(s).get("triggered"))?"Powered now: works again after the power went off and came back":"Works once each time power arrives";}
+
 	static List<String> inspect(Level l,BlockPos p,ItemStack hand,Direction facing){
-		var lines=new ArrayList<String>();var s=l.getBlockState(p);
+		var lines=new ArrayList<String>();var s=l.getBlockState(p);String block=BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
 		lines.add("Forecast at "+p.toShortString()+" (estimate)");
-		for(var blast:nearby(l,Vec3.atCenterOf(p)))lines.add("TNT +"+blast.tick+" ticks at "+BlockPos.containing(blast.center).toShortString()+", radius 8");
-		if(s.is(Blocks.TNT))lines.add("If primed: 80 ticks, blast radius up to 8");
+		for(var blast:nearby(l,Vec3.atCenterOf(p)))lines.add("TNT +"+blast.tick+(blast.chained?" ticks or later":" ticks")+" at "+BlockPos.containing(blast.center).toShortString()+", radius "+Math.round(blast.radius));
+		if(s.is(Blocks.TNT))lines.add("If primed: 80 ticks (10 to 29 when a blast lights it), blast radius up to 8");
 		if(s.getBlock() instanceof BaseRailBlock){
 			var c=rail(l,p,facing,.4,100);
-			lines.add("Cart at 0.4/tick: "+c.path.size()+" rails, "+c.detectors+" detectors, "+c.end);
+			lines.add("Empty cart at 0.4/tick: "+c.path.size()+" rails in "+c.ticks+" ticks, "+c.detectors+" detectors, "+c.end+" (default cart rules)");
 		}
 		if(s.is(Blocks.COMPOSTER)){
 			int level=s.getValue(ComposterBlock.LEVEL);
-			double chance=chance(name(hand));
-			lines.add(level>=7?"Bone meal "+(level==8?"ready":"in up to 20 ticks"):chance==0?"Hold compostable food or seeds":Math.round(100*compost(level,hand.getCount(),chance))+"% to fill with held stack");
+			double chance=Forecasts.compostable(name(hand));
+			lines.add(level>=7?"Bone meal "+(level==8?"ready":"in up to 20 ticks"):chance==0?"Hold something compostable":Math.round(100*compost(level,hand.getCount(),chance))+"% to fill with held stack");
 		}
-		if(s.getBlock() instanceof CropBlock crop&&!s.is(Blocks.BEETROOTS))
-			lines.add("One bone meal: "+Math.round(100*ripe(crop.getAge(s),crop.getMaxAge(),1))+"% mature");
-		if(s.is(Blocks.CRAFTER)||s.is(Blocks.DISPENSER)||s.is(Blocks.FURNACE)){
+		String age=state(s).get("age");double one=age==null?-1:Forecasts.ripe(block,Integer.parseInt(age),1);
+		if(one>=0)lines.add("One bone meal: "+Math.round(100*one)+"% "+(block.equals("torchflower_crop")?"in flower":"mature"));
+		boolean oven=block.equals("furnace")||block.equals("smoker")||block.equals("blast_furnace");
+		if(s.is(Blocks.CRAFTER)||s.is(Blocks.DISPENSER)||oven){
+			if(!oven)lines.add(power(s));
 			if(!(l.getBlockEntity(p) instanceof Container inv)||inv.isEmpty())lines.add("Inventory empty or hidden by server");
 			else if(s.is(Blocks.CRAFTER)){
-				var grid=new ArrayList<String>();for(int k=0;k<9;k++)grid.add(name(inv.getItem(k)));lines.add(describe(crafter(grid)));
-			}else if(s.is(Blocks.FURNACE)){
-				var fuel=inv.getItem(1);int time=switch(name(fuel)){case "coal","charcoal"->1600;case "coal_block"->16000;case "lava_bucket"->20000;default->0;};
-				var input=inv.getItem(0);var result=inv.getItem(2);
-				var prediction=furnace(name(input),input.getCount(),0,0,time*fuel.getCount(),64-result.getCount());
-				lines.add(!result.isEmpty()&&!name(result).equals(prediction.result)?"Output blocked":describe(prediction)+" from fresh fuel");
+				var grid=new ArrayList<String>();for(int k=0;k<9;k++)grid.add(name(inv.getItem(k)));String why=Forecasts.crafterSays(grid);lines.add(describe(crafter(grid))+(why.isEmpty()?"":" ("+why+")"));
+			}else if(oven){
+				var input=inv.getItem(0);var fuel=inv.getItem(1);var result=inv.getItem(2);
+				lines.add(describe(of(Forecasts.furnace(block,name(input),input.getCount(),name(fuel),fuel.getCount(),0,0,name(result),result.getCount())))+" from fresh fuel");
 			}else{
-				var target=p.relative(s.getValue(DispenserBlock.FACING));var seen=new HashSet<String>();
-				for(int i=0;i<9;i++){var stack=inv.getItem(i);if(!stack.isEmpty()&&seen.add(name(stack)))lines.add(describe(dispenser(name(stack),l.getBlockState(target).isAir(),l.getFluidState(target).isSource())));}
+				var before=front(l,p.relative(s.getValue(DispenserBlock.FACING)));var seen=new HashSet<String>();
+				for(int i=0;i<9;i++){var stack=inv.getItem(i);if(!stack.isEmpty()&&seen.add(name(stack)))lines.add(describe(of(Forecasts.dispenser(name(stack),before))));}
+				if(seen.size()>1)lines.add("One of them by chance each time");
 			}
+		}
+		if(s.getBlock() instanceof HopperBlock||Supply.chest(s)||block.equals("dropper")){
+			var g=Machines.box(l,p.offset(-16,-12,-16),p.offset(16,12,16),null);var way=Line.trace(g,null,Machines.pos(p),null);
+			if(!Supply.chest(s)||way.way().size()>1)lines.add("Items from here: "+way.says());
 		}
 		if(lines.size()==1)lines.add("No supported machine or active TNT here");
 		return lines;
