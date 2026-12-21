@@ -1,17 +1,21 @@
 # Versions
 
-## 0.9.3 (2026-12-21) for Minecraft 26.4.1
+## 0.9.5 (2026-12-21) for Minecraft 26.4.1
 
-- On an island or a ledge it swims, climbs or jumps on towards where it is going, instead of walking to and fro and giving up.
-- Started in the water, it swims to the nearest shore first. Survive, Gather, Mine and Food also start there instead of waiting for ground.
-- Mining with empty hands makes a pickaxe first and then goes. Armour, cobblestone and a full lunch bag are tried for once and are no longer a reason to stay at home.
-- Explore looks for food when hungry and goes on over water.
 - No stone or iron in the open (flat land): it digs a stair down to stone, and the miner fetches iron and coal once.
 - Night or hunger on the way no longer uses up the places it remembers. Animals behind a fence or on a ledge are walked round to, or left alone after a few seconds.
 - Tall trees: it goes up beside the trunk on dirt for the logs above reach, and down again.
 - Excavate tries what was out of reach a second time, once the ground beside it is gone.
 - The miner no longer forgets ore in view because a nearer one was cheaper.
 - A supplies job waits for what is ordered instead of failing. Logs over 64 MB keep their newest half.
+- A place it could not cross to is not planned and tried again from the same side.
+
+## 0.9.3 (2026-12-21) for Minecraft 26.4.1
+
+- On an island or a ledge it swims, climbs or jumps on towards where it is going, instead of walking to and fro and giving up.
+- Started in the water, it swims to the nearest shore first. Survive, Gather, Mine and Food also start there instead of waiting for ground.
+- Mining with empty hands makes a pickaxe first and then goes. Armour, cobblestone and a full lunch bag are tried for once and are no longer a reason to stay at home.
+- Explore looks for food when hungry and goes on over water.
 - Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.
 - A blocked connector no longer ends a mining trip. Hunting is no longer remembered as an attack at that place.
 - With many materials the backpack is opened less often. The market page no longer builds its buttons twice.
