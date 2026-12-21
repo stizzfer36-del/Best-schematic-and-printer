@@ -39,7 +39,7 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 			String name = p.getFileName().toString();
 			try {
 				if (l.size() >= MOST) throw new Mistake("", "there are more than " + MOST + " workflow files");
-				if (!name.matches("[A-Za-z0-9._-]+")) throw new Mistake("", "the file name may only have letters, digits, dots, - and _");
+				if (!name.matches("[A-Za-z0-9._-]{1,60}\\.json")) throw new Mistake("", "the file name may only have letters, digits, dots, - and _, at most 60 of them");
 				l.add(new ScriptPlugin(p, ID + name.substring(0, name.length() - 5)));
 			} catch (IOException | Mistake e) { bad.add(name + ": " + said(e)); }
 		}
