@@ -216,10 +216,12 @@ public final class Printer {
 		job = new Job(mc, null, permission.here().id()); workerTurn = false; job.thread.start(); return true;
 	}
 
+	/** A fault in the journal must not keep a run from ending: the game would wait for it for ever. */
+	private static void ended(String why) { try { Journal.ended(why); } catch (RuntimeException e) { BlueprintMod.LOG.warn("journal", e); } }
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		Journal.ended(why); Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.controls.stop(); j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		ended(why); Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.controls.stop(); j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -439,7 +441,7 @@ public final class Printer {
 		private void finish(String end) {
 			thing = "";
 			why.forEach((p, w) -> problems.add(p.toShortString() + " " + name(want.get(p)) + ": " + w));
-			wings(mc, true); status = end; if(Tasks.active!=null)Tasks.result=end; doing = ""; job = null; Planner.seen = null; Journal.ended(end);
+			wings(mc, true); status = end; if(Tasks.active!=null)Tasks.result=end; doing = ""; job = null; Planner.seen = null; ended(end);
 			synchronized (lock) { workerTurn = false; lock.notifyAll(); }
 		}
 		private void waitTurn() {
@@ -449,7 +451,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto || miner.on) sight.look(mc); if (tapped != null) { KeyMapping k = tapped; tapped = null; release(k); } controls.tick(age); miner.watch(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto || miner.on) sight.look(mc); if (tapped != null) { KeyMapping k = tapped; tapped = null; release(k); } controls.tick(age); meal.tick(); miner.watch(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */
@@ -900,7 +902,7 @@ public final class Printer {
 				if (l.size() >= most) return l; boolean now = things == null || current == null || row.getValue().isEmpty() || things.of.get(row.getValue().getFirst()) == current; if (now != (turn == 0)) continue;
 				Todo td = todo(row.getValue());
 				for (int i = td.left.nextSetBit(0); i >= 0 && i < td.size && l.size() < most; i = td.left.nextSetBit(i + 1)) {
-					if ((++n[0] & 127) == 0) breathe(); BlockPos p = td.row.get(i); BlockState w = want.get(p), s = level.getBlockState(p); if (sent.containsKey(p) || Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w)) continue;
+					if ((++n[0] & 127) == 0) breathe(); if (n[0] > 3000) return l; /* asked at every stop: in a large build with little in the bag it would look at all of it each time */ BlockPos p = td.row.get(i); BlockState w = want.get(p), s = level.getBlockState(p); if (sent.containsKey(p) || Placement.done(s, w) || Placement.secondHalf(w) || Steps.unsupported(w) && !Steps.source(w)) continue;
 					Item a = Steps.source(w) ? Steps.bucket(w) : Steps.same(s, w) || Steps.till(s, w) ? null : Steps.item(w); if (a != null && have.computeIfAbsent(a, k -> count(k) > 0)) l.add(a);
 					if (Steps.wet(w) && !Steps.wet(s) && have.computeIfAbsent(Items.WATER_BUCKET, k -> count(k) > 0)) l.add(Items.WATER_BUCKET);
 				}
@@ -1035,7 +1037,7 @@ public final class Printer {
 		}
 		/** Before a layer: what it needs goes to the hotbar in one go, half stacks are joined, marked junk goes out. Opens the bag only when there is enough to do. */
 		void layOut() {
-			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200) return; var l = bag();
+			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200 || mc.player.isCreative()) return; /* the bag key opens another screen there */ var l = bag();
 			List<Item> coming = comingItems(250), first = new ArrayList<>(); if (count(HELPER.asItem()) > 0) first.add(HELPER.asItem());
 			// while the bag is open anyway: the food for the next hunger, and the tool for the ground that is dug next
 			var f = mc.player.getFoodData(); if (c.eat() && f.getFoodLevel() <= 14) { ItemStack s = Care.food(l, f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null) first.add(s.getItem()); }
@@ -1585,7 +1587,7 @@ public final class Printer {
 					order.add(Map.entry(v, p));
 				}
 				if (far != null) order.removeIf(o -> Vec3.atCenterOf(o.getValue()).distanceTo(eye) > 4 || !touches(o.getValue()) && level.getBlockState(o.getValue().below()).isAir());
-				order.sort(Map.Entry.comparingByKey()); if (far == null && !helped && !wide && !doors) batch(order, me);
+				order.sort(Map.Entry.comparingByKey()); if (far == null && !helped && !wide && !doors && (only == null || only == current)) batch(order, me); // leftOver() asks for one certain block
 				search: for (boolean strict : new boolean[]{true, false}) for (var o : order) { // the costly questions only for the block whose turn it is
 					BlockPos p = o.getValue(); breathe(); if (notReady.contains(p)) continue; if (unasked.remove(p) && !ready(p)) { why.put(p, "waits for the block below it"); notReady.add(p); continue; } // asked once, in turn: what was not ready is left out, as before
 					BlockState w = want.get(p); if (Steps.same(level.getBlockState(p), w) || Steps.till(level.getBlockState(p), w)) return p;

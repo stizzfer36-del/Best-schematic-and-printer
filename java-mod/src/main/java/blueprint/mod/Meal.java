@@ -40,7 +40,7 @@ final class Meal {
 	/** In every tick of a walk with no click lined up. rest: blocks to go before the hands are needed. */
 	void step(double rest, List<BlockPos> path, int at) {
 		if (mine != null) { chew(); return; }
-		if (j.age < again || j.tapping()) return;
+		if (j.age < again || j.tapping() || j.actor != null) return; // on the way out of a danger or back to rest nobody walks slowly for a meal
 		again = j.age + 10;
 		if (before >= 0 && !j.fight.close()) restore(); // the last one was cut short
 		var p = j.mc.player;
@@ -84,6 +84,8 @@ final class Meal {
 		if (j.age - began > FREE) { again = j.age + 60; end(); }
 	}
 
+	/** In every tick of the job: eaten up while the walk was busy with something else (a push, a step too far). The button would go on with whatever is under the crosshair. */
+	void tick() { if (mine != null && j.count(what) < had) chew(); }
 	/** The walk is over: what is begun is eaten up. */
 	void finish() {
 		if (mine != null && !j.mc.player.isUsingItem()) end();
