@@ -309,7 +309,7 @@ final class Planner {
 	/** Any clear line to an existing block, used only to mine our own temporary blocks. */
 	static Click reach(Level l, Player p, BlockPos b, Flood now, Set<BlockPos> bad) {
 		List<BlockPos> cells = new ArrayList<>();
-		for (BlockPos c : now.prev.keySet()) if (c.distSqr(b) < 25 && !c.below().equals(b) && !bad.contains(c) && standable(l, c) && !blind(l, eye(l, c, 0))) cells.add(c);
+		for (BlockPos c : now.prev.keySet()) if (c.distSqr(b) <= 30 && !c.below().equals(b) && !bad.contains(c) && standable(l, c) && !blind(l, eye(l, c, 0))) cells.add(c);
 		cells.sort(Comparator.comparingInt(now.cost::get));
 		for (BlockPos c : cells) {
 			Click k = line(l, p, b, c, eye(l, c, 0)); if (k != null) return k;

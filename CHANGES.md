@@ -6,6 +6,9 @@ From what went wrong in the owner's first session with 0.9.0.
 - Wood is wood: "Gather" with any log, and all tools, sticks and tables, take the tree that stands nearest, whatever kind. Only a blueprint still gets the kind it shows.
 - Survive works from wherever it stands, ignores the marked box, goes on to other ground when there is nothing here (up to 16 rounds) and no longer freezes because "the food is only enough for the way home".
 - Night with nothing to build walls with: it digs a short stair into the ground, shuts it, and goes on in the morning.
+- A trunk behind its own branches (spruce, jungle bushes): it breaks the grown leaves in between. Leaves somebody placed stay.
+- A place it cannot get to (over a cliff) is given up after a while; it walked to and fro there until the time was over.
+- What it crafts is taken when the server has answered in full. Before, a new tool could vanish from the client's view of the bag though the server still had it.
 - Drops under the rest of a trunk are taken from beside it, and what lies about is picked up before anything new is looked for.
 - Talk: open https://mod.local on a phone in the same Wi-Fi, hold Space while the mod works and speak. Voice, pictures, keys and decisions are kept in config/blueprintmod/voice. Nothing leaves the PC. A file named "off" in that folder switches it off.
 

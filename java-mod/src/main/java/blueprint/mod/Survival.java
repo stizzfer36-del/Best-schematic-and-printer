@@ -1015,10 +1015,19 @@ final class Survival {
 				int had=inGrid(m);j.input();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,false);});
 				if(!j.until(()->inGrid(m)>had,Mind.patience(Latency.Kind.SLOT,25)))break;
 			}
-			return true;
+			settled(m);return true;
 		}
 		j.say("recipe book","the book does not list "+want);
 		return false;
+	}
+	/** The result shows before the rest of the server's answer is in (slot by slot, the result first). Taken at that moment, the new thing goes into another place of the bag here than on the server,
+	 *  and later it is gone from this side though the server still has it. So: until nothing in the window has changed for 3 ticks. */
+	private void settled(AbstractContainerMenu m){
+		List<ItemStack> was=null;
+		for(int n=0,calm=0;n<20&&calm<3;n++){
+			List<ItemStack> now=m.slots.stream().map(x->x.getItem().copy()).toList();
+			calm=was!=null&&ItemStack.listMatches(was,now)?calm+1:0;was=now;j.tick();
+		}
 	}
 	/** Items in the crafting grid: 2 by 2 in the backpack, 3 by 3 at the table. */
 	int inGrid(AbstractContainerMenu m){int n=0,last=m==j.mc.player.inventoryMenu?4:9;for(int i=1;i<=last&&i<m.slots.size();i++)n+=m.getSlot(i).getItem().getCount();return n;}

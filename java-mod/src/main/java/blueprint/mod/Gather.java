@@ -251,12 +251,65 @@ final class Gather {
 	/** How often a fight or a danger broke into the work. */
 	int breaks(){return j.fight.times+j.miner.perils.times;}
 
+	/** The grown leaves between this eye and the middle of the block, the nearest first. Null: too far, or something else is in between. */
+	private List<BlockPos> leavesTo(Vec3 eye,BlockPos p,double reach){
+		Vec3 way=Vec3.atCenterOf(p).subtract(eye);double far=way.length();if(far>reach)return null;
+		List<BlockPos> l=new ArrayList<>();
+		for(double d=0;d<far;d+=.05){
+			BlockPos q=BlockPos.containing(eye.add(way.scale(d/far)));if(q.equals(p))return l;
+			if(!l.isEmpty()&&l.getLast().equals(q))continue;
+			var s=j.level.getBlockState(q);if(s.getShape(j.level,q).isEmpty())continue;
+			if(!s.is(BlockTags.LEAVES)||s.getOptionalValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT).orElse(true)||j.want.containsKey(q))return null; // set by somebody, or a wall
+			l.add(q);
+		}
+		return l;
+	}
+	/** A trunk behind its own branches (spruce, jungle bush): to the place with the fewest leaves in between, and these are broken. True: it is in the open from here. */
+	private boolean uncover(BlockPos p,Planner.Flood f){
+		if(!j.level.getBlockState(p).is(BlockTags.LOGS))return false;
+		record Spot(BlockPos at,int cost){}
+		List<Spot> l=new ArrayList<>();
+		for(BlockPos q:f.prev.keySet()){
+			if(q.distSqr(p)>30||q.below().equals(p)||!ground(q))continue;
+			var hidden=leavesTo(Vec3.atBottomCenterOf(q).add(0,1.62,0),p,Planner.PLAN_REACH-.35);if(hidden!=null)l.add(new Spot(q,f.cost.get(q)+8*hidden.size()));
+		}
+		l.sort(Comparator.comparingInt(Spot::cost));int tried=0;if(l.isEmpty())j.say("no place to cut the leaves from",p.toShortString());
+		for(Spot k:l){
+			if(++tried>6||j.dead)return false;
+			if(!walk(k.at,k.at.equals(j.feet())||f.from.equals(j.feet())?f:Planner.flood(j.level,j.feet(),j.feet(),40,p,1,j::breathe)))continue;
+			j.stopped(3);
+			for(int n=0;n<8;n++){
+				if(Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())!=null)return true;
+				var hidden=leavesTo(j.mc.player.getEyePosition(),p,Planner.REACH);if(hidden==null||hidden.isEmpty()){j.say("no line through the leaves",p.toShortString()+(hidden==null?": something else is in between":""));break;}
+				if(!leaf(hidden.getFirst(),p))break;
+			}
+		}
+		return false;
+	}
+	/** A tree far off, the ground under it not seen yet: closer to it first, and a look from there. True: at least 3 blocks nearer. */
+	private boolean nearer(BlockPos p,Planner.Flood f){
+		BlockPos me=j.feet();double now=flat(me,p);if(now<7||!j.level.getBlockState(p).is(BlockTags.LOGS))return false;
+		List<BlockPos> l=new ArrayList<>();for(BlockPos q:f.prev.keySet())if(flat(q,p)<now-3&&f.cost.get(q)<=60&&ground(q))l.add(q);
+		l.sort(Comparator.comparingDouble(q->flat(q,p)+.1*f.cost.get(q)));int tried=0;
+		for(BlockPos q:l){if(++tried>12||j.dead)return false;if(f.path(q).stream().allMatch(this::routeSafe)&&walk(q,f)){j.say("closer to the tree",p.toShortString());return flat(j.feet(),p)<now-3;}if(!j.feet().equals(me))return flat(j.feet(),p)<now-3;}
+		return false;
+	}
+	/** Breaks this leaf, the first on the line to the trunk: it looks at the trunk, for the leaf's own middle is mostly hidden by others. */
+	private boolean leaf(BlockPos q,BlockPos p){
+		Vec3 d=Vec3.atCenterOf(p).subtract(j.mc.player.getEyePosition());
+		j.releaseAll();j.turn((float)Math.toDegrees(Math.atan2(-d.x,d.z)),(float)Math.toDegrees(-Math.atan2(d.y,Math.hypot(d.x,d.z))),60,.12);
+		if(!j.aimed(q,2)){j.say("leaf not under the crosshair",q.toShortString());return false;}
+		j.say("through the leaves",q.toShortString());j.hold(j.mc.options.keyAttack);
+		try{for(int n=0;n<60&&hit(q)&&j.level.getBlockState(q).is(BlockTags.LEAVES);n++)j.tick();}finally{if(!j.dead)j.release(j.mc.options.keyAttack);}
+		return j.level.getBlockState(q).isAir();
+	}
 	boolean aim(BlockPos p){
 		var c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		if(c==null){
 			int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
 			var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
 			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
+			if(k==null&&(uncover(p,f)||nearer(p,f)))return aim(p);
 			if(k==null){j.say("cannot reach",p.toShortString()+" "+j.level.getBlockState(p).getBlock()+", "+f.prev.size()+" cells to stand");return false;}
 			if(!walk(k.stance(),f)){
 				var options=new ArrayList<BlockPos>();
@@ -775,7 +828,8 @@ final class Gather {
 		if(trail==null||!trail.home().equals(Recall.cell(home)))trail=new Explore.Trail(Recall.cell(home));
 		var timed=Mind.begin("explore","",j.age);boolean there=false;Set<BlockPos> been=new HashSet<>(),bad=new HashSet<>();
 		try{
-			for(int hop=0,stuck=0,dry=0;hop<80;hop++){
+			double closest=flat(start,goal);
+			for(int hop=0,stuck=0,dry=0,idle=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=high){there=true;return "";}
 				String stop=enough==null?turnBack(home,null,15):enough.get();if(stop!=null){if(enough==null)backHome();return stop;}
@@ -792,7 +846,7 @@ final class Gather {
 					if(v<least&&ground(q)&&f.path(q).stream().allMatch(this::routeSafe)){least=v;best=q;}
 				}
 				if((best==null||flat(best,goal)>flat(me,goal)-3)&&(stuck>0||j.mc.player.isInWater())&&dry<3){ // an island, a ledge: walking alone goes to and fro here
-					if(across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;}
+					if(across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=idle=0;closest=Math.min(closest,flat(j.feet(),goal));continue;}
 					dry++;if(!j.feet().equals(me))continue;
 				}
 				if(best==null||stuck==0&&flat(best,goal)>flat(me,goal)-3){
@@ -803,7 +857,8 @@ final class Gather {
 				var path=f.path(best);
 				if(!travel(best,f,null)){bad.add(best);if(++stuck>4)return "no sure footing from "+me.toShortString();lookAround();continue;}
 				for(BlockPos q:path)trail.at(Recall.cell(q));
-				if(flat(j.feet(),goal)<flat(me,goal)-3)stuck=0;
+				if(flat(j.feet(),goal)<closest-3){closest=flat(j.feet(),goal);stuck=idle=0;} // nearer than ever; only back from a detour does not count, else it goes to and fro for ever
+				else if(++idle>6)return "no way on from "+j.feet().toShortString();
 			}
 			return "too far";
 		}finally{if(!j.dead)Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}

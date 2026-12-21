@@ -36,7 +36,7 @@ public record TalkCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Wo
 	public void run() {
 		AtomicBoolean on = new AtomicBoolean(true), space = new AtomicBoolean(); Path at = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod").resolve("voice"); var was = Talk.key; Talk.key = space::get;
 		try {
-			for (String c : List.of("gamerule spawn_mobs false", "time set 1000", "clear @a", "tp @a 0.5 -60 0.5 0 0", "fill -2 -60 8 2 -58 8 dirt", "fill -4 -60 -9 4 -60 -9 dirt")) w.getServer().runCommand(c);
+			for (String c : List.of("gamerule spawn_mobs false", "time set 1000", "clear @a", "fill -10 -60 -10 10 -55 10 air", "tp @a 0.5 -60 0.5 0 0", "fill -2 -60 8 2 -58 8 dirt", "fill -4 -60 -9 4 -60 -9 dirt")) w.getServer().runCommand(c);
 			for (int i = 0; i < 30; i++) ctx.waitTick(); phone(on); boolean ear = false; for (int i = 0; i < 100 && !ear; i++) { ctx.waitTick(); try { Thread.sleep(30); } catch (InterruptedException e) { return; } ear = ctx.computeOnClient(c -> Talk.listening()); }
 			check.is("talk_phone_seen", ear, "the page answers");
 			space.set(true); for (int i = 0; i < 5; i++) ctx.waitTick(); check.is("talk_only_while_it_works", ctx.computeOnClient(c -> !"Listening to you".equals(Talk.line())), "Space is Space when the mod does nothing"); space.set(false); ctx.waitTick();

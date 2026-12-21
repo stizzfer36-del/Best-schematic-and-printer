@@ -67,6 +67,8 @@ public record WoodCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ch
 		check.is("survive_tools", has(x -> x.is(ItemTags.PICKAXES)) > 0 && has(x -> x.is(Items.STONE_PICKAXE) || x.is(Items.IRON_PICKAXE)) > 0, s + " " + bag());
 		check.is("survive_iron", has(x -> x.is(Items.IRON_PICKAXE)) > 0, s + " " + bag());
 		check.is("survive_food", has(x -> x.is(Items.BEEF) || x.is(Items.COOKED_BEEF)) > 0, s + " " + bag());
+		ticks(5); String here = bag(), there = w.getServer().computeOnServer(s0 -> s0.getPlayerList().getPlayers().getFirst().getInventory().getNonEquipmentItems().stream().filter(x -> !x.isEmpty()).toList().toString());
+		check.is("bag_as_on_the_server", here.equals(there), here + " / server " + there);
 	}
 	/** Night, empty hands, no roof and no tree in reach of the eye: into the ground, and in the morning on with it. */
 	private void night() {
