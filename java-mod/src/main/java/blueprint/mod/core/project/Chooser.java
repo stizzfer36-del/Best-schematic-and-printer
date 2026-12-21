@@ -39,7 +39,7 @@ public final class Chooser {
 			Work d = p.get(s);
 			if (d != null && !d.over()) return new Status(Can.BLOCKED, "after \"" + d + "\"", 0);
 		}
-		if (!p.plain) for (var e : w.needs.entrySet()) { // a task of the player's own queue gets its parts by itself, as it always did
+		if (!p.plain && w.phase == 0) for (var e : w.needs.entrySet()) { // a task of the player's own queue gets its parts by itself, as it always did
 			int miss = e.getValue() - g.stock(p, e.getKey());
 			if (miss <= 0) continue;
 			String what = miss + " " + plain(e.getKey());
@@ -68,6 +68,8 @@ public final class Chooser {
 			for (Work w : p.works) {
 				if (w.over()) continue;
 				Status s = status(p, w, g, night);
+				Work burns = s.can == Can.RUN && w.kind.equals("SMELT") && w.phase == 0 ? burning(queue, w) : null;
+				if (burns != null) s = new Status(Can.WAITS, "waits until the furnace is free", Math.max(burns.wait.until, g.at() + 1000));
 				switch (s.can) {
 					case RUN -> can.add(w);
 					case NEVER -> dead.add(new Dead(p, w, s.why));
@@ -94,19 +96,27 @@ public final class Chooser {
 		}
 		return new Choice(null, null, waits, wake, List.of());
 	}
+	/** Another job whose things are in the furnace: loading it now would throw them out. */
+	private static Work burning(List<Project> queue, Work but) {
+		for (Project p : queue) for (Work w : p.works) if (w != but && w.kind.equals("SMELT") && w.phase == 1 && w.state == State.WAITING && w.wait != null) return w;
+		return null;
+	}
 	/** Is there something else to do while this job waits? Decides whether the player stays at the furnace. */
 	public static boolean meanwhile(List<Project> queue, Project p, Work w, World g, Night night) {
 		State was = w.state;
 		Wait old = w.wait;
+		int phase = w.phase;
 		Map<Work, Integer> passed = new IdentityHashMap<>();
 		for (Project q : queue) for (Work x : q.works) passed.put(x, x.passed);
 		w.state = State.WAITING;
 		w.wait = Wait.time(Long.MAX_VALUE, "");
+		w.phase = 1;
 		try {
 			return choose(queue, g, night).work != null;
 		} finally {
 			w.state = was;
 			w.wait = old;
+			w.phase = phase;
 			passed.forEach((x, n) -> x.passed = n);
 		}
 	}

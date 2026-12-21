@@ -171,6 +171,7 @@ public final class Project {
 		w.phase = 0;
 		w.tries = 0;
 		w.gained = 0;
+		w.rounds = 0;
 		w.wait = null;
 	}
 	/** After a restart or a death. Running jobs start again, split jobs are planned anew from what is really there, and what may have become untrue is looked at again when something still depends on it. */

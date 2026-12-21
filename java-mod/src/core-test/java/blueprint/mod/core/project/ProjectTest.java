@@ -101,6 +101,13 @@ public final class ProjectTest {
 		same(g.at + 640_000, c.wake(), "until then");
 		g.at += 640_000;
 		same(smelt, Chooser.choose(queue, g, Night.SHELTER).project(), "back at the furnace");
+		Project more = plain("SMELT", "glass", 8);
+		that(!Chooser.meanwhile(List.of(smelt, more), smelt, s, g, Night.SHELTER), "a second load is nothing to do meanwhile");
+		s.phase = 1;
+		smelt.waits(s, Wait.time(g.at + 100_000, "the furnace"), g.at);
+		same(null, Chooser.choose(List.of(smelt, more), g, Night.SHELTER).work(), "one furnace: the second load waits for the first");
+		smelt.done(s, "", g.at);
+		same(more, Chooser.choose(List.of(smelt, more), g, Night.SHELTER).project(), "then it goes in");
 		// crops: seen from near, guessed from far
 		Work crop = new Work("c", "HARVEST", "wheat", 9);
 		Project farm = Project.single("f", crop);
@@ -299,6 +306,12 @@ public final class ProjectTest {
 		same("0 60 0/15 63 15", slabs.getLast(), "to the bottom");
 		same(1, Templates.slabs(new Cell(0, 60, 0), new Cell(15, 75, 15), 30, false).size(), "in one piece when nothing can be put away");
 		l = run(Templates.rebuild("3", rich, slabs, List.of(Map.of("dirt", 900), Map.of("cobble", 900), Map.of()), List.of(1500, 1500, 1000), spot("house")), new Fake());
+		Project dug = Templates.rebuild("3", rich, slabs, List.of(Map.of(), Map.of(), Map.of()), List.of(1, 1, 1), spot("house"));
+		dug.works.forEach(w -> w.state = State.DONE);
+		dug.get("build0").state = State.RUNNING;
+		dug.resume();
+		same(State.DONE, dug.get("dig0").state, "a restart never digs where the build may stand already");
+		same(State.TODO, dug.get("stage0").state, "but counts the supplies again");
 		same(List.of("dig0", "store0", "dig1", "store1", "dig2", "store2", "stage0", "build0"), l, "dig, put away, count, build");
 		l = run(Templates.fund("4", rich, "iron", 64, "raw_iron", "iron_ingot", 2, spot("house"), 5000), new Fake());
 		same(List.of("mine", "smelt", "sell", "stage0", "build0"), l, "mine, smelt, sell, buy and build");

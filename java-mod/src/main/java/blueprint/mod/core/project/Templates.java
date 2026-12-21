@@ -62,8 +62,8 @@ public final class Templates {
 		p.spots.add(build);
 		String last = equip(p, f, 2);
 		for (int i = 0; i < slabs.size(); i++) {
-			Work dig = p.add("dig" + i, "EXCAVATE", "", 0).label("Dig out" + (slabs.size() == 1 ? "" : " part " + (i + 1) + " of " + slabs.size())).after(last).at(slabs.get(i)).outside().recheck().seconds(blocks.get(i) * .7);
-			recovered.get(i).forEach(dig::gives);
+			Work dig = p.add("dig" + i, "EXCAVATE", "", 0).label("Dig out" + (slabs.size() == 1 ? "" : " part " + (i + 1) + " of " + slabs.size())).after(last).at(slabs.get(i)).outside().seconds(blocks.get(i) * .7);
+			recovered.get(i).forEach(dig::gives); // never dug a second time after a restart: by then the build may stand there
 			last = dig.id;
 			if (f.chests > 0) last = p.add("store" + i, "STORE", "", 0).label("Put away what came down").after(last).optional().seconds(20).id;
 		}

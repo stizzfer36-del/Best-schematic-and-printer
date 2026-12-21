@@ -31,7 +31,10 @@ public final class Work {
 	/** The job it was made by, when a job was split up. */
 	public String from = "";
 	public State state = State.TODO;
-	public int phase, tries, most = 3, passed, gained;
+	/** phase: which part of it is next. rounds: how often that part came to nothing new. gained: what came of it so far. */
+	public int phase, tries, most = 3, passed, gained, rounds;
+	/** When its crops were sown. */
+	public long planted;
 	public Wait wait;
 	public String reason = "";
 	public long began, finished;
