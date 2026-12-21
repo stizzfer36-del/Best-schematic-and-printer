@@ -75,6 +75,18 @@ final class Sight {
 		return l;
 	}
 	List<BlockPos> near(BlockPos c, int r, Predicate<Block> kind) { return near(c, r, r, kind); }
+	/** Told about one kind of block in one section: some of the places (never none) and how many are known there. */
+	interface InSection { void at(Block b, List<BlockPos> some, int n); }
+	/** Every section in which blocks of these kinds were seen. some: how many places are named at most. */
+	void sections(Predicate<Block> kind, int some, InSection to) {
+		for (var e : kinds.entrySet()) {
+			if (count(e.getKey()) == 0 || !kind.test(e.getKey())) continue;
+			for (LongOpenHashSet in : e.getValue().values()) {
+				List<BlockPos> l = new ArrayList<>(); for (LongIterator i = in.iterator(); l.size() < some && i.hasNext(); ) l.add(BlockPos.of(i.nextLong()));
+				if (!l.isEmpty()) to.at(e.getKey(), l, in.size());
+			}
+		}
+	}
 	/** How many cells of this kind are known. */
 	int count(Block b) { int[] t = tally.get(b); return t == null ? 0 : t[0]; }
 	/** Changes whenever a block of these kinds is seen or goes away: what was worked out from them still holds while it stays the same. */

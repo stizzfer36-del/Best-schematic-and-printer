@@ -1,5 +1,7 @@
 package blueprint.mod;
 
+import blueprint.mod.core.run.*;
+import blueprint.mod.core.run.Urgency.Danger;
 import java.util.*;
 import java.util.function.*;
 import net.minecraft.core.*;
@@ -36,7 +38,8 @@ final class Miner {
 	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>(), ghosts = new HashSet<>();
 	/** The latest trip. */ static Miner last;
 	boolean on, homing, busy; MinePlan plan; private int rowPitch; BlockPos home; long since; int caves, leaks, alarms, veins; double walked; final List<String> log = new ArrayList<>();
-	Miner(Printer.Job j) { this.j = j; s = j.sight; pick = new Pick(j); shaft = new Shaft(j, pick); shaft.avoid = this::keepOut; }
+	final Perils perils; /** Breaking while still walking, for everybody who digs. */ final OnTheWay onWay;
+	Miner(Printer.Job j) { this.j = j; s = j.sight; perils = new Perils(j); onWay = new OnTheWay(j); pick = new Pick(j); shaft = new Shaft(j, pick); shaft.avoid = this::keepOut; }
 	private void ghost(BlockPos p) { if (pick.ghostAt(p)) { ghosts.add(p.immutable()); pick.clearGhost(); j.say("ghost", "blocked at " + p.toShortString() + ": keeping away from it"); } }
 
 	// ---- the whole trip ----
@@ -57,10 +60,10 @@ final class Miner {
 		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
-        String end; boolean relog = false;
+        String end; boolean relog = false; Mind.Run timed = Mind.begin("mine", Recall.id(target.drop), j.age); int spent = pick.broken;
 		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Relog r) { end = r.getMessage(); relog = true; } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
 		if (back && !relog && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
-		on = false; return summary() + ": " + end;
+		on = false; timed.end(got(target) > 0, got(target), pick.broken - spent, j.age); return summary() + ": " + end;
 	}
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
 	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
@@ -106,13 +109,16 @@ final class Miner {
 	void chores() {
 		if (busy) return; busy = true; try {
 			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
-			if (p.getFoodData().getFoodLevel() <= 6) { j.say("recover", "hungry: looking for food"); boolean was = j.survival.active; j.survival.active = true; try { if (!j.survival.huntFood()) j.survival.supply(Items.BREAD, 6); } catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("food recovery", t); } finally { j.survival.active = was; } }
-			if (p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
+			String turn = turnBack(); if (turn != null) throw new Home(turn);
+			if (!perils.before(Danger.LOW_HEALTH) && p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
+			if (!perils.before(Danger.HUNGER) && p.getFoodData().getFoodLevel() <= 6) { j.say("recover", "hungry: looking for food"); boolean was = j.survival.active; j.survival.active = true; try { if (!j.survival.huntFood()) j.survival.supply(Items.BREAD, 6); } catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("food recovery", t); } finally { j.survival.active = was; } }
 			if (free() < 2 && !empty() && free()==0) throw new Home("inventory full after consolidation");
 			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 && !newPick()) { j.say("recover", "pickaxe worn: making another"); recoverPick(); }
 			if (ore != null && pick.tool(ore) < 0 && !newPick()) { j.say("recover", "pickaxe gone: making another"); recoverPick(); }
 		} finally { busy = false; }
 	}
+	/** Reason to go home before something runs out, or null. To be connected at the merge: return Ready.turnBack(j, home); */
+	private String turnBack() { return null; }
 	private void recoverPick() {
 		boolean was = j.survival.active; j.survival.active = true;
 		try { if (pick.tool(ore) < 0) { j.survival.supply(Items.IRON_PICKAXE, 1); if (pick.tool(ore) < 0) j.survival.supply(Items.STONE_PICKAXE, 1); } }
@@ -152,6 +158,7 @@ final class Miner {
 	void light() { }
 	/** Every few ticks while it mines. Switched to fighting, the Printer's own defence does this. */
 	void watch() {
+		if (j.mc.player == null) return; perils.tick(); if (perils.acting()) return; onWay.tick(); pace(); Recall.survey(j); if (j.age % 5 == 0) glimpse();
 		if (on && !handling && !j.inventory && j.mc.gui.screen() == null && !j.mc.player.onGround() && !j.mc.player.isInWater() && !j.mc.player.onClimbable() && j.mc.player.fallDistance > 4 && j.count(Items.WATER_BUCKET) > 0) throw new Falling();
 		if (on && j.mc.player.onGround()) step();
 		if (on && !handling && !homing0()) { BlockPos f = j.feet(); for (BlockPos c : List.of(f, f.above())) for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.lava(q) || s.lava(c)) throw new Hot(s.lava(c) ? c : q); } }
@@ -159,6 +166,16 @@ final class Miner {
 		if (BlueprintMod.care.fight()) return; Mob near = null; for (Mob m : j.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12), m -> m instanceof Enemy && m.isAlive() && !m.getType().toShortString().equals("enderman"))) { double d = m.distanceTo(p); if (!m.hasLineOfSight(p) || d > 5 && !Sight.onScreen(j.mc, m.getEyePosition().subtract(p.getEyePosition()))) continue; if (near == null || d < near.distanceTo(p)) near = m; }
 		if (near != null) throw new Alarm(near);
 	}
+	private Vec3 stood; private float turnedYaw, turnedPitch; private int paced, idle, turned, moved, holding; private double walkedNow;
+	/** What the hands, the feet and the view did in the last ticks, summed up in the decision log: so that a run can be set against a recording of the player. */
+	private void pace() {
+		var p = j.mc.player; Vec3 at = p.position(); float yaw = p.getYRot(), pitch = p.getXRot(); if (stood == null) { stood = at; turnedYaw = yaw; turnedPitch = pitch; return; }
+		double way = Math.hypot(at.x - stood.x, at.z - stood.z); boolean go = way > .02, look = Stance.angle(turnedYaw, turnedPitch, yaw, pitch) > .3, held = j.held.contains(j.mc.options.keyAttack) || j.held.contains(j.mc.options.keyUse);
+		paced++; if (go) moved++; if (look) turned++; if (held) holding++; if (!go && !look && !held && !j.inventory) idle++; if (way < 5) walkedNow += way; stood = at; turnedYaw = yaw; turnedPitch = pitch;
+		if (paced < 200) return; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("pace", paced); o.addProperty("idle", idle); o.addProperty("turned", turned); o.addProperty("moved", moved); o.addProperty("held", holding); o.addProperty("blocks", Math.round(walkedNow * 100) / 100.0); j.chose(o); paced = idle = turned = moved = holding = 0; walkedNow = 0;
+	}
+	/** On errands that do not look round by themselves (fetching from a chest, walking to the site): what comes into view on the way is remembered. */
+	private void glimpse() { if (on || j.survival.active || j.gather.busy || Gather.auto || j.mc.gui.screen() != null || j.mc.player.getDeltaMovement().horizontalDistance() < .08) return; s.look(j.mc); }
 	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
 	private boolean keepOut(BlockPos p) {
 		if (ghosts.contains(p) || ghosts.contains(p.above())) return true;
@@ -196,7 +213,7 @@ final class Miner {
 	private void cool(BlockPos at) { handling = true; try { j.releaseAll(); j.say("lava beside", at.toShortString()); leaks++; if (!pick.put(at)) flee(at); else log.add("shut lava at " + at.toShortString()); } finally { handling = false; } }
 
 	/** Water under the feet before the ground comes: the bucket aimed straight down and used as soon as the ground is in reach, then the water taken back up. */
-	private void clutch() {
+	void clutch() {
 		handling = true; var p = j.mc.player; try {
 			j.releaseAll(); if (!j.select(Items.WATER_BUCKET)) return; j.say("water bucket", "falling, " + (int) p.fallDistance + " blocks so far"); boolean poured = false;
 			for (int n = 0; n < 80 && !p.onGround() && !p.isInWater(); n++) { j.look(p.getYRot(), 90); if (!poured && p.getXRot()>82 && j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getDirection()==Direction.UP && h.getBlockPos().getX()==p.getBlockX() && h.getBlockPos().getZ()==p.getBlockZ() && h.getLocation().distanceTo(p.getEyePosition()) < 4.4) { j.click(j.mc.options.keyUse); poured = true; } else j.tick(); }
@@ -211,7 +228,7 @@ final class Miner {
 		int i = 0;
 		for (int guard = 0; i < path.size() - 1 && guard < path.size() * 3; guard++) {
 			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) return off("off the way at " + me.toShortString()); i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
-			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k)); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
+			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k), next(path, k)); if (ok && onWay.now() != null) finishCut(onWay.now()); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
 			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 3; light();
 			while (far < most && i + far + 1 < path.size() && Shaft.way(path.get(i + far), path.get(i + far + 1)) == d && path.get(i + far + 1).getY() - path.get(i + far).getY() == dy) far++;
 			LinkedHashSet<BlockPos> need = new LinkedHashSet<>(); for (int m = i; m < i + far; m++) { need.addAll(Shaft.cells(path.get(m), path.get(m + 1))); if (m + 2 < path.size() && path.get(m + 2).getY() > path.get(m + 1).getY()) need.add(path.get(m + 1).above(2)); }
@@ -225,6 +242,21 @@ final class Miner {
 		}
 		return j.feet().equals(path.getLast());
 	}
+	/** What stands in the next two steps behind this cell: it may be begun while the feet are still walking up to it. */
+	private List<BlockPos> next(List<BlockPos> path, int k) {
+		List<BlockPos> l = new ArrayList<>(); if (homing) return l;
+		for (int m = k; m + 1 < path.size() && m < k + 2; m++) for (BlockPos c : Shaft.cells(path.get(m), path.get(m + 1))) if (!shaft.open(c) && s.knows(c) && !l.contains(c)) l.add(c);
+		return l;
+	}
+	/** The same checks as before a cut from a stand, and stricter: nothing that could fall or run in, and something to shut a hole with when it is not known what lies behind. */
+	private boolean mayOnTheWay(BlockPos p) {
+		BlockState b = j.level.getBlockState(p); if (b.isAir() || !b.getFluidState().isEmpty() || j.want.containsKey(p) || j.level.getBlockEntity(p) != null || pick.ticks(b) >= 1 << 20 || s.falls(p) || s.falls(p.above()) || keepOut(p) || ghosts.contains(p)) return false;
+		BlockPos me = j.feet(); if (p.getX() == me.getX() && p.getZ() == me.getZ()) return false; boolean known = true;
+		for (Direction d : Direction.values()) { BlockPos q = p.relative(d); if (s.wet(q)) return false; known &= s.knows(q); }
+		return known || pick.plugCount() > 0;
+	}
+	/** The walk is over and the block it had begun is still there: the button stays down until it is gone. */
+	private void finishCut(BlockPos p) { if (!pick.cut(p)) { ghost(p); return; } if (pick.leak(p) != null) { leaks++; pick.calm(p); } }
 	/** Notes why a way was given up. */
 	private boolean off(String why) { pick.no(why); return false; }
 	private void glance(BlockPos c) { pick.breakChain(); Vec3 d = Vec3.atCenterOf(c).subtract(j.mc.player.getEyePosition()); j.turn((float) Printer.Job.yaw(d.x, d.z), (float) Printer.Job.pitch(d), 30, 3); j.tick(); s.into(j.mc, c); }
@@ -238,14 +270,16 @@ final class Miner {
 			for (BlockPos c : must) if (!shaft.open(c)) { ghosts.add(c.immutable()); pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
 		} finally { if (chain) pick.endChain(); }
 	}
-	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
+	boolean walk(BlockPos to) { return walk(to, List.of()); }
+	private boolean walk(BlockPos to, List<BlockPos> ahead) { Mind.Run timed = Mind.begin("walk", "", j.age); BlockPos from = j.feet(); boolean ok = walk1(to, ahead); if (from.distManhattan(to) > 3) timed.end(ok, ok ? from.distManhattan(to) : 0, 0, j.age); return ok; }
+	private boolean walk1(BlockPos to, List<BlockPos> ahead) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = onWay.walk(to, f, ahead, this::mayOnTheWay, pick::went); if (ok && j.feet().equals(to)) return true; } if (!j.dead) j.release(j.mc.options.keyAttack); pick.why = "did not arrive at " + to.toShortString(); return false; }
 	/** To this cell, on known ways when there are any, through the rock when that is shorter. */
 	boolean go(BlockPos to) { return go(to::equals, Shaft.to(to), 1 << 20); }
 	boolean go(Predicate<BlockPos> goal, ToIntFunction<BlockPos> far, int limit) {
 		BlockPos tried = null; for (int n = 0; n < 40; n++) {
 			if (goal.test(j.feet())) return true; List<BlockPos> path = j.feet().equals(tried) ? null : still(goal); // the last plan while nothing it relied on changed; a new search only when it did, or when it failed without a move
 			if (path == null) { List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); path = dig != null ? dig : walk; }
-			if (path == null) { pick.why = "no way"; if (!homing && !ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at " + ghosts.iterator().next().toShortString()); return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.moved(5); if (n > 8) return false; }
+			if (path == null) { pick.why = "no way"; Mind.events.fire(Events.Type.PATH_BLOCKED, j.age, "mining", Recall.at(j.feet()), 0); if (!homing && !ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at " + ghosts.iterator().next().toShortString()); return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.moved(5); if (n > 8) return false; }
 		}
 		return false;
 	}
@@ -285,11 +319,19 @@ final class Miner {
 	/** Takes every ore that was seen and is worth the way, also what shows up behind it, round corners too. */
 	void veins() {
 		if (homing) return; for (int n = 0; n < 200; n++) {
-			chores(); BlockPos me = j.feet(), best = null; List<BlockPos> way = null; int cost = 1 << 20; List<BlockPos> l = new ArrayList<>(); for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); int w = worth(Ore.of(e.getValue())); if (w > 0 && !failed.contains(p) && !keepOut(p) && 4 * p.distManhattan(me) < w && (!start || p.distManhattan(me) <= 24) && pick.ticks(e.getValue()) < 1 << 20) l.add(p); }
-			l.sort(Comparator.comparingInt(p -> p.distManhattan(me))); int tried = 0; for (BlockPos p : l) { if (4 * (p.distManhattan(me) - 3) > cost || ++tried > 8) break; int limit = Math.min(cost, worth(Ore.of(s.get(p)))); if (beside(me, p)) { best = p; way = List.of(me); break; } List<BlockPos> q = shaft.find(me, c -> beside(c, p), c -> Math.max(0, 4 * (c.distManhattan(p) - 3)), true, 3000, limit); if (q != null && shaft.found < cost) { cost = shaft.found; best = p; way = q; } else if (q == null && tried > 1) failed.add(p); }
+			chores(); BlockPos me = j.feet(), best = null; List<BlockPos> way = null; int cost = 1 << 20; List<BlockPos> l = new ArrayList<>(); Map<BlockPos, Integer> most = new HashMap<>(); for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); int w = worth(Ore.of(e.getValue())); if (w > 0 && !failed.contains(p) && !keepOut(p) && 4 * p.distManhattan(me) < 3 * w && 4 * p.distManhattan(me) < limit(p, Ore.of(e.getValue()), w, most) && (!start || p.distManhattan(me) <= 24) && pick.ticks(e.getValue()) < 1 << 20) l.add(p); }
+			l.sort(Comparator.comparingInt(p -> p.distManhattan(me))); int tried = 0; for (BlockPos p : l) { if (4 * (p.distManhattan(me) - 3) > cost || ++tried > 8) break; int limit = Math.min(cost, limit(p, Ore.of(s.get(p)), worth(Ore.of(s.get(p))), most)); if (beside(me, p)) { best = p; way = List.of(me); break; } List<BlockPos> q = shaft.find(me, c -> beside(c, p), c -> Math.max(0, 4 * (c.distManhattan(p) - 3)), true, 3000, limit); if (q != null && shaft.found < cost) { cost = shaft.found; best = p; way = q; } else if (q == null && tried > 1) failed.add(p); }
 			if (best == null) return; List<BlockPos> w = way; BlockPos p = best; j.say("go for", Printer.name(s.get(p)) + " at " + p.toShortString()); int changes = s.changes; if (w.size() > 1 && !calmly(() -> follow(w)) && !beside(j.feet(), p)) { if (changes == s.changes || n > 150) failed.add(p); tries.merge(p, 1, Integer::sum); if (tries.get(p) > 4) failed.add(p); continue; }
 			if (calmly(() -> take(p))) veins++; else failed.add(p);
 		}
+	}
+	/** Most ticks the way to this ore may cost: how much of the vein is seen, how much is still wanted, what the pickaxe is good for, the longer way home and the room in the bag (SideVein). seen: worked out once per look. */
+	private int limit(BlockPos p, Ore o, int worth, Map<BlockPos, Integer> seen) {
+		Integer had = seen.get(p); if (had != null) return had; boolean wanted = o == target; List<BlockPos> vein = new ArrayList<>(List.of(p)); // the ores of this kind that touch each other
+		for (int i = 0; i < vein.size() && vein.size() < 12; i++) for (BlockPos q : BlockPos.betweenClosed(vein.get(i).offset(-1, -1, -1), vein.get(i).offset(1, 1, 1))) { BlockState b = s.ores.get(q); if (b != null && Ore.of(b) == o && !vein.contains(q)) vein.add(q.immutable()); }
+		int room = free() * 64; for (ItemStack t : j.bag()) if (t.is(o.drop)) room += t.getMaxStackSize() - t.getCount(); BlockPos h = home == null ? j.feet() : home;
+		SideVein.Choice c = SideVein.judge(worth, wanted, vein.size(), wanted ? amount - got(o) : 64, pick.left(), 30 + h.distManhattan(j.feet()) / 2, shaft.rock(p.getY()), Shaft.WALK * (p.distManhattan(h) - j.feet().distManhattan(h)), room);
+		if (!c.go()) j.note("vein left", p, Printer.name(s.ores.get(p)) + ": " + c.why()); for (BlockPos q : vein) seen.put(q, c.limit()); return c.limit();
 	}
 	private final Map<BlockPos, Integer> tries = new HashMap<>();
 	/** Breaks the ore, first what is in front of it, and picks up what falls out. */
@@ -320,7 +362,8 @@ final class Miner {
 		return false;
 	}
 	private List<ItemEntity> lying(BlockPos p, Item it) { return j.level.getEntitiesOfClass(ItemEntity.class, new AABB(p).inflate(3, 4, 3), e -> e.isAlive() && e.getItem().is(it)); }
-	private void pickUp(BlockPos p, Item it) {
+	private void pickUp(BlockPos p, Item it) { int had = j.count(it); pickUp1(p, it); int now = j.count(it); if (now > had) Mind.events.fire(Events.Type.DROP_TAKEN, j.age, Recall.id(it), Recall.at(j.feet()), now - had); }
+	private void pickUp1(BlockPos p, Item it) {
 		for (int n = 0; n < 12 && lying(p, it).isEmpty(); n++) j.tick(); int have = j.count(it);
 		for (int n = 0; n < 4; n++) {
 			for (int t = 0; t < 14 && !lying(p, it).isEmpty() && lying(p, it).getFirst().distanceTo(j.mc.player) < 2; t++) j.tick(); var l = lying(p, it); /* a drop out of reach: walk to it at once, no standing about */ if (l.isEmpty()) return; ItemEntity e = l.getFirst(); BlockPos at = e.blockPosition(); int near = n > 1 ? 0 : 1;

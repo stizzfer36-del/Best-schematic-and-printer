@@ -4,6 +4,8 @@ import blueprint.mod.Combat.*;
 import blueprint.mod.Danger.Arm;
 import blueprint.mod.Danger.Result;
 import blueprint.mod.Danger.Scene;
+import blueprint.mod.core.run.Events;
+import blueprint.mod.core.run.Hazards;
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -66,12 +68,30 @@ final class Fight {
 		l.sort(Comparator.comparingDouble(f -> f.e().distanceTo(p))); return l.size() > 8 ? new ArrayList<>(l.subList(0, 8)) : l;
 	}
 
+	/** In a fight now, or on the way back from it. */
+	boolean busy() { return busy; }
+	/** How often work was interrupted by a fight: whoever sees it change checks his work again before he goes on. */
+	int times;
+	/** Somebody is after the character and near. */
+	boolean close() { return busy || j.age - lastFoe < 20; }
+	/** Mobs that would come after the character, as far as it sees them or was hit by them: for choosing a way. Also asked with fighting switched off; nothing is pressed for it. */
+	List<Hazards.Threat> threats() {
+		var p = mc.player; List<Hazards.Threat> l = new ArrayList<>();
+		for (Entity x : j.level.entitiesForRendering()) {
+			if (!(x instanceof LivingEntity e) || e == p || e.distanceTo(p) > 40 || Combat.side(p, e, provoked(e)) != Side.FOE) continue;
+			if (p.hasLineOfSight(e)) seen.put(e.getId(), j.age); if (j.age - seen.getOrDefault(e.getId(), -999L) > 200 && !provoked(e)) continue;
+			Foe f = Combat.foe(p, e); double harm = f.creeper() ? Combat.blast(p, (Creeper) e, 2.2) : f.worst(); if (harm <= 0) continue; Shots s = f.shots();
+			l.add(new Hazards.Threat(f.name(), e.getX(), e.getY(), e.getZ(), f.creeper() ? 4 : s == null ? f.reach() + 1 : Math.min(s.range(), 16), s == null ? 16 : 20, f.pace(), harm, s == null ? Math.max(20, f.every()) : s.every()));
+		}
+		return l;
+	}
+
 	// ---- the way in and out ----
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
-		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
-		if (foes().isEmpty() && !hurtByFriend()) return;
+		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
+		List<Foe> all = foes(); if (all.isEmpty() && !hurtByFriend()) return; times++; if (!all.isEmpty()) Mind.events.fire(Events.Type.THREAT, j.age, all.getFirst().name(), Recall.at(all.getFirst().e().blockPosition()), all.size());
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
 			j.releaseAll(); j.letGo = -1; Planner.travel = true; boolean away = false;
@@ -219,7 +239,7 @@ final class Fight {
 	}
 
 	// ---- the fight ----
-	private static final double SAFE = 14; private long stuckAt, swungAt, lastFoe;
+	private static final double SAFE = 14; private long stuckAt, swungAt, lastFoe = -999;
 	private void fight() {
 		reported = false; try { fighting(); } finally { if (!reported && first != null) report("stopped"); } // also when the character died: that has to be learned as well
 	}
