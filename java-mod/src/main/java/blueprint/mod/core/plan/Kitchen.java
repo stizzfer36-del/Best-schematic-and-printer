@@ -36,7 +36,7 @@ public final class Kitchen {
 	}
 
 	/** What it costs to have one more of each item, in seconds, when nothing is in stock: got directly or made, whichever is less. */
-	static Map<String, Double> costs(Collection<String> from, Cookbook book, ToDoubleFunction<String> effort, Runnable breathe) {
+	public static Map<String, Double> costs(Collection<String> from, Cookbook book, ToDoubleFunction<String> effort, Runnable breathe) {
 		Map<String, Double> cost = new LinkedHashMap<>();
 		ArrayDeque<String> open = new ArrayDeque<>(from);
 		while (!open.isEmpty() && cost.size() < 4000) {

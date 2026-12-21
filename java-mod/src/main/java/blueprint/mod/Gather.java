@@ -703,12 +703,14 @@ final class Gather {
 	private double foodInBag(){int n=0;for(ItemStack t:j.bag())if(Care.plain(t))n+=t.getCount();return n*4;}
 	private boolean night(){var f=j.feet();return j.level.isDarkOutside()&&j.level.canSeeSky(f)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,f)<8;}
 	private static double flat(BlockPos a,BlockPos b){return Math.hypot(a.getX()-b.getX(),a.getZ()-b.getZ());}
+	/** Set for one journey: asked at every stretch, a reason ends the journey there. Then the bag is taken as it is, nobody packs for the way, turns back for want of tools or waits for the light. */
+	java.util.function.Supplier<String> enough;
 	/** To a place further than it can see, in stretches over ground it has seen, each checked before a foot is set on it. Never further from home than health, food and daylight allow. "": there. Otherwise why not. */
 	String journey(BlockPos goal,int near){return journey(goal,near,6);}
 	/** high: so far over or under the goal still counts as there. */
 	private String journey(BlockPos goal,int near,int high){
 		var home=j.home==null?j.feet():j.home;double way=2*flat(j.feet(),goal)/pace();
-		if(way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off)j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way); // a real trip, and the chests are here
+		if(enough==null&&way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off)j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way); // a real trip, and the chests are here
 		var seen=Planner.seen;Planner.seen=j.sight::knows;var start=j.feet();
 		if(trail==null||!trail.home().equals(Recall.cell(home)))trail=new Explore.Trail(Recall.cell(home));
 		var timed=Mind.begin("explore","",j.age);boolean there=false;Set<BlockPos> been=new HashSet<>(),bad=new HashSet<>();
@@ -716,9 +718,9 @@ final class Gather {
 			for(int hop=0,stuck=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=high){there=true;return "";}
-				String stop=turnBack(home,null,15);if(stop!=null){backHome();return stop;}
-				if(night()&&!shelter())return "it is dark outside and there is no shelter";
-				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),1000);
+				String stop=enough==null?turnBack(home,null,15):enough.get();if(stop!=null){if(enough==null)backHome();return stop;}
+				if(enough==null&&night()&&!shelter())return "it is dark outside and there is no shelter";
+				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),enough==null?Recall.daylight(j):1e9,j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
 				if(limit.blocks()<=0)return limit.why();
 				var f=Planner.flood(j.level,me,me,32,null,1,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;var old=stuck>1?List.<Ambush.Spot>of():j.miner.perils.avoidable(me,goal); // no other way on: through it

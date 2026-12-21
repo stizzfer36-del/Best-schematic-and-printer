@@ -681,7 +681,7 @@ final class Survival {
 		return j.count(it)>=target;
 	}
 	/** Seconds to get one of it without making it: measured when it was done before, else a rough guess. What nobody can gather is a last resort. */
-	private double effort(String id){
+	double effort(String id){
 		if(dry.contains(id))return Double.POSITIVE_INFINITY;
 		if(j.home!=null&&stored(BlueprintAccounting.item(id))>0)return 3; // from a chest; what it cannot give shows when it is fetched
 		return Math.max(.2,Mind.meter.seconds("gather",id,1,guess(id)));

@@ -30,7 +30,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	/** Start runs after the menu is really gone, because an open menu stops the printer. */
 	static boolean busy() { return printer.on() || Tasks.running || WorkflowPlugins.active() || MarketActions.busy(); }
     static void stopAll(String why) {
-        workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false;
+        workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false; LostGear.forget();
         if(Tasks.running)Tasks.pause();
         CommandInbox.discardPending(); MarketActions.cancel(why);
         WorkflowPlugins.stop(why);
@@ -59,14 +59,14 @@ public final class BlueprintMod implements ClientModInitializer {
 			while (demoKey.consumeClick()) Demonstration.request(mc,false);
    while (repeatKey.consumeClick()) Demonstration.request(mc,true);
    while (stopKey.consumeClick()) stopAll("Stop key");
-			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null){respawn=false;survive=true;}
+			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null && !LostGear.before(mc)){respawn=false;survive=true;}
 			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (mine) { mine = false; if (mc.gui.screen() == null) printer.mine(); } if (mineHome) { mineHome = false; if (mc.gui.screen() == null) printer.mineHome(); }
 			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null && !busy()) printer.start(placement); }
             if (workflowStart) { workflowStart=false; if(mc.gui.screen()==null)WorkflowPlugins.startOrResume(); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
 			if(!permission.allowed() && (WorkflowPlugins.active() || MarketActions.busy() || Tasks.running))stopAll("permission revoked");
-            Mind.tick(); Senses.tick(mc); WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
+            Mind.tick(); Senses.tick(mc); LostGear.tick(mc); WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); CommandInbox.tick(mc); });
