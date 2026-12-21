@@ -11,11 +11,14 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Local command inbox and mod controls. While a world or server is loaded, complete lines appended to
@@ -95,6 +98,7 @@ public final class CommandInbox {
 				case "status" -> reply(status(mc));
 				case "screen" -> reply(screen(mc));
 				case "bag" -> reply(bag(mc, a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : ""));
+				case "around" -> { int r = 8; if (a.length > 1) try { r = Integer.parseInt(a[1]); } catch (NumberFormatException e) { reply("! around radius must be a whole number"); return; } reply(around(mc, r)); }
 				case "close" -> {
 					Screen s = mc.gui.screen();
 					if (s != null) { if (s instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer(); else mc.gui.setScreen(null); }
@@ -148,6 +152,26 @@ public final class CommandInbox {
 			String patch = s.getComponentsPatch().toString(); if (patch.length() > 180) patch = patch.substring(0, 180) + "...";
 			b.append(" | ").append(id).append(" x").append(s.getCount()).append(" \"").append(s.getHoverName().getString()).append("\" ").append(patch);
 		}
+		return b.toString();
+	}
+
+	private static String around(Minecraft mc, int r) {
+		if (mc.player == null || mc.level == null) return "around: no world";
+		r = Math.clamp(r, 2, 24); BlockPos c = mc.player.blockPosition(); Map<String, Integer> counts = new TreeMap<>();
+		for (BlockPos p : BlockPos.betweenClosed(c.offset(-r, -4, -r), c.offset(r, 5, r))) {
+			var s = mc.level.getBlockState(p); if (s.isAir()) continue;
+			String id = BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString().replace("minecraft:", ""); counts.merge(id, 1, Integer::sum);
+		}
+		List<Map.Entry<String, Integer>> top = new ArrayList<>(counts.entrySet()); top.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+		StringBuilder b = new StringBuilder("around r=" + r + " pos=" + c.toShortString());
+		b.append(" feet=").append(mc.level.getBlockState(c).getBlock().getName().getString()).append(" below=").append(mc.level.getBlockState(c.below()).getBlock().getName().getString()).append(" head=").append(mc.level.getBlockState(c.above()).getBlock().getName().getString());
+		b.append(" | blocks:"); int n = 0; for (var e : top) { if (n++ >= 20) break; b.append(" ").append(e.getKey()).append(" x").append(e.getValue()); }
+		List<String> ents = new ArrayList<>();
+		for (Entity e : mc.level.getEntitiesOfClass(Entity.class, new AABB(c).inflate(12), e -> e != mc.player && e.isAlive())) {
+			if (ents.size() >= 12) break;
+			ents.add(e.getClass().getSimpleName() + "(" + e.getName().getString() + ") at " + e.blockPosition().toShortString() + " d=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(e.distanceToSqr(mc.player))));
+		}
+		if (!ents.isEmpty()) b.append(" | nearby: ").append(String.join(", ", ents));
 		return b.toString();
 	}
 
