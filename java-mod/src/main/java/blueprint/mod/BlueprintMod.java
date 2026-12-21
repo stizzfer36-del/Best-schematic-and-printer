@@ -61,7 +61,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			while (demoKey.consumeClick()) Demonstration.request(mc,false);
    while (repeatKey.consumeClick()) Demonstration.request(mc,true);
    while (stopKey.consumeClick()) stopAll("Stop key");
-			if (respawn && mc.player!=null && mc.player.isAlive() && mc.player.onGround() && mc.gui.screen()==null && !LostGear.before(mc)){respawn=false;survive=true;}
+			if (respawn && mc.player!=null && mc.player.isAlive() && (mc.player.onGround() || mc.player.isInWater()) && mc.gui.screen()==null && !LostGear.before(mc)){respawn=false;survive=true;}
 			if (survive){survive=false;if(mc.gui.screen()==null)printer.survive(placement);}
 			while (menuKey.consumeClick()) if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new MenuScreen());
 			if (mine) { mine = false; if (mc.gui.screen() == null) printer.mine(); } if (mineHome) { mineHome = false; if (mc.gui.screen() == null) printer.mineHome(); }

@@ -1,8 +1,11 @@
 # Versions
 
-## 0.9.2 (2026-12-21) for Minecraft 26.4.1
+## 0.9.3 (2026-12-21) for Minecraft 26.4.1
 
 - On an island or a ledge it swims, climbs or jumps on towards where it is going, instead of walking to and fro and giving up.
+- Started in the water, it swims to the nearest shore first. Survive, Gather, Mine and Food also start there instead of waiting for ground.
+- Mining with empty hands makes a pickaxe first and then goes. Armour, cobblestone and a full lunch bag are tried for once and are no longer a reason to stay at home.
+- Explore looks for food when hungry and goes on over water.
 - Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.
 - A blocked connector no longer ends a mining trip. Hunting is no longer remembered as an attack at that place.
 - With many materials the backpack is opened less often. The market page no longer builds its buttons twice.

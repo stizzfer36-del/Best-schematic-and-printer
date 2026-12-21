@@ -816,6 +816,45 @@ final class Gather {
 		}
 		return false;
 	}
+	/** Further away from there where walking ends: over water, up or down a ledge. */
+	boolean onward(BlockPos from){
+		BlockPos me=j.feet();double x=me.getX()-from.getX(),z=me.getZ()-from.getZ(),d=Math.hypot(x,z);
+		if(d<1){double a=j.mc.player.getYRot()*Math.PI/180;x=-Math.sin(a);z=Math.cos(a);d=1;}
+		lookAround();return across(me,me.offset((int)Math.round(x/d*200),0,(int)Math.round(z/d*200)),Set.of());
+	}
+	/** Out of the water: to the nearest shore it has seen, and while there is none in view straight on in one direction. True: it stands on ground. */
+	boolean ashore(){
+		if(!j.mc.player.isInWater())return true;
+		var seen=Planner.seen;Planner.seen=j.sight::knows;BlockPos from=j.feet();double turn=j.mc.player.getYRot()*Math.PI/180;
+		BlockPos far=from.offset((int)Math.round(-Math.sin(turn)*2000),0,(int)Math.round(Math.cos(turn)*2000));int turns=0;
+		try{
+			for(int hop=0;hop<24&&j.mc.player.isInWater()&&!j.dead;hop++){
+				lookAround();BlockPos me=j.feet();List<BlockPos> land=new ArrayList<>();
+				for(int x=-32;x<=32;x+=2){
+					j.breathe();
+					for(int z=-32;z<=32;z+=2)for(int y=6;y>=-2;y--){
+						BlockPos q=me.offset(x,y,z);
+						if(!j.sight.knows(q)||!j.sight.knows(q.below())||j.level.getBlockState(q.below()).is(BlockTags.LEAVES)||!ground(q))continue;
+						land.add(q);break;
+					}
+				}
+				land.sort(Comparator.comparingDouble(q->flat(q,me)+4*Math.abs(q.getY()-me.getY())));
+				List<BlockPos> tried=new ArrayList<>();
+				for(BlockPos q:land){
+					if(tried.size()>=3)break;
+					if(tried.stream().anyMatch(t->flat(t,q)<6))continue;
+					tried.add(q);j.say("ashore",q.toShortString());
+					if(over(q))return true;
+				}
+				if(!j.mc.player.isInWater())return true;
+				if(!across(j.feet(),far,Set.of())){ // a cliff or the edge of what is loaded: another way
+					if(++turns>3)break;
+					BlockPos c=j.feet();far=new BlockPos(c.getX()-(far.getZ()-c.getZ()),far.getY(),c.getZ()+(far.getX()-c.getX()));
+				}
+			}
+			return !j.mc.player.isInWater();
+		}finally{if(!j.dead)Planner.seen=seen;}
+	}
 	/** There by any move there is, a long swim too. */
 	private boolean over(BlockPos to){
 		Moves m=j.moves();int most=m.most;double pull=m.pull;m.most=6000;m.pull=17; // swimming takes about 12 ticks a block, and only straight or square

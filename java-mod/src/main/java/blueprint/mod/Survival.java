@@ -1293,7 +1293,7 @@ final class Survival {
 		return goal.isEmpty()||make(goal);
 	}
 	/** Axe and pickaxe, up to stone. */
-	private void tools(){
+	void tools(){
 		if(j.find(i->i.is(ItemTags.AXES)&&!Care.worn(i))<0)fresh(Items.WOODEN_AXE);
 		boolean good=pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE),axe=pick(Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE,Items.NETHERITE_AXE);
 		if(!good&&(pick(Items.WOODEN_PICKAXE)||fresh(Items.WOODEN_PICKAXE))){
@@ -1340,6 +1340,7 @@ final class Survival {
 	}
 	String run(){
 		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
+		if(j.want.isEmpty())g.ashore();
 		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
 		vitals();
 		int needs=0,missing=0;

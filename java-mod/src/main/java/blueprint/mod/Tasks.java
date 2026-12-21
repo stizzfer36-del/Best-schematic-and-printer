@@ -375,7 +375,7 @@ final class Tasks {
    finish(t);return;
   }
   if(queue.isEmpty()){running=false;return;}
-  if(printer.on()||MarketActions.busy()||mc.gui.screen()!=null||!mc.player.isAlive()||!mc.player.onGround())return;
+  if(printer.on()||MarketActions.busy()||mc.gui.screen()!=null||!mc.player.isAlive()||!mc.player.onGround()&&!mc.player.isInWater())return;
   if(LostGear.before(mc))return;
   waiting=false;
   if(home==null)home=mc.player.blockPosition();
@@ -492,8 +492,10 @@ final class Tasks {
   finally{if(!j.dead||j.mc.level==j.level){Gather.a=a;Gather.b=b;}}
  }
  static String run(Printer.Job j,Task t){
-  j.shopping=j.caring=false;j.home=j.feet();
   boolean job=!t.project.plain;
+  j.shopping=j.caring=false;
+  if(!job&&radius==0&&t.kind!=Kind.BUILD&&t.kind!=Kind.EXCAVATE)j.gather.ashore();
+  j.home=j.feet();
   if(!job&&radius==0&&t.kind!=Kind.HOME&&t.kind!=Kind.DEPOSIT)j.survival.tendIfDue(); // the field may lie outside a travel limit, and a full bag is emptied first
   if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS,Kind.FINISH,Kind.CLEAN).contains(t.kind))Planner.seen=j.sight::knows;
   if(job){
@@ -578,7 +580,9 @@ final class Tasks {
   j.gather.lookAround(null,false);
   for(int i=0;i<t.goal+8;i++){
    double d=dist(t.origin,j.feet());if(d>=t.goal)return true;
-   if(j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=7)return false;
+   if(j.mc.player.getFoodData().getFoodLevel()<=7&&(!j.survival.foods().isEmpty()||j.survival.huntFood(true)))j.eat();
+   if(j.mc.player.getHealth()<=8)j.until(()->j.mc.player.getHealth()>8,400);
+   if(j.mc.player.getHealth()<=8)return false;
    var f=Planner.flood(j.level,j.feet(),j.feet(),20,null,1,j::breathe);
    BlockPos best=null;double score=Double.MAX_VALUE;
    for(var q:f.prev.keySet()){
@@ -587,7 +591,7 @@ final class Tasks {
     var path=f.path(q);if(path==null||!path.stream().allMatch(j.gather::routeSafe))continue;
     best=q;score=cost;
    }
-   if(best==null||!j.gather.travel(best,f,null))return false;
+   if((best==null||!j.gather.travel(best,f,null))&&(radius>0||!j.gather.onward(t.origin)))return false;
   }
   return false;
  }

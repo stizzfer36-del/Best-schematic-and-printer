@@ -96,19 +96,25 @@ final class Miner {
 			miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false);
 			if (miss.isEmpty() && pick.tool(ore) >= 0) return;
 			String now = String.join(", ", miss); stuck = now.equals(before) ? stuck + 1 : 0; before = now; j.say("recover", "assembling mining kit, missing: " + now);
+			if (stuck >= 1 && pick.tool(ore) >= 0 && miss.stream().allMatch(this::spare)) { j.say("ready enough", "going without: " + now); return; } // tried to get it, and it is not to be had here
 			if (stuck == 1) Ready.tell(j, "Still missing: " + now);
 			if (stuck >= 4 || pass >= 40) throw new Home("not ready to go mining, still missing: " + now); // nothing it can do here brings it any further
 			j.ticks(10);
 		}
 	}
+	/** Better with it, but no reason to stay at home. Food only while there is some, or the stomach is nearly full; the way home is watched all the time below. */
+	private boolean spare(String what) {
+		return what.startsWith("armour") || what.startsWith("cobblestone") || what.startsWith("a pickaxe with more use left") && pick.left() >= 40
+			|| what.startsWith("food") && (!j.survival.foods().isEmpty() || j.mc.player.getFoodData().getFoodLevel() >= 16);
+	}
 	private void recoverReady(List<String> miss) {
 		boolean was = j.survival.active; j.survival.active = true;
 		try {
 			String all = String.join(" ", miss).toLowerCase(Locale.ROOT);
+			if (all.contains("pickaxe") || pick.tool(ore) < 0) { if (pick.tool(Blocks.STONE.defaultBlockState()) < 0) j.survival.tools(); /* first of all: with it comes everything else */ if (pick.tool(ore) < 0) j.survival.fresh(Items.IRON_PICKAXE); if (pick.tool(ore) < 0 || pick.left() < 120) j.survival.fresh(Items.STONE_PICKAXE, 120); pick.forget(); }
 			if (all.contains("food")) { if (!j.survival.huntFood()) { j.survival.supply(Items.BREAD, 6); } }
 			if (all.contains("cobblestone")) { j.survival.supply(Items.COBBLESTONE, 16); }
-			if (all.contains("armour")) { j.armour(); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()) j.survival.supply(Items.IRON_HELMET, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()) j.survival.supply(Items.IRON_CHESTPLATE, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty()) j.survival.supply(Items.IRON_LEGGINGS, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()) j.survival.supply(Items.IRON_BOOTS, 1); j.armour(); }
-			if (all.contains("pickaxe") || pick.tool(ore) < 0) { if (pick.tool(ore) < 0) j.survival.fresh(Items.IRON_PICKAXE); if (pick.tool(ore) < 0 || pick.left() < 120) j.survival.fresh(Items.STONE_PICKAXE, 120); pick.forget(); }
+			if (all.contains("armour")) j.armour(); if (all.contains("armour") && (j.count(Items.IRON_INGOT) + j.count(Items.RAW_IRON) >= 5 || j.supply.knows(Items.IRON_INGOT))) { /* made only from iron that is there: nobody looks for 24 iron before the first trip */ j.armour(); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()) j.survival.supply(Items.IRON_HELMET, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()) j.survival.supply(Items.IRON_CHESTPLATE, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty()) j.survival.supply(Items.IRON_LEGGINGS, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()) j.survival.supply(Items.IRON_BOOTS, 1); j.armour(); }
 			if (all.contains("free slots")) { empty(); }
 		} catch (Printer.Stopped | Printer.Halt | Alarm | Hot | Falling stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("recoverReady", t); }
 		finally { j.survival.active = was; }
