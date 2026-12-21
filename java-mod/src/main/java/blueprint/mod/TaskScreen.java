@@ -12,6 +12,7 @@ final class TaskScreen extends Screen {
  private Projects.Preset preset=Projects.Preset.WORKSITE;
  private String ore="iron",mined="64",budget="0";
  private int steps;
+ private String stockId="iron_ingot",least="64";
  private boolean extras;
  private int tab,selected,page,left,wide,y,priority=1;
  private Kind kind=Kind.GATHER;
@@ -46,7 +47,7 @@ final class TaskScreen extends Screen {
   btn(2,4,"Projects",tab!=3&&!running,()->tab=3);
   btn(3,4,"Settings",tab!=2&&!running,()->tab=2);y+=21;
   label(note.isEmpty()?hud():note,note.isEmpty()?0xffb6ecab:0xffffc376);note="";
-  if(tab==0)list();else if(tab==1)create();else if(tab==3)projects();else if(tab==4)steps();else settings();
+  if(tab==0)list();else if(tab==1)create();else if(tab==3)projects();else if(tab==4)steps();else if(tab==5)stock();else settings();
  }
  private void list(){
   selected=Math.max(0,Math.min(queue.size()-1,selected));page=selected/4;
@@ -155,7 +156,8 @@ final class TaskScreen extends Screen {
   btn(1,2,"At night   /   "+new String[]{"Indoors first","Wait for day","As by day"}[night.ordinal()],true,()->night=blueprint.mod.core.project.Chooser.Night.values()[(night.ordinal()+1)%3]);y+=21;
   btn(0,1,"Attack tools   /   "+new String[]{"Default","No damageable tools","Protect last 10 durability","Pickaxes only","Axes only"}[tools],true,()->tools=(tools+1)%5);y+=21;
   btn(0,1,"Finished farms and machines   /   "+(tryOut?"projects try them out":"not tried out"),true,()->tryOut=!tryOut);y+=21;
-  btn(0,1,"Apply limits",true,()->{
+  btn(1,2,"Restock   /   "+(restock?"on":"off"),true,()->tab=5);
+  btn(0,2,"Apply limits",true,()->{
    try{
     int r=Integer.parseInt(range),f=Integer.parseInt(reserved),d=heightY.equalsIgnoreCase("auto")?-999:Integer.parseInt(heightY),
      g=spacing.equalsIgnoreCase("auto")?0:Integer.parseInt(spacing);
@@ -163,5 +165,20 @@ final class TaskScreen extends Screen {
     radius=r;free=f;depth=d;gap=g;tab=0;
    }catch(NumberFormatException e){note="Use whole numbers or auto for Y and gap";}
   });
+ }
+ /** What should never run out, and whether the queue sees to it. */
+ private void stock(){
+  btn(0,1,"Between tasks   /   "+(restock?"what runs low is got again":"nothing is got by itself"),true,()->restock=!restock);y+=21;
+  label("With a marked chest also food, tools and coal. It buys nothing",0xffc4d3dd);
+  field("Item ID",stockId,v->stockId=v);
+  field("Always have",least,v->least=v);
+  btn(0,2,"Keep this in stock",keep.size()<9,()->note=Restock.mark(stockId,least));
+  btn(1,2,"Back",true,()->tab=2);y+=21;
+  label(keep.isEmpty()?"Nothing marked yet":"Press one to take it off the list",0xffc4d3dd);
+  int i=0;
+  for(var e:keep.entrySet()){
+   btn(i%3,3,e.getKey().replace("minecraft:","").replace('_',' ')+" "+e.getValue(),true,()->keep.remove(e.getKey()));
+   if(++i%3==0)y+=20;
+  }
  }
 }

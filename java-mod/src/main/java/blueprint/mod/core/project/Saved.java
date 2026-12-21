@@ -36,6 +36,9 @@ public final class Saved {
 	public int radius, free, depth = -999, gap, tools;
 	/** A file from before has no such line, and then it is on as for a new queue. */
 	public boolean tryOut = true;
+	/** Off unless the player switched it on. keep: the items he wants to have always, and how many. */
+	public boolean restock;
+	public Map<String, Integer> keep = new LinkedHashMap<>();
 
 	public void write(Path file) throws IOException { Disk.write(file, Disk.GSON.toJson(this)); }
 	/** Never null. What cannot be used is left out; lost says how many entries that were. */
@@ -46,6 +49,9 @@ public final class Saved {
 		if (s.home == null) s.home = "";
 		if (s.speed == null) s.speed = "";
 		if (s.night == null) s.night = "";
+		if (s.keep == null) s.keep = new LinkedHashMap<>();
+		s.keep.values().removeIf(n -> n == null || n < 1);
+		s.keep.replaceAll((k, n) -> Math.min(n, 4096));
 		int had = s.queue.size();
 		s.queue.removeIf(e -> e == null || !e.mend());
 		s.lost = had - s.queue.size();

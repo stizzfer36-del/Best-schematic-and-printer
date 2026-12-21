@@ -50,7 +50,16 @@ public final class Shop {
 	public boolean orders() { return get("orders"); } public void orders(boolean yes) { put("orders", yes); }
 	/** Ordered for this build and not fetched yet, by item. */
 	private Map<String, Integer> outstanding() { Map<String, Integer> m = new TreeMap<>(); JsonObject b = build(false); if (b != null && b.has("ordered")) b.getAsJsonObject("ordered").entrySet().forEach(e -> m.put(e.getKey(), e.getValue().getAsInt())); return m; }
-	private void outstanding(String id, int more) { JsonObject b = build(true); if (b == null) return; if (!b.has("ordered")) b.add("ordered", new JsonObject()); JsonObject o = b.getAsJsonObject("ordered"); int n = (o.has(id) ? o.get(id).getAsInt() : 0) + more; if (n > 0) o.addProperty(id, n); else o.remove(id); save(); }
+	private void outstanding(String id, int more) { JsonObject b = build(true); if (b == null) return; if (!b.has("ordered")) b.add("ordered", new JsonObject()); JsonObject o = b.getAsJsonObject("ordered"); int n = (o.has(id) ? o.get(id).getAsInt() : 0) + more; if (n > 0) o.addProperty(id, n); else o.remove(id); onWay(id, n); save(); }
+	/** An order for the loaded build is on its way to it, and not to be got or bought once more. */
+	private void onWay(String id, int n) {
+		Placement p = BlueprintMod.placement;
+		if (p == null || p.file == null) return;
+		String who = Projects.site(Projects.spot(p));
+		Mind.reserve.expect("order " + who + " " + id, who, id, n, System.currentTimeMillis() + 7 * 86_400_000L);
+	}
+	/** The orders are kept with the shop and outlast the game: said once more before somebody plans with what is coming. */
+	void tellOrders() { outstanding().forEach(this::onWay); }
 	/** Fetches what earlier orders brought. */
 	private void collect(Shopper s) { Map<String, Integer> o = outstanding(); if (!o.isEmpty()) s.collect(o).forEach((i, n) -> outstanding(i, -n)); }
 	/** How far the player trusts it with this build. */

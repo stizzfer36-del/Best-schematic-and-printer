@@ -254,6 +254,9 @@ final class Tasks {
  static Chooser.Night night=Chooser.Night.SHELTER;
  /** Projects try out a farm or a machine when it is built. */
  static boolean tryOut=true;
+ /** Between two tasks it looks whether the stock runs low, and gets what is missing. keep: what the player marked, by item id, and how many should always be there. */
+ static boolean restock;
+ static final Map<String,Integer> keep=new LinkedHashMap<>();
  /** What the last try or comparison of a finished project said, for when it is off the queue. */
  private static String said="";
  /** Not worth asking for the next job before this (milliseconds). */
@@ -279,7 +282,7 @@ final class Tasks {
   boolean same=Projects.same();
   if(!same)Projects.leave();
   queue.clear();home=null;status="Ready";
-  radius=free=gap=tools=0;depth=-999;recover=tryOut=true;speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;said="";counted.forget();soon=null;
+  radius=free=gap=tools=0;depth=-999;recover=tryOut=true;restock=false;keep.clear();speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;said="";counted.forget();soon=null;
   if(same)Projects.changed();
  }
  static void interrupted(String why){
@@ -373,6 +376,7 @@ final class Tasks {
   if(home==null)home=mc.player.blockPosition();
   long at=System.currentTimeMillis();
   if(at<lookAt)return;
+  Restock.look(mc,at);
   var c=Chooser.choose(Projects.queue(),Projects.world(mc),night);
   if(!c.dead().isEmpty()){
    for(var d:c.dead()){
@@ -459,6 +463,7 @@ final class Tasks {
    if(ok)queue.remove(t);
    else if(t.origin!=null)continue; // told already
    t.origin=BlockPos.ZERO;
+   Restock.over(t.project);
    Mind.events.fire(ok?Events.Type.STAGE_DONE:Events.Type.TASK_FAILED,Mind.now(),t.project+(ok?"":": "+t.project.trouble()),"",t.project.works.size());
    if(ok&&!t.project.found().isEmpty()){said=t.project.found();BlueprintMod.LOG.info("{}: {}",t.project,said);}
    status=ok?t.project+" done"+(t.project.found().isEmpty()?"":". "+t.project.found()):t.project+" stopped. "+t.project.trouble();
