@@ -22,7 +22,10 @@ public final class Track {
 	Model model(Minecraft mc) { if (model == null || !model.fits(mc)) { model = new Model(mc); last = will = null; promises.clear(); } return model; }
 	/** Not the planner's: that one may be in the middle of something when a long plan gives the frame back. */
 	private Model mine(Minecraft mc) { if (own == null || !own.fits(mc)) own = new Model(mc); return own; }
-	void reset() { last = will = null; promises.clear(); knocked = false; }
+	/** The next tick may turn out otherwise than the model says, by our own doing (a meal begins or ends): it is not taken for a push. */
+	void unsure() { unsure = true; }
+	private boolean unsure;
+	void reset() { unsure = false; last = will = null; promises.clear(); knocked = false; }
 
 	void before(Minecraft mc) {
 		Model.State s = Model.of(mc.player); outside = last == null ? 0 : Math.max(s.off(last), s.vOff(last)); if (outside > LIMIT) knock("from outside, " + round(outside) + " between two ticks");
@@ -36,7 +39,7 @@ public final class Track {
 		return mine(mc).danger(Model.keys(mc));
 	}
 	void after(Minecraft mc) {
-		if (will == null) return; tick++; Model.State s = Model.of(mc.player); double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
+		if (will == null) return; tick++; Model.State s = Model.of(mc.player); if (unsure) { unsure = false; promises.clear(); last = s; return; } double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
 		StringBuilder b = new StringBuilder(k).append('\t').append(round(s.speed() * 20)).append('\t').append(fine(p)).append('\t').append(fine(v)).append('\t').append(fine(outside)).append('\t');
 		if (knocked) promises.clear();
 		for (Iterator<Promise> it = promises.iterator(); it.hasNext(); ) { Promise q = it.next(); if (q.keys != null && q.due >= tick) { int w = q.keys[(int) (tick - q.due + q.in - 1)]; if (w != keys || (w & 15) != 0 && Math.abs(net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot() - q.yaw)) > .01) { it.remove(); voided++; continue; } } if (q.due > tick) continue; it.remove(); double e = s.off(q.will); add(q.kind + " " + q.in, e); b.append(q.kind).append(':').append(q.in).append(':').append(fine(e)).append(' '); if (e > LIMIT && large.size() < 80) large.add(q.kind + " " + q.in + " ahead off " + round(e) + " will " + q.will + " is " + s); }

@@ -266,7 +266,7 @@ final class Excavate {
 				int t = creative ? -1 : pick.tool(b), at = j.mc.player.getInventory().getSelectedSlot();
 				if (t < 0 && b.requiresCorrectToolForDrops() && !creative) { leaveOut(p, "no tool that gives its drop"); return false; }
 				if (creative && j.mc.player.getMainHandItem().is(ItemTags.SWORDS)) for (int k = 0; k < 9; k++) if (!j.bag().get(k).is(ItemTags.SWORDS)) { t = k; break; } // a sword breaks nothing in creative
-				if (t >= 0 && t != at) { j.release(attack); if (!pick.take(t)) return false; }
+				if (t >= 0 && t != at) { j.release(attack); Pick.Aim to = pick.see(p); if (to != null) j.look(to.yaw(), to.pitch()); /* the head turns while the tool changes */ if (!pick.take(t)) return false; }
 				Pick.Aim a = pick.see(p); if (a == null) return false;
 				j.say("excavate", Printer.name(b) + " at " + p.toShortString());
 				int limit = Math.min(900, Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60);

@@ -6,6 +6,7 @@ import blueprint.mod.Danger.Result;
 import blueprint.mod.Danger.Scene;
 import blueprint.mod.core.run.Events;
 import blueprint.mod.core.run.Hazards;
+import blueprint.mod.core.run.Inputs;
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -92,7 +93,7 @@ final class Fight {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fighting()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
 		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fighting() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
 		List<Foe> all = foes(); if (all.isEmpty() && !hurtByFriend()) return; times++; if (!all.isEmpty()) Mind.events.fire(Events.Type.THREAT, j.age, all.getFirst().name(), Recall.at(all.getFirst().e().blockPosition()), all.size());
-		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
+		var p = mc.player; busy = true; Inputs.Claim before = j.take("fight", Inputs.FIGHT); boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
 			j.releaseAll(); j.letGo = -1; Planner.travel = true; boolean away = false;
 			for (int n = 0; n < 12; n++) { // they may wait on the way back: then it decides again instead of walking through them
@@ -103,7 +104,7 @@ final class Fight {
 			if (j.pl == null && away) j.home = j.feet();
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1);
-		} finally { busy = false; j.caring = cared; Planner.travel = travel; }
+		} finally { busy = false; j.done(before); j.caring = cared; Planner.travel = travel; }
 		for (var k : keys) if (k != mc.options.keyUse && k != mc.options.keyAttack) j.hold(k); j.toYaw = ty; j.toPitch = tp; j.aiming = was; printer.doing = what; j.shot = shot == null ? null : new Printer.Job.Shot(shot.job(), shot.p(), shot.w(), shot.aim(), j.age, shot.from(), shot.moving());
 	}
 	private double flat(BlockPos c) { return Math.hypot(c.getX() + .5 - mc.player.getX(), c.getZ() + .5 - mc.player.getZ()); }
@@ -326,6 +327,7 @@ final class Fight {
 		boolean aiming = j.aiming;
 		Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held);
 		busy = true;
+		Inputs.Claim before = j.take("hunt", Inputs.FIGHT);
 		try {
 			j.releaseAll();
 			if (!weapon(best)) return false;
@@ -335,7 +337,7 @@ final class Fight {
 				beat(plan, List.of(Combat.foe(mc.player, target)));
 			return !target.isAlive();
 		} finally {
-			drop(); j.halt(); busy = false;
+			drop(); j.halt(); busy = false; j.done(before);
 			if (!j.dead) {
 				if (!had.isEmpty() && !ItemStack.isSameItemSameComponents(mc.player.getInventory().getItem(oldSlot), had)) {
 					int i = bag(s -> ItemStack.isSameItemSameComponents(s, had));

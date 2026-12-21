@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.Events;
+import blueprint.mod.core.run.Inputs;
 import blueprint.mod.core.run.Urgency.Danger;
 import com.google.gson.*;
 import java.lang.reflect.Field;
@@ -217,7 +218,7 @@ public final class Printer {
 	/** Safe from any event: the worker is always parked when game code runs. */
 	public void stop(String why) {
 		Job j = job; if (j == null) return;
-		Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
+		Tasks.interrupted(why); job = null; j.dead = true; Planner.seen = null; j.controls.stop(); j.releaseAll(); wings(Minecraft.getInstance(), true); status = "stopped: " + why; forGameThread.clear(); j.supply.abandon(); if (shop != null) shop.abandon();
 		synchronized (lock) { workerTurn = true; lock.notifyAll(); }
 	}
 
@@ -440,7 +441,7 @@ public final class Printer {
 		/** One half tick: the game handles the keys between the start and the end of its tick, and draws frames between the end and the next start. */
 		void half() { if (!start) age++; if (start) { sentYaw = mc.player.getYRot(); sentPitch = mc.player.getXRot(); } synchronized (lock) { workerTurn = false; lock.notifyAll(); } waitTurn(); }
 		/** To the next start of a game tick. */
-		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto || miner.on) sight.look(mc); miner.watch(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
+		void tick() { if(survival.active) survival.vitals(); if (start) half(); if (!start) half(); if (survival.active || gather.busy || Gather.auto || miner.on) sight.look(mc); if (tapped != null) { KeyMapping k = tapped; tapped = null; release(k); } controls.tick(age); miner.watch(); if (letGo >= 0 && age >= letGo) { letGo = -1; release(mc.options.keyUse); } fight.look(); if (!caring) care(); }
 		void atStart() { if (!start) tick(); }
 		volatile boolean start = true; long age; float sentYaw, sentPitch; // the direction the server heard last
 		/** Runs on the game thread as soon as the worker is parked. */
@@ -465,12 +466,35 @@ public final class Printer {
 		void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
 		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
 		boolean edgeHeld;
-		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
-		void release(KeyMapping k) { if (held.remove(k)) { k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
+		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (dead) throw new Stopped(); if (!grant(k)) return; if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		void release(KeyMapping k) { if (held.remove(k)) { grant(k); k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
-		void press(KeyMapping k) { atStart(); if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
+		void press(KeyMapping k) { atStart(); if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } if (tapped != null && tapped != k && channel(k) == Inputs.Channel.SLOT) tick(); /* two number keys in one tick: the game would take the higher one */ if (dead) throw new Stopped(); if (!grant(k)) return; input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
 		void click(KeyMapping k) { press(k); tick(); release(k); }
+		/** A click that nobody waits for: the button comes up by itself after this tick, and whatever else is done in it goes on. */
+		void tap(KeyMapping k) { press(k); tapped = k; }
+		private KeyMapping tapped; boolean tapping() { return tapped != null; }
+
+		// Who uses the controls right now: the work itself (null), or what interrupts it. See Inputs.
+		final Inputs controls = new Inputs(); Inputs.Claim actor; final Meal meal = new Meal(this);
+		Inputs.Channel channel(KeyMapping k) {
+			var o = mc.options; if (k == o.keyUse) return Inputs.Channel.HAND_USE; if (k == o.keyAttack) return Inputs.Channel.HAND_ATTACK; if (k == o.keyInventory) return Inputs.Channel.SCREEN;
+			if (k == o.keyUp || k == o.keyDown || k == o.keyLeft || k == o.keyRight || k == o.keyJump || k == o.keyShift || k == o.keySprint) return Inputs.Channel.FEET;
+			for (KeyMapping n : o.keyHotbarSlots) if (n == k) return Inputs.Channel.SLOT; return null;
+		}
+		/** This key is used now: whatever went on beside the work with it is told and lets go. False: somebody more important has it. */
+		private boolean grant(KeyMapping k) { Inputs.Channel c = channel(k); return c == null || controls.use(actor, c, age); }
+		/** Interrupts the work: all controls, until done() with what this returned. What went on beside the work is told, and told again when it may go on. */
+		Inputs.Claim take(String who, int rank) { Inputs.Claim was = actor, c = controls.claim(who, rank, was, age, Inputs.OPEN, null, Inputs.Channel.values()); if (c != null) actor = c; return was; }
+		void done(Inputs.Claim was) { for (; actor != was && actor != null; actor = actor.under) actor.close(); }
+		/** Something beside the work: only these controls, and only when nobody has them and none of their buttons is down. Null: not now. */
+		Inputs.Claim beside(String who, Inputs.Told told, Inputs.Channel... want) {
+			if (dead || inventory || mc.gui.screen() != null || held.contains(mc.options.keyUse) || held.contains(mc.options.keyAttack) && List.of(want).contains(Inputs.Channel.HAND_USE)) return null;
+			return controls.claim(who, Inputs.ASIDE, actor, age, Inputs.OPEN, told, want);
+		}
+		/** Does this in the name of a claim: its own keys do not count as somebody else's. */
+		void as(Inputs.Claim c, Runnable r) { Inputs.Claim was = actor; actor = c; try { r.run(); } finally { actor = was; } }
 		void mouse(double dx, double dy) { input(); mc.player.turn(dx, dy); }
 
 		/** Is there a way, staying on or close around the build? */
@@ -481,14 +505,14 @@ public final class Printer {
 
 		// The camera: speeds up, travels and brakes towards a target the worker sets. Runs between ticks, on the game's own frames.
 		boolean aiming; float toYaw, toPitch; double vx, vy; long looked = System.nanoTime();
-		void look(double yaw, double pitch) { toYaw = (float) yaw; toPitch = (float) Math.clamp(pitch, -90.0, 90.0); aiming = true; }
+		void look(double yaw, double pitch) { if (!controls.use(actor, Inputs.Channel.LOOK, age)) return; toYaw = (float) yaw; toPitch = (float) Math.clamp(pitch, -90.0, 90.0); aiming = true; }
 		double off() { return Math.hypot(Mth.wrapDegrees(toYaw - mc.player.getYRot()), toPitch - mc.player.getXRot()); }
 		Feel.Values feel() { return Tasks.active!=null&&Tasks.speed!=Feel.Profile.OWN?Feel.ready(Tasks.speed):feel.values(); }
 		// Every small step of the turn is handed out over the next "smooth" milliseconds, so the turning speed has no corners and the end is still hit exactly.
 		private final double[] stepX = new double[128], stepY = new double[128]; private double owedX, owedY, sumX, sumY, spare; private int turnSlot, window;
 		void still() { vx = vy = owedX = owedY = sumX = sumY = spare = 0; Arrays.fill(stepX, 0); Arrays.fill(stepY, 0); }
 		/** Lets a turn run out instead of stopping it dead. */
-		void ease() { double v = Math.hypot(vx, vy); if (v < 20) { if (Math.hypot(owedX, owedY) < .1) aiming = false; return; } double d = v * v / (3.2 * rhythm.pull()); look(mc.player.getYRot() + owedX + vx / v * d, mc.player.getXRot() + owedY + vy / v * d); }
+		void ease() { if (controls.lent(actor, Inputs.Channel.LOOK)) return; /* something beside the walk looks at its own work */ double v = Math.hypot(vx, vy); if (v < 20) { if (Math.hypot(owedX, owedY) < .1) aiming = false; return; } double d = v * v / (3.2 * rhythm.pull()); look(mc.player.getYRot() + owedX + vx / v * d, mc.player.getXRot() + owedY + vy / v * d); }
 		private float lastYawTo, lastPitchTo; private double size;
 		void swing(double dt) {
 			double far = off(); if (size == 0 || far > size * 1.3 + 3 || Math.hypot(Mth.wrapDegrees(toYaw - lastYawTo), toPitch - lastPitchTo) > 4) { size = Math.max(far, .1); rhythm.turn(size, feel().turn(), age); } lastYawTo = toYaw; lastPitchTo = toPitch; // another target, or it ran away: a new turn
@@ -559,7 +583,11 @@ public final class Printer {
 		boolean walk(BlockPos stance, Planner.Flood now) { return walk(stance, now, null); }
 		/** Follows the way with the camera free: it looks along the way, then at the work, and with work to do it already clicks while arriving. */
 		boolean walk(BlockPos stance, Planner.Flood now, Work work) {
-			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Routes.Route route = null;
+			try { boolean ok = walked(stance, now, work); meal.finish(); return ok; } finally { meal.drop(); }
+		}
+		/** What is worked on right after the walk, when the walk itself does not know: looked at while arriving, as with any other work. */ private Vec3 nextAt;
+		private boolean walked(BlockPos stance, Planner.Flood now, Work work) {
+			List<BlockPos> path = now.path(stance); if (path == null) return false; atStart(); shot = null; Vec3 nextAt = this.nextAt; this.nextAt = null; Routes.Route route = null;
 			if (path.isEmpty()) { if (work != null) return true; path = List.of(stance); } else { route = routes.route(level, now, stance, feel(), built.size(), this::edge, this::breathe, this::chose); atStart(); path = route.path(); release(mc.options.keyShift); }
 			long set = age; Vec3 from0 = mc.player.position();
 			int at = 0, spent = 0, clear = -1, limit = 0, ahead = feel().ahead(), stuck = 0; double nearest = 99; boolean hop = false, ok = false, told = false; double whole = -1, sprintFrom = 1.4; int again = 0, touch = 0; Model model = track.model(mc);
@@ -591,6 +619,7 @@ public final class Printer {
 					if (work == null && gather.approaching != null && rest < 3.5 && ground && dy <= .6) {
       Vec3 towardHarvest = Vec3.atCenterOf(gather.approaching).subtract(p.getEyePosition());
       if (Math.abs(Mth.wrapDegrees(yaw(towardHarvest.x,towardHarvest.z)-p.getYRot()))<65 || rest<1.2) look(yaw(towardHarvest.x,towardHarvest.z),pitch(towardHarvest));
+     } else if (work == null && nextAt != null && rest < 3.5 && ground && dy <= .6) { Vec3 e = nextAt.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b);
      } else if (work != null && (rest < Math.max(2, ahead) || ahead > 0 && whole < 7)) { Vec3 e = work.at.subtract(p.getEyePosition()); double a = yaw(e.x, e.z), b = pitch(e); if (Math.hypot(Mth.wrapDegrees(a - p.getYRot()), b - p.getXRot()) > 25) look(a, b); } // in view already: no swing to its middle and back
 					else if (rest > 2.5 || dy > .6) { BlockPos see = d < 1.6 && !last ? path.get(at + 1) : cell; double a = yaw(see.getX() + .5 - p.getX(), see.getZ() + .5 - p.getZ()), b = Math.clamp(p.getXRot(), 0, rest > 12 ? 25 : 45); if (gather.searching && ground && rest > 4 && dy < .1 && d > 2 && !p.horizontalCollision) {
        a += 20*Math.sin(age*.14); b = 12+16*Math.sin(age*.08);
@@ -603,8 +632,9 @@ public final class Printer {
 				if (last && d < .5 && Math.abs(dy) < .1 && (work == null || edge(stance))) hold(mc.options.keyShift);
 				if (brake && !told && p.onGround() && along > .05) { told = true; track.promise(mc, "stop", Model.keys(mc)); track.promise("stop, fixed number", 10, new Model.State(p.getX() + v.x * slide, p.getY(), p.getZ() + v.z * slide, 0, 0, 0, true, false, false, false, false, false, 0)); } if (jump && p.onGround()) track.promise(mc, "jump", Model.keys(mc));
 				if (brake) say("brake", "the model says how far it slides"); else if (up) say("jump", "one block up"); else if (jump) say("sprint and jump", "long clear stretch"); else if (rel > 68) say("strafe", shot != null ? "keeps the work in view" : "no need to turn first"); else if (mc.options.keySprint.isDown()) say("sprint", last ? "to the next spot" : "to the corner at " + cell.getX() + " " + cell.getZ()); else say("walk", rest < 2.5 ? "short step" : "close to the spot");
+				if (shot == null) meal.step(rest - (work == null ? 0 : ahead + 1), path, at);
 				if (shot != null && onTarget()) fire(); else half();
-				if (work != null && ahead > 0 && shot == null && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
+				if (work != null && ahead > 0 && shot == null && !meal.on() && rest < ahead + 1) { shot = choose(work, feet(), path.subList(at, path.size()), stance); if (shot != null) track(); }
 				tick();
 			}
 			if (ok && work != null) { Vec3 m = mc.player.position().subtract(from0); double len = Math.hypot(m.x, m.z); if (len > 3) stepPast(stance, now, m.x / len, m.z / len); }
@@ -891,11 +921,11 @@ public final class Printer {
 			// The one answer to low health: whatever comes before it (breath, lava, fire, a fall) is dealt with by Perils and a mob by Fight; then it rests here, or, with resting switched off, a character that lives by itself at least eats.
 			if (unhealed && (!miner.on || p.getHealth() > c.restAt())) unhealed = false; boolean hurt = !unhealed && !resting && !miner.perils.before(Danger.LOW_HEALTH), feed = hurt && survival.active && !c.rest() && p.getHealth() <= 6 && age - fedAt > 200;
 			boolean totem = c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) >= 0, low = hurt && c.rest() && p.getHealth() <= c.restAt(), look = false; if (age - caredAt > 20) { caredAt = age; look = c.armour() && piece() != null; }
-			if (!totem && !low && !look && !feed) return; caring = true; Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
+			if (!totem && !low && !look && !feed) return; caring = true; Inputs.Claim before = take("care", Inputs.HEALTH); Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
 			try {
 				if (totem) totem(); if (look) armour(); if (low) rest(); if (feed) { fedAt = age; BlockPos at = feet(); eat(); backTo(at); } releaseAll(); if (p.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]);
 				if (keys.contains(mc.options.keyShift)) hold(mc.options.keyShift); if (Math.abs(Mth.wrapDegrees(p.getYRot() - yaw)) + Math.abs(p.getXRot() - pitch) > .05) turn(yaw, pitch, 40, .1);
-			} finally { caring = false; }
+			} finally { caring = false; done(before); }
 			for (KeyMapping k : keys) if (k != mc.options.keyUse) hold(k); toYaw = ty; toPitch = tp; aiming = was; doing = what;
 		}
 		// The same requests the game sends for clicks in the open inventory. Places: 5-8 armour, 9-35 bag, 36-44 hotbar.
@@ -1020,7 +1050,7 @@ public final class Printer {
 			for (Item i : supply.known()) { ItemStack s = new ItemStack(i); if (!Care.plain(s) || needed(s)) continue; double v = Care.worth(s, level, sat); if (v > top) { top = v; best = i; } }
 			if (best == null) return supply.food(); supply.bring(best, 16); BlueprintMod.LOG.info("care: {} {} from the chests", count(best), best); if (count(best) > 0) return true; asked.add("no food"); return false;
 		}
-		/** When a bite came to nothing. A fight or a slow server is no reason to starve for the rest of the run: tried again after half a minute. */ private long noFood = -9999;
+		/** When a bite came to nothing. A fight or a slow server is no reason to starve for the rest of the run: tried again after half a minute. */ long noFood = -9999;
 		void eat() {
 			if (!BlueprintMod.care.eat() || age - noFood < 600) return; var f = mc.player.getFoodData();
 			for (int n = 0; n < 6; n++) {
@@ -1080,11 +1110,17 @@ public final class Printer {
 			return Planner.flood(level, from, x[0] - 5, x[4] + 5, z[0] - 5, z[4] + 5, blocked, blocked == null && !aloft ? 2 : 1, this::breathe);
 		}
 
+		/** While a place to stand is worked out, or the body gets into position: the head turns to a near block that is out of view already. */
+		private void facing(BlockPos t) {
+			Vec3 e = Vec3.atCenterOf(t).subtract(mc.player.getEyePosition());
+			double a = yaw(e.x, e.z), b = pitch(e);
+			if (e.length() < 7 && Math.hypot(Mth.wrapDegrees(a - mc.player.getYRot()), b - mc.player.getXRot()) > 25) look(a, b);
+		}
 		boolean place(BlockPos t, BlockState w, boolean counts) {
 			last = ""; long began = System.nanoTime(); say("plan", "where to stand for " + name(w) + " at " + t.toShortString());
 			Item item = Steps.item(w); int slot = hotbar(item);
 			if (slot < 0) return fail(t, "item", "no " + new ItemStack(item).getHoverName().getString() + " in your inventory");
-			ItemStack stack = mc.player.getInventory().getItem(slot).copy(); Set<BlockPos> tried = bad.getOrDefault(t, Set.of());
+			if (counts) facing(t); ItemStack stack = mc.player.getInventory().getItem(slot).copy(); Set<BlockPos> tried = bad.getOrDefault(t, Set.of());
 			Planner.Flood now = around(feet(), null, t), safe = around(home, t, t);
 			if (!w.getCollisionShape(level, t).isEmpty() && mc.player.getBoundingBox().intersects(new AABB(t))) { // standing in the way: nothing can be planned for this spot from inside it
 				BlockPos off = null; for (BlockPos c : now.prev.keySet()) if (now.cost.get(c) > 1 && safe.contains(c) && !c.equals(t) && Planner.standable(level, c) && (off == null || now.cost.get(c) < now.cost.get(off))) off = c;
@@ -1104,7 +1140,7 @@ public final class Printer {
 			if (plan == null && climb && counts && bridges && deck == null && pillarBridge(t, w, now, safe)) return true;
 			if (plan == null) { bad.remove(t); Set<BlockPos> a = aimBad.get(t); if (a != null) bad.put(t, new HashSet<>(a)); } else bad.computeIfAbsent(t, k -> new HashSet<>()).add(plan.stance()); // a spot where the real crosshair missed stays out, so a pillar or another side gets its turn
 			if (plan == null) return fail(t, "reach", "no place to stand where a click gives this result");
-			if (counts) lookAhead(); inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; boolean there = walk(plan.stance(), now, work); inWalk += System.nanoTime() - began;
+			if (counts) lookAhead(); inPlan += System.nanoTime() - began; began = System.nanoTime(); Work work = counts && up == 0 && !(w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock) ? new Work(t, w, false, plan.stance(), plan.hit().getLocation()) : null; if (work == null && up == 0) { nextAt = plan.hit() == null ? Vec3.atCenterOf(t) : plan.hit().getLocation(); if (slot != mc.player.getInventory().getSelectedSlot()) tap(mc.options.keyHotbarSlots[slot]); /* into the hand with the first step */ } boolean there = walk(plan.stance(), now, work); nextAt = null; inWalk += System.nanoTime() - began;
 			if (there) routes.stood(plan.stance()); if (!there) { record(t, w, plan, null, 0, 0, "could not reach the spot"); return fail(t, "walk", "could not walk to the spot"); }
 			if (up > 0 && !raise(up, " for " + name(w) + " at " + t.toShortString())) { lower(); return fail(t, "walk", "could not climb"); }
 			if (work != null) { // the first block of a group is checked together with the rest
@@ -1181,7 +1217,7 @@ public final class Printer {
 		final Map<BlockPos, Set<BlockPos>> aimBad = new HashMap<>();
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(Steps.item(w))) return fail(t, "item", "the item is gone");
-			say("place", w.is(HELPER) ? "a temporary block" : "one careful click"); hold(mc.options.keyShift); ticks(rhythm.ticks(2, 1, age));
+			say("place", w.is(HELPER) ? "a temporary block" : "one careful click"); hold(mc.options.keyShift); facing(t); ticks(rhythm.ticks(2, 1, age));
 			for (int i = 0; i < 12; i++) { Vec3 was = mc.player.position(); tick(); if (was.distanceTo(mc.player.position()) < .002) break; } // still sliding up a step: the click would go elsewhere
 			ItemStack stack = mc.player.getMainHandItem().copy(); seeing(); Planner.Click aim;
 			try { aim = Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.viewYaw = Double.NaN; }
@@ -1450,7 +1486,7 @@ public final class Printer {
 			want.forEach((p, w) -> { if (Steps.unsupported(w) && !(w.getBlock() instanceof LiquidBlock) && !w.equals(level.getBlockState(p))) why.put(p, "Printer cannot place this (no item, or water in a block that cannot take a bucket)"); });
 			layers(); int floor = Integer.MIN_VALUE; Things.Thing laidFor = null; planWays(); if (repair) takeOutWrong(); clockAt = age;
 			creative(); while (supplied()) {
-				confirm(); eat(); restock(); supply.topUp(); long dug = age; boolean more = clearAhead(false); clockAt += age - dug; if (more) continue; say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
+				confirm(); if (!meal.soon()) eat(); restock(); supply.topUp(); long dug = age; boolean more = clearAhead(false); clockAt += age - dug; if (more) continue; say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
 				}

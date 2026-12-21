@@ -54,6 +54,7 @@ final class Perils {
 		burnsOut = false;
 		actedAt = j.age;
 		acting = true;
+		Inputs.Claim before = j.take("danger", Inputs.DANGER);
 		j.releaseAll(); // whatever was pressed belongs to other work
 		try {
 			switch (d) {
@@ -65,6 +66,7 @@ final class Perils {
 			acting = false;
 			times++;
 			if (!j.dead) { j.halt(); j.release(j.mc.options.keyJump); j.release(j.mc.options.keyShift); }
+			j.done(before);
 			order.change(look());
 		}
 	}

@@ -102,7 +102,7 @@ final class Pick {
 			for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
 				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
-				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
+				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); j.look(a.yaw, a.pitch); /* the head turns while the tool changes */ if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
 				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
 				int breaks = j.gather.breaks(); Item held = j.mc.player.getMainHandItem().isEmpty() ? null : j.mc.player.getMainHandItem().getItem();
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
