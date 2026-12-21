@@ -51,7 +51,7 @@ public final class BlueprintMod implements ClientModInitializer {
   stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
 		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market")); CommandInbox.register(); Workflow.register(); WorkflowPlugins.register(); MarketActions.register();
 		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { stopAll("disconnected"); });
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { stopAll("disconnected"); Mind.save(); });
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> { WorkflowPlugins.worldChanged(); printer.stop("joined a server"); });
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
@@ -66,7 +66,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null && !busy()) printer.start(placement); }
             if (workflowStart) { workflowStart=false; if(mc.gui.screen()==null)WorkflowPlugins.startOrResume(); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
 			if(!permission.allowed() && (WorkflowPlugins.active() || MarketActions.busy() || Tasks.running))stopAll("permission revoked");
-            WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
+            Mind.tick(); WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); CommandInbox.tick(mc); });
@@ -77,7 +77,7 @@ public final class BlueprintMod implements ClientModInitializer {
 
 	/** New world or server: printer off, permission looked up for this exact place, unfinished work shown again as a ghost only. */
 	private static void arrive(Minecraft mc) {
-		placement = null; cornerA = cornerB = null; printer.temporary.clear(); printer.supplies.clear(); permission.arrive(Permission.locate(mc)); printer.status = "off";
+		placement = null; cornerA = cornerB = null; printer.temporary.clear(); printer.supplies.clear(); permission.arrive(Permission.locate(mc)); printer.status = "off"; Mind.enter(permission.here() == null ? "nowhere" : permission.here().id());
 		JsonObject w = permission.work(); if (mc.level == null || w == null) return;
 		try {
 			for (JsonElement e : w.getAsJsonArray("temporary")) printer.temporary.add(pos(e));
