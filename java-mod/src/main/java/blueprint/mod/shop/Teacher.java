@@ -31,7 +31,9 @@ public final class Teacher {
 	/** Each of these just before it takes effect. */
 	public void command(String line) {
   steps.clear();
-  if(!line.trim().matches("(?i)(ah|auction|auctionhouse|shop|shops|orders?|market|bazaar|buy|store|shopgui|balance|bal)( [a-z0-9_:.-]{1,60}){0,3}"))return;
+  String word=line.trim().split(" ")[0];
+  if(!line.trim().matches("[\\p{L}0-9_-]{1,40}( [\\p{L}0-9_:.-]{1,60}){0,3}"))return;
+  if(!word.matches("(?i)ah|auction|auctionhouse|shop|shops|orders?|market|bazaar|buy|store|shopgui|balance|bal")&&(SECRET.contains(word.toLowerCase(Locale.ROOT))||Text.has(word,Text.Hint.PRIVATE)||!Text.has(word,Text.Hint.OFFER)&&!Text.has(word,Text.Hint.ORDER)&&!Text.has(word,Text.Hint.BUY)))return; // the same words in other languages
   log("command", null, -1, null, "/" + hide(line)); mark(); steps.add(new Step("cmd " + line.trim(), h.look(), null, 0, "")); from = h.heard(); }
 	private int from; /** What the shop asked since the last step, and what was pressed to get there. */ private String ask() { String q = String.join(" ", h.heard(from)); from = h.heard(); return (steps.isEmpty() || steps.getLast().slot == null ? "" : Text.clean(steps.getLast().slot.item().name()) + " ") + q; }
 	public void click(View v, int at, int button) { click(v, at, button, false); }
@@ -42,7 +44,7 @@ public final class Teacher {
 	private boolean shopValue(String value){
   if(steps.isEmpty()||value==null)return false;
   if(value.matches("[0-9]{1,8}([.,][0-9]{1,4})?"))return true;
-  return value.matches("(?i)[a-z_]{1,48}") && h.names().containsKey(value.toLowerCase(Locale.ROOT));
+  return value.matches("(?i)[a-z_' -]{1,48}") && h.names().containsKey(value.toLowerCase(Locale.ROOT));
  }
  public void type(String text) { if(!shopValue(text))return; View v = h.look(); log("type", v.title(), -1, null, v.open() ? text : hide(text)); steps.add(new Step("type " + text, h.look(), null, 0, ask())); }
 	public void set(String label, String value) { if(Text.has(label,Text.Hint.PRIVATE)||!shopValue(value))return; log("set", h.look().title(), -1, Text.clean(label), Text.has(label, Text.Hint.PRIVATE) ? "***" : value); steps.add(new Step("set " + Text.low(label) + "=" + value, h.look(), null, 0, label)); }
