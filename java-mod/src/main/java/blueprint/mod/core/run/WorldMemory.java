@@ -5,6 +5,7 @@ import blueprint.mod.core.Disk;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * Where something was seen in this world, kept from one session to the next. Not every block: per kind one entry for each part of the world of 16 x 16 x 16 blocks,
@@ -14,9 +15,12 @@ import java.util.*;
 public final class WorldMemory {
 	/** Places kept per entry; entries kept per kind and in all. What was seen longest ago goes first. */
 	static final int SPOTS = 6, PER_KIND = 300, ALL = 3000;
-	/** One entry. n: how many were seen and not taken since. at: some of the places, "x y z". seen: when, in milliseconds. taken: how many were taken there in all. danger: how bad it was there (0: nothing known), dangerAt: when, note: what it was. */
+	/** One entry. n: how many were seen and not taken since. at: some of the places, "x y z". seen: when, in milliseconds. taken: how many were taken there in all. danger: how bad it was there (0: nothing known), dangerAt: when, note: what it was.
+	 * Once nothing is left: had: the most there ever was, planted: saplings or seeds put back, last: where, grown: seconds the place was loaded since, vain: times somebody came and found nothing. */
 	public static final class Spot {
-		public int n, taken;
+		public int n, taken, had, planted, vain;
+		public double grown;
+		public String last;
 		public long seen, dangerAt;
 		public double danger;
 		public String note;
@@ -60,8 +64,13 @@ public final class WorldMemory {
 		Set<String> at = new LinkedHashSet<>();
 		for (Cell c : some) if (at.size() < SPOTS) at.add(c.toString());
 		for (String p : s.at) if (at.size() < SPOTS) at.add(p);
+		if (s.n == 0) { // it is back, or it is a new place
+			s.planted = s.vain = 0;
+			s.grown = 0;
+		}
 		boolean same = s.n == Math.max(n, at.size()) && s.at.equals(List.copyOf(at));
 		s.n = Math.max(n, at.size());
+		s.had = Math.max(s.had, s.n);
 		s.at = new ArrayList<>(at);
 		if (!same || now - s.seen > 60_000) dirty = true;
 		s.seen = now;
@@ -74,18 +83,68 @@ public final class WorldMemory {
 		Spot s = all.get(k);
 		if (s == null) return;
 		s.at.remove(c.toString());
+		boolean some = s.n > 0;
 		s.n = Math.max(s.at.size(), s.n - 1);
 		if (mine) s.taken++;
+		if (some && s.n == 0) bare(s, c);
 		dirty = true;
-		if (s.n == 0 && s.danger <= 0 && s.taken == 0) all.remove(k);
+		if (s.n == 0 && s.danger <= 0 && s.taken == 0 && s.planted == 0) all.remove(k);
 	}
 	/** Went there and found nothing of it any more. */
 	public synchronized void empty(String world, String kind, Cell c) {
 		Spot s = all.get(key(world, kind, c));
 		if (s == null) return;
+		if (s.n == 0) s.vain++;
 		s.n = 0;
 		s.at.clear();
+		bare(s, c);
 		dirty = true;
+	}
+	/** Nothing left here: from now on it can grow again. */
+	private static void bare(Spot s, Cell c) {
+		s.last = c.toString();
+		s.grown = 0;
+	}
+	/** This place says nothing any more: the animals are elsewhere. */
+	public synchronized void drop(String world, String kind, Cell c) { dirty |= all.remove(key(world, kind, c)) != null; }
+	/** A sapling or seeds were put back here. */
+	public synchronized void planted(String world, String kind, Cell c, long now) {
+		Spot s = all.computeIfAbsent(key(world, kind, c), k -> new Spot());
+		s.grown = s.grown * s.planted / (s.planted + 1);
+		s.planted++;
+		s.last = c.toString();
+		s.seen = now;
+		dirty = true;
+	}
+	/** Time went by: places where nothing is left grow while they are loaded. */
+	public synchronized void pass(String world, double seconds, Predicate<Cell> loaded) {
+		all.forEach((k, s) -> {
+			if (s.n > 0 || s.last == null || !k.startsWith(world + "|")) return;
+			Renewal.How how = Renewal.of(k.split("\\|")[1]);
+			if (how == Renewal.How.NEVER || how != Renewal.How.ANIMAL && s.planted == 0) return;
+			Cell c = cell(s.last);
+			if (c == null || !loaded.test(c)) return;
+			s.grown += seconds;
+			dirty = true;
+		});
+	}
+	/**
+	 * Places worth going to for this kind, the best first: where it was seen, and where it should have come back by now. n: how many are likely there.
+	 * Far ones and ones that were seen long ago come later. Stripped places where nothing grows back are never named.
+	 */
+	public synchronized List<Place> likely(String world, String kind, Cell from, double within, int most, long now) {
+		Renewal.How how = Renewal.of(kind);
+		List<Place> l = new ArrayList<>(near(world, kind, from, within, Integer.MAX_VALUE));
+		String these = of(world, kind);
+		if (how != Renewal.How.NEVER) for (var e : all.entrySet()) {
+			Spot s = e.getValue();
+			if (s.n > 0 || s.last == null || !e.getKey().startsWith(these) || Renewal.back(how, s.planted, s.grown) < Renewal.DUE) continue;
+			Cell c = cell(s.last);
+			int n = Renewal.expect(how, s.had, s.planted, s.grown, s.vain);
+			if (c != null && n > 0 && c.far(from) <= within) l.add(new Place(kind, c, n, now, s.danger));
+		}
+		l.sort(Comparator.comparingDouble((Place p) -> p.where.far(from) / Renewal.sure(how, now - p.seen)).thenComparing(Place::where));
+		return l.size() > most ? List.copyOf(l.subList(0, most)) : l;
 	}
 	/** Something bad was met here. The entry counts for every kind that is looked for near it. */
 	public synchronized void danger(String world, Cell c, String what, double how, long now) {
