@@ -68,10 +68,13 @@ public final class Explore {
 			l.add(c);
 			if (l.size() > MOST) for (int i = MOST / 2; i > 0; i -= 2) l.remove(i); // every second one of the old half
 		}
-		/** The next place on the way home: the earliest one a short walk away, so that bends are cut; one step back along the trail when none is. Null when it is home. */
+		/** The next place on the way home: the earliest one a short walk away, so that bends are cut; one step back along the trail when none is. Never one that lies further on than where it stands, or it would go to and fro at a gap. Null when it is home. */
 		public Cell back(Cell from, double hop) {
 			if (l.getFirst().equals(from)) return null;
-			for (int i = 0; i < l.size(); i++) if (l.get(i).far(from) <= hop && !l.get(i).equals(from)) return l.get(i);
+			int here = l.size();
+			for (int i = l.size() - 1; i > 0; i--) if (l.get(i).far(from) < 1.5) here = i;
+			for (int i = 0; i < here; i++) if (l.get(i).far(from) <= hop) return l.get(i);
+			if (here < l.size()) return l.get(here - 1);
 			Cell best = null;
 			for (Cell c : l) if (!c.equals(from) && (best == null || c.far(from) < best.far(from))) best = c;
 			return best;

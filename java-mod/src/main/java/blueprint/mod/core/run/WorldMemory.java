@@ -48,7 +48,7 @@ public final class WorldMemory {
 		try { return s == null ? null : Cell.of(s); } catch (RuntimeException e) { return null; }
 	}
 	private static String key(String world, String kind, Cell c) { return world + "|" + kind + "|" + (c.x() >> 4) + "|" + (c.y() >> 4) + "|" + (c.z() >> 4); }
-	private static boolean is(String key, String world, String kind) { return key.startsWith(world + "|" + kind + "|"); }
+	private static String of(String world, String kind) { return world + "|" + kind + "|"; }
 
 	/**
 	 * This part of the world was looked at. n: how many of the kind are known there now. some: places of them, any number.
@@ -100,8 +100,9 @@ public final class WorldMemory {
 	/** How bad it was near this place, less with every day that passed. */
 	public synchronized double dangerNear(String world, Cell c, double within, long now) {
 		double most = 0;
+		String these = of(world, "danger");
 		for (var e : all.entrySet()) {
-			if (!is(e.getKey(), world, "danger") || e.getValue().at.isEmpty()) continue;
+			if (!e.getKey().startsWith(these) || e.getValue().at.isEmpty()) continue;
 			Cell p = cell(e.getValue().at.getFirst());
 			if (p == null || p.far(c) > within) continue;
 			most = Math.max(most, e.getValue().danger * Math.pow(.5, Math.max(0, now - e.getValue().dangerAt) / 86_400_000.0));
@@ -111,9 +112,10 @@ public final class WorldMemory {
 	/** Known places of this kind, the nearest first. */
 	public synchronized List<Place> near(String world, String kind, Cell from, double within, int most) {
 		List<Place> l = new ArrayList<>();
+		String these = of(world, kind);
 		for (var e : all.entrySet()) {
 			Spot s = e.getValue();
-			if (s.n <= 0 || !is(e.getKey(), world, kind)) continue;
+			if (s.n <= 0 || !e.getKey().startsWith(these)) continue;
 			Cell best = null;
 			for (String p : s.at) {
 				Cell c = cell(p);
@@ -134,7 +136,8 @@ public final class WorldMemory {
 
 	private void trim(String world, String kind) {
 		List<String> l = new ArrayList<>();
-		for (String k : all.keySet()) if (is(k, world, kind)) l.add(k);
+		String these = of(world, kind);
+		for (String k : all.keySet()) if (k.startsWith(these)) l.add(k);
 		if (l.size() <= PER_KIND) return;
 		l.sort(Comparator.comparingLong(k -> all.get(k).seen));
 		for (int i = 0; i < l.size() - PER_KIND; i++) all.remove(l.get(i));

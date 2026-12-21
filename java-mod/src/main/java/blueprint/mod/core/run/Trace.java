@@ -178,7 +178,7 @@ public final class Trace {
 		long ticks = 0, idle = 0, turned = 0, moved = 0, held = 0;
 		double blocks = 0;
 		boolean paced = false;
-		TreeMap<Long, Long> clock = new TreeMap<>();
+		TreeMap<Long, long[]> clock = new TreeMap<>(); // time of day to {tick, part}
 		int part = 0;
 		long last = -1, shift = 0;
 		for (String line : decisions) {
@@ -191,7 +191,7 @@ public final class Trace {
 			if (n + shift < last) { shift = last + 200 - n; part++; } // another run began and counts from 0 again
 			n += shift;
 			last = n;
-			if (ms != null) clock.put(ms.longValue(), n);
+			if (ms != null) clock.put(ms.longValue(), new long[]{n, part});
 			if (o.has("broke")) {
 				Cell c = cell(o.get("broke"));
 				if (c != null) t.marks.add(new Mark(part, n, Kind.BREAK, c, text(o, "id") == null ? "" : text(o, "id"), body(o)));
@@ -215,9 +215,10 @@ public final class Trace {
 			if (c == null || ms == null || clock.isEmpty()) continue;
 			var near = clock.floorEntry(ms.longValue());
 			if (near == null) near = clock.firstEntry();
-			long n = near.getValue() + Math.round((ms - near.getKey()) / 50);
-			t.marks.add(new Mark(0, n, Kind.CLICK, c, id(text(o, "intended")), body(o)));
-			if (!o.has("failure") && id(text(o, "intended")).equals(id(text(o, "observed")))) t.marks.add(new Mark(0, n, Kind.PLACE, c, id(text(o, "observed")), body(o)));
+			int in = (int) near.getValue()[1]; // the run it belongs to: otherwise blocks broken and placed in one run would never count as one piece of work
+			long n = near.getValue()[0] + Math.round((ms - near.getKey()) / 50);
+			t.marks.add(new Mark(in, n, Kind.CLICK, c, id(text(o, "intended")), body(o)));
+			if (!o.has("failure") && id(text(o, "intended")).equals(id(text(o, "observed")))) t.marks.add(new Mark(in, n, Kind.PLACE, c, id(text(o, "observed")), body(o)));
 		}
 		t.marks.sort(Comparator.comparingLong(Mark::tick));
 		if (paced) t.pace = new Pace(ticks, idle, turned, moved, held, blocks);

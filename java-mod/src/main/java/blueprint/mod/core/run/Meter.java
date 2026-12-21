@@ -29,7 +29,7 @@ public final class Meter {
 		for (String k : new LinkedHashSet<>(List.of(key(skill, about), skill))) {
 			Stat s = all.computeIfAbsent(k, q -> new Stat()); double w = Math.max(NEW, 1.0 / (s.runs + 1)); s.runs++; s.last = at; s.seconds += seconds;
 			s.worked += w * ((ok ? 1 : 0) - s.worked);
-			if (pieces > 0) { double per = seconds / pieces, d = per - s.perPiece; if (s.perPiece == 0) s.perPiece = per; else { s.perPiece += w * d; s.spread += w * (Math.abs(d) - s.spread); } s.cost += w * (cost / pieces - s.cost); }
+			if (pieces > 0) { double per = seconds / pieces, d = per - s.perPiece; if (s.perPiece == 0) { s.perPiece = per; s.cost = cost / pieces; } else { s.perPiece += w * d; s.spread += w * (Math.abs(d) - s.spread); s.cost += w * (cost / pieces - s.cost); } }
 		}
 		dirty = true;
 	}

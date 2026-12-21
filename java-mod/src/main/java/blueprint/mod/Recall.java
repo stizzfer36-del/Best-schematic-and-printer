@@ -50,19 +50,29 @@ final class Recall {
 	private static final double DAY = 13000, UNKNOWN = 6000;
 	private static boolean dark;
 	private static long dawn;
+	private static Object skyOf;
+	private static long skyAt;
+	/** The sky now. Dawn counts only when the dark before it was watched to its end, and not when a thunderstorm in the middle of the day is over. */
+	private static void sky(Printer.Job j) {
+		boolean night = j.level.isDarkOutside();
+		long now = System.nanoTime();
+		if (dark && !night && (dawn == 0 || (now - dawn) / 5e7 > 12000)) dawn = skyOf == j.level && now - skyAt < 5_000_000_000L ? now : 0;
+		dark = night;
+		skyOf = j.level;
+		skyAt = now;
+	}
 	/** Seconds until it gets dark, from the last dawn that was seen. 0: it is dark. */
 	static double daylight(Printer.Job j) {
 		if (j.level.isDarkOutside()) return 0;
-		return (dawn == 0 ? UNKNOWN : Math.max(0, DAY - (System.nanoTime() - dawn) / 5e7)) / 20;
+		double past = (System.nanoTime() - dawn) / 5e7;
+		return (dawn == 0 || past > DAY + 1200 ? UNKNOWN : Math.max(0, DAY - past)) / 20; // light again long after that day: another one began while nobody looked
 	}
 	private static int sawAt = -1;
 	private static Object sawLevel;
 	/** Every few ticks of any job: what is new since the last time goes into the memory. Costs nothing while nothing new was seen. */
 	static void survey(Printer.Job j) { survey(j, false); }
 	static void survey(Printer.Job j, boolean atOnce) {
-		boolean night = j.level.isDarkOutside();
-		if (dark && !night) dawn = System.nanoTime();
-		dark = night;
+		sky(j);
 		if (!atOnce && j.age % 100 != 0) return;
 		animals(j);
 		int stamp = j.sight.stamp(Recall::worth);

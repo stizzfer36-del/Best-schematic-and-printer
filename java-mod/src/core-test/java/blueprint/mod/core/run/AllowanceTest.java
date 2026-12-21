@@ -34,6 +34,7 @@ public final class AllowanceTest {
 		that(failed, "a limit that cannot be written is told"); near(0, n.used("house"), 0, "and nothing was taken");
 		Files.writeString(f, "{}");
 		near(7, new Allowance(f).left("house", 7, 0), 0, "a file without the fields");
+		n.settle(null, 3); // the world changed in the middle of a purchase
 		done(AllowanceTest.class);
 	}
 }

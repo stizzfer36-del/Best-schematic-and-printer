@@ -42,7 +42,7 @@ public final class Allowance {
 	}
 	/** What it really cost; NaN when nobody saw it: then the whole cap stays used. */
 	public void settle(Ticket t, double cost) throws IOException {
-		if (Double.isNaN(cost)) return;
+		if (t == null || Double.isNaN(cost)) return; // no ticket: it belonged to another world's book, where the whole cap stays used
 		double back = t.cap - Math.clamp(cost, 0, t.cap);
 		if (back <= 0) return;
 		now.used.put(t.build, Math.max(0, used(t.build) - back));

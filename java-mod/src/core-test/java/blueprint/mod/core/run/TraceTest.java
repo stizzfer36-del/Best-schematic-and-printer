@@ -57,6 +57,9 @@ public final class TraceTest {
 		that(Compare.text(lines).stream().anyMatch(x -> x.contains("nothing happening") && x.contains("you 0.5") && x.contains("bot 0.25")), "side by side: " + Compare.text(lines));
 		that(lines.stream().anyMatch(x -> x.note().equals("not in the recording")), "what one of them lacks is said");
 		Trace two = Trace.bot("bot", List.of("{\"tick\":500,\"broke\":\"0 1 0\",\"id\":\"a\"}", "{\"tick\":3,\"broke\":\"0 1 1\",\"id\":\"a\"}"), List.of());
+		Trace mixed = Trace.bot("bot", List.of("{\"t\":1000,\"tick\":500,\"broke\":\"0 1 0\",\"id\":\"a\"}", "{\"t\":90000,\"tick\":3,\"broke\":\"0 1 1\",\"id\":\"a\"}"), List.of("{\"t\":90500,\"pos\":\"1, 64, 9\",\"intended\":\"Block{a}\",\"observed\":\"Block{a}\"}"));
+		same(mixed.marks.get(1).part(), mixed.marks.getLast().part(), "a placement belongs to the run it was made in");
+		near(10, Compare.side(mixed).turn(), 0, "so the time from a broken block to the next click is known");
 		that(two.marks.get(1).tick() > two.marks.get(0).tick() + Compare.CHAIN, "another run does not follow on");
 
 		// patterns
