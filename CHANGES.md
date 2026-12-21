@@ -6,6 +6,10 @@
 - Started in the water, it swims to the nearest shore first. Survive, Gather, Mine and Food also start there instead of waiting for ground.
 - Mining with empty hands makes a pickaxe first and then goes. Armour, cobblestone and a full lunch bag are tried for once and are no longer a reason to stay at home.
 - Explore looks for food when hungry and goes on over water.
+- No stone or iron in the open (flat land): it digs a stair down to stone, and the miner fetches iron and coal once.
+- Night or hunger on the way no longer uses up the places it remembers. Animals behind a fence or on a ledge are walked round to, or left alone after a few seconds.
+- The miner no longer forgets ore in view because a nearer one was cheaper.
+- A supplies job waits for what is ordered instead of failing. Logs over 64 MB keep their newest half.
 - Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.
 - A blocked connector no longer ends a mining trip. Hunting is no longer remembered as an attack at that place.
 - With many materials the backpack is opened less often. The market page no longer builds its buttons twice.

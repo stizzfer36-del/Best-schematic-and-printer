@@ -704,6 +704,46 @@ final class Gather {
 			j.shortOf=null;j.shortBy=0;return true;}
 		finally{busy=false;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
 	}
+	/** What it has gone under ground for in this run. */ private final Set<Item> dugFor=new HashSet<>();
+	/** None of it in the open: stone from a stair of its own, ore from a trip of the miner. Once for each kind. */
+	boolean under(Item need){
+		if(j.miner.on||settling||ready()||!j.mc.player.onGround()||dugFor.contains(need))return false;
+		boolean asked=Tasks.active!=null&&Tasks.active.item==need;
+		if(need==Items.COBBLESTONE){dugFor.add(need);return stair(need,20);}
+		if(!asked&&need!=Items.RAW_IRON&&need!=Items.COAL)return false; // nobody goes to the bottom of the world unasked
+		Ore ore=null;for(Ore o:Ore.values())if(o.drop==need)ore=o;
+		if(ore==null||j.miner.pick.tool(ore.blocks.iterator().next().defaultBlockState())<0)return false;
+		dugFor.add(need);int had=j.count(need),n=asked?Math.clamp(Tasks.active.goal-had,1,64):12;
+		boolean was=busy;busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
+		try{Miner.back=true;j.say("go mining",ore.key()+": none in the open here");j.say("back from mining",j.miner.runFor(ore,n));return j.count(need)>had;}
+		finally{busy=was;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
+	}
+	/** Down a stair of its own, one step at a time, until some of it is in view: under flat land there is stone a few blocks down. */
+	private boolean stair(Item need,int most){
+		var pick=j.miner.pick;BlockPos start=j.feet();j.say("stair down",BuiltInRegistries.ITEM.getKey(need).getPath()+": none in the open here");
+		for(Direction d:Direction.Plane.HORIZONTAL){
+			if(j.feet().distManhattan(start)>2)break;
+			for(int k=0;k<most;k++){
+				BlockPos me=j.feet(),to=me.relative(d).below();List<BlockPos> cells=List.of(to.above(2),to.above(),to);
+				if(!cells.stream().allMatch(this::soft)||!j.level.getBlockState(to.below()).isCollisionShapeFullBlock(j.level,to.below())||!j.level.getFluidState(to.above(3)).isEmpty())break;
+				boolean ok=true;
+				for(int n=0;n<8&&ok&&!cells.stream().allMatch(q->j.level.getBlockState(q).getCollisionShape(j.level,q).isEmpty());n++){ // sand and gravel fall after
+					for(BlockPos q:cells)if(ok&&!j.level.getBlockState(q).getCollisionShape(j.level,q).isEmpty()){ok=soft(q)&&pick.cut(q);if(ok&&pick.leak(q)!=null){pick.calm(q);ok=false;}}
+					if(j.level.getBlockState(to.above(3)).getBlock() instanceof FallingBlock)j.ticks(6);
+				}
+				j.sight.touch(to.below());
+				if(!ok||!walk(to,Planner.flood(j.level,me,me,6,null,1,j::breathe)))break;
+				if(!candidates(need,false).isEmpty())return true;
+			}
+		}
+		return !candidates(need,false).isEmpty();
+	}
+	/** Free, or natural ground that is nobody's and that it can dig with what it has. */
+	private boolean soft(BlockPos q){
+		var b=j.level.getBlockState(q);
+		if(!b.getFluidState().isEmpty()||j.want.containsKey(q)||j.level.getBlockEntity(q)!=null)return false;
+		return b.getCollisionShape(j.level,q).isEmpty()||Pick.NATURAL.contains(b.getBlock())&&!made(q)&&j.miner.pick.tool(b)>=0;
+	}
 	// ---- over ground nobody has checked ----
 	/** What Sight knows about one place to step on. */
 	private Explore.Ground footing(BlockPos c){
@@ -820,7 +860,9 @@ final class Gather {
 	boolean onward(BlockPos from){
 		BlockPos me=j.feet();double x=me.getX()-from.getX(),z=me.getZ()-from.getZ(),d=Math.hypot(x,z);
 		if(d<1){double a=j.mc.player.getYRot()*Math.PI/180;x=-Math.sin(a);z=Math.cos(a);d=1;}
-		lookAround();return across(me,me.offset((int)Math.round(x/d*200),0,(int)Math.round(z/d*200)),Set.of());
+		lookAround();x*=200/d;z*=200/d;
+		for(double[] g:new double[][]{{x,z},{-z,x},{z,-x}})if(across(me,me.offset((int)Math.round(g[0]),0,(int)Math.round(g[1])),Set.of()))return true; // or to the side, round it
+		return false;
 	}
 	/** Out of the water: to the nearest shore it has seen, and while there is none in view straight on in one direction. True: it stands on ground. */
 	boolean ashore(){
@@ -922,7 +964,11 @@ final class Gather {
 			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||j.miner.perils.feared(at)>=2||!triedPlaces.add(at))continue;
 			j.say("seen before",Recall.id(need)+" at "+at.toShortString()+", "+p.n()+" there");
 			String no=journey(at,8);
-			if(!no.isEmpty()){j.say("not reached",no);continue;}
+			if(!no.isEmpty()){
+				j.say("not reached",no);
+				if(!no.startsWith("no ")&&!no.equals("too far")){triedPlaces.remove(at);return false;} // night, hunger, health: the next place would end the same way, and this one is still good
+				continue;
+			}
 			lookAround(need,false);
 			if(Recall.still(j,p)&&!candidates(need,false).isEmpty())return true;
 		}
@@ -966,7 +1012,8 @@ final class Gather {
 			if(m.dangerNear(w,p.where(),12,now)>=2||!triedPlaces.add(at))continue;
 			if(++ways>3)break;
 			j.say("animals seen before",p.kind()+" at "+at.toShortString());
-			String no=journey(at,8);if(!no.isEmpty()){j.say("not reached",no);continue;}
+			String no=journey(at,8);
+			if(!no.isEmpty()){j.say("not reached",no);if(!no.startsWith("no ")&&!no.equals("too far")){triedPlaces.remove(at);return false;}continue;}
 			if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,j.mc.player.getBoundingBox().inflate(16,6,16),j.survival::wild).isEmpty())return true;
 			m.empty(w,p.kind(),p.where());
 		}
