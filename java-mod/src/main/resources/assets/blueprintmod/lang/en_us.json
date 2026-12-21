@@ -129,7 +129,7 @@
  "blueprintmod.mh.item": "The item, with enchantments if it has any",
  "blueprintmod.mh.low": "Cheapest offer now, per item",
  "blueprintmod.mh.order": "Best open order, per item",
- "blueprintmod.mh.gain": "Best order minus cheapest offer",
+ "blueprintmod.mh.gain": "What buying here and giving it to the open orders leaves per item: whole lots, 5 % taken off for fees",
  "blueprintmod.mh.median": "The middle price of the offers now",
  "blueprintmod.mh.change": "Middle price compared with before",
  "blueprintmod.mh.gone": "Offers that disappeared: sold, cancelled or removed",

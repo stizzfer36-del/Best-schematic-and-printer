@@ -48,6 +48,7 @@ final class MarketActions {
         if(wait>=100)done(mc,false,"unconfirmed after 5 seconds. Check the market before retrying");
     }
 	private static double price;
+	private static int exact;
 
 	private MarketActions() {}
 	private static int discarded;
@@ -71,15 +72,18 @@ final class MarketActions {
 		CommandInbox.log(lastStatus);
 	}
 
-	static void ahList(String itemId, double price) {
+	static void ahList(String itemId, double price) { ahList(itemId, price, 0); }
+	/** count: only a stack of just this size, for which the price was worked out; 0: the first one there is. */
+	static void ahList(String itemId, double price, int count) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }
-		kind = "ahlist"; state = "close"; MarketActions.itemId = itemId; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "ahlist started " + itemId + " at " + price;
+		kind = "ahlist"; state = "close"; MarketActions.itemId = itemId; exact = count; MarketActions.price = price; wait = 0; startMsg = count(); lastStatus = "ahlist started " + itemId + " at " + price;
 		CommandInbox.log(lastStatus);
 	}
 
 	private static void done(Minecraft mc, boolean ok, String why) {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
+		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? blueprint.mod.core.market.Ledger.Kind.ORDER : blueprint.mod.core.market.Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
 		lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
 	}
 
@@ -187,7 +191,7 @@ final class MarketActions {
                 int own = -1;
 				for (var sl : c.getMenu().slots) if (sl.container instanceof net.minecraft.world.entity.player.Inventory && !sl.getItem().isEmpty()) {
 					ItemStack st = sl.getItem(); String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
-					if (id.equals(itemId) && ItemStack.isSameItemSameComponents(st,new ItemStack(st.getItem()))) { listing=st.copy();own = sl.index; break; }
+					if (id.equals(itemId) && (exact == 0 || st.getCount() == exact) && ItemStack.isSameItemSameComponents(st,new ItemStack(st.getItem()))) { listing=st.copy();own = sl.index; break; }
 				}
 				if (own < 0) { done(mc, false, "item not in inventory: " + itemId); return; }
 				ScreenControl.clickSlot(mc, own, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);

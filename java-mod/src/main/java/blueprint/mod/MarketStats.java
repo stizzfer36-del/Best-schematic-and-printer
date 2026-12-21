@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.market.*;
 import com.google.gson.*;
 import java.util.*;
 import java.util.stream.*;
@@ -8,8 +9,11 @@ import java.util.stream.*;
 public final class MarketStats {
 	static final long GAP = 120_000;
 	static final class Listing { String item, label, who; double unit; int count; long first, last, gone, ends; boolean fresh; }
-	static final class Row { String item, label; double low, median, before, order; int listings, fresh, gone, expired; double hours = Double.NaN; List<Double> units = new ArrayList<>();
-		double jump() { return before > 0 && median > 0 ? median / before - 1 : 0; } double margin() { return order > 0 && low > 0 ? order - low : Double.NaN; } }
+	static final class Row { String item, label; double low, median, before, order; int listings, fresh, gone, expired; double hours = Double.NaN; List<Double> units = new ArrayList<>(); final List<Lot> lots = new ArrayList<>(); List<Past.Bid> bids = List.of(); boolean whole; long seen;
+		double jump() { return before > 0 && median > 0 ? median / before - 1 : 0; } double margin() { return order > 0 && low > 0 ? order - low : Double.NaN; }
+		/** What buying here and giving it to the open orders would leave for each piece, after fees, with whole lots and only as many as the orders still take. NaN when one side is missing, 0 when nothing is to be earned. */
+		double net(Fees f) { return lots.isEmpty() || bids.isEmpty() ? Double.NaN : Margin.best(new Quote(item, lots, seen, 1, whole, true, true), bids, f, Double.MAX_VALUE, 2304).each(); }
+		Past past() { return new Past(item, low, median, before, listings, gone, hours, bids, whole, seen); } }
 	final Map<String, Listing> open = new LinkedHashMap<>(); final List<Listing> closed = new ArrayList<>(); final SortedMap<String, Row> rows = new TreeMap<>(); int scans; long until;
 
 	private record Sweep(String base, long start, long[] end, Map<Integer, JsonObject> pages) { boolean whole() { int n = pages.values().iterator().next().has("pages") ? pages.values().iterator().next().get("pages").getAsInt() : 0; return n > 0 && IntStream.rangeClosed(1, n).allMatch(pages::containsKey); } }
@@ -26,31 +30,34 @@ public final class MarketStats {
 			if (w == null || t - w.end[0] > GAP || w.pages.containsKey(page)) { w = new Sweep(base, t, new long[]{t}, new TreeMap<>()); now.put(base, w); sweeps.add(w); }
 			w.end[0] = t; w.pages.put(page, c);
 		}
-		Map<String, List<Double>> medians = new HashMap<>(); Map<String, Map<String, Double>> best = new HashMap<>(); Set<String> began = new HashSet<>();
+		Map<String, List<Double>> medians = new HashMap<>(); Map<String, Map<String, Double>> best = new HashMap<>(); Map<String, Map<String, List<Past.Bid>>> asks = new HashMap<>(); Set<String> began = new HashSet<>(), whole = new HashSet<>();
 		for (Sweep w : sweeps) {
-			Set<String> here = new HashSet<>(); Map<String, List<Double>> units = new HashMap<>(); boolean orders = w.base.startsWith("orders"); if (orders) best.put(w.base, new HashMap<>());
+			Set<String> here = new HashSet<>(); Map<String, List<Double>> units = new HashMap<>(); boolean orders = w.base.startsWith("orders"); if (orders) { best.put(w.base, new HashMap<>()); asks.put(w.base, new HashMap<>()); }
 			for (JsonObject c : w.pages.values()) { Map<String, Integer> twin = new HashMap<>(); for (JsonElement e : c.getAsJsonArray("items")) {
-				JsonObject o = e.getAsJsonObject(); String it = item(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); r.rows.computeIfAbsent(it, k -> new Row()).label = s(o, "name"); continue; }
+				JsonObject o = e.getAsJsonObject(); String it = item(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); double more = o.has("wanted") ? o.get("wanted").getAsDouble() - o.get("done").getAsDouble() : o.get("count").getAsDouble(); asks.get(w.base).computeIfAbsent(it, k -> new ArrayList<>()).add(new Past.Bid(o.get("price").getAsDouble(), (int) Math.min(Integer.MAX_VALUE, more))); Row q = r.rows.computeIfAbsent(it, k -> new Row()); q.label = s(o, "name"); q.seen = Math.max(q.seen, t); continue; }
 				units.computeIfAbsent(it, k -> new ArrayList<>()).add(u); String id = w.base + "|" + it + "|" + s(o, "who") + "|" + o.get("price") + "|" + o.get("count"); int n = twin.merge(id, 1, Integer::sum); id += "#" + n; here.add(id);
 				Listing l = r.open.computeIfAbsent(id, k -> { Listing x = new Listing(); x.first = t; x.fresh = began.contains(w.base); return x; }); l.item = it; l.label = s(o, "name"); l.who = s(o, "who"); l.unit = u; l.count = o.get("count").getAsInt(); l.last = t; if (o.has("left")) l.ends = t + o.get("left").getAsLong() * 1000;
 			} }
 			// only a look through every page can tell that something is gone, and only then is a later one known to be new
-			if (!orders && w.whole()) { for (var i = r.open.entrySet().iterator(); i.hasNext(); ) { var e = i.next(); if (!e.getKey().startsWith(w.base + "|") || here.contains(e.getKey())) continue; Listing l = e.getValue(); l.gone = w.start; r.closed.add(l); i.remove(); } began.add(w.base); }
+			if (!orders && w.whole()) { for (var i = r.open.entrySet().iterator(); i.hasNext(); ) { var e = i.next(); if (!e.getKey().startsWith(w.base + "|") || here.contains(e.getKey())) continue; Listing l = e.getValue(); l.gone = w.start; r.closed.add(l); i.remove(); } began.add(w.base); whole.add(w.base); }
 			units.forEach((k, v) -> medians.computeIfAbsent(k, q -> new ArrayList<>()).add(median(v)));
 		}
-		for (Listing l : r.open.values()) { Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; q.units.add(l.unit); q.listings++; if (l.fresh) q.fresh++; }
+		for (var e : r.open.entrySet()) { Listing l = e.getValue(); Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; q.units.add(l.unit); q.lots.add(new Lot(l.count, l.unit * l.count)); q.seen = Math.max(q.seen, l.last); q.whole |= whole.contains(e.getKey().substring(0, Math.max(0, e.getKey().indexOf("|" + l.item + "|")))); q.listings++; if (l.fresh) q.fresh++; }
 		Map<String, List<Double>> times = new HashMap<>();
 		for (Listing l : r.closed) { Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; if (l.fresh) q.fresh++; if (l.ends > 0 && l.ends <= l.gone) q.expired++; else { q.gone++; if (l.fresh) times.computeIfAbsent(l.item, k -> new ArrayList<>()).add((l.gone - l.first) / 3.6e6); } }
+		asks.values().forEach(m -> m.forEach((k, v) -> { Row q = r.rows.get(k); List<Past.Bid> l = new ArrayList<>(q.bids); l.addAll(v); l.sort(Comparator.comparingDouble(x -> -x.price())); q.bids = l; }));
 		best.values().forEach(m -> m.forEach((k, v) -> r.rows.get(k).order = Math.max(r.rows.get(k).order, v)));
 		r.rows.forEach((k, q) -> { q.item = k; q.median = median(q.units); q.low = q.units.stream().min(Double::compare).orElse(0.0); List<Double> m = medians.getOrDefault(k, List.of()); q.before = m.size() > 1 ? median(m.subList(0, m.size() - 1)) : 0; if (times.containsKey(k)) q.hours = median(times.get(k)); });
 		return r;
 	}
+	/** What the pages say about each plain thing, for the decisions. Enchanted and filled ones are other things and stay out. */
+	Map<String, Past> past() { Map<String, Past> m = new HashMap<>(); rows.forEach((k, q) -> { if (!k.contains(" [")) m.put(k, q.past()); }); return m; }
 	/** Quoted, and a leading sign that a spreadsheet would run as a formula is made harmless. */
 	static String cell(Object o) { String v = o instanceof Double d ? d.isNaN() ? "" : new java.math.BigDecimal(d).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : String.valueOf(o); if (!(o instanceof Number) && !v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) v = "'" + v; return '"' + v.replace("\"", "\"\"") + '"'; }
 	private static String line(Object... o) { return Arrays.stream(o).map(MarketStats::cell).collect(Collectors.joining(",")) + "\r\n"; }
 	String csv() {
-		StringBuilder b = new StringBuilder(line("item", "name", "listings", "cheapest each", "median each", "usual median", "change %", "best order each", "order minus cheapest", "new", "gone (sold, cancelled or removed)", "expired", "hours until gone, median, at most"));
-		rows.values().forEach(q -> b.append(line(q.item, q.label, q.listings, q.low, q.median, q.before, q.jump() * 100, q.order, q.margin(), q.fresh, q.gone, q.expired, q.hours))); return b.toString();
+		StringBuilder b = new StringBuilder(line("item", "name", "listings", "cheapest each", "median each", "usual median", "change %", "best order each", "order minus cheapest", "new", "gone (sold, cancelled or removed)", "expired", "hours until gone, median, at most", "profit each after fees"));
+		rows.values().forEach(q -> b.append(line(q.item, q.label, q.listings, q.low, q.median, q.before, q.jump() * 100, q.order, q.margin(), q.fresh, q.gone, q.expired, q.hours, q.net(Fees.ASSUMED)))); return b.toString();
 	}
 	static String listings(List<JsonObject> scans) {
 		StringBuilder b = new StringBuilder(line("time", "server", "kind", "page", "slot", "item", "name", "extra", "count", "price", "each", "who", "done", "wanted"));
