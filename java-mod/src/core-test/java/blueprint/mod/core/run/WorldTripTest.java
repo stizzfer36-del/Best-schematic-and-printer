@@ -41,6 +41,10 @@ public final class WorldTripTest {
 		near(0, again.dangerNear(W, new Cell(90, 64, 10), 16, 0), 0, "not here");
 		again.save();
 		near(4, new WorldMemory(f).dangerNear(W, new Cell(12, 64, 10), 16, 0), 1e-9, "danger is kept");
+		WorldMemory fades = new WorldMemory(null);
+		fades.danger(W, new Cell(10, 64, 10), "lava", 8, 0);
+		fades.danger(W, new Cell(10, 64, 10), "attacker", 1.5, 3 * 86_400_000L);
+		near(1.5, fades.dangerNear(W, new Cell(10, 64, 10), 16, 3 * 86_400_000L), 1e-9, "something small does not bring the old danger back");
 		// small
 		WorldMemory big = new WorldMemory(f.resolveSibling("big.json"));
 		for (int i = 0; i < 4000; i++) big.see(W, "kind" + i % 3, List.of(new Cell(i * 16, 0, 0)), 5, i);
