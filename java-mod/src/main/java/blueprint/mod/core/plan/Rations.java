@@ -49,8 +49,4 @@ public final class Rations {
 		}
 		return new Pack(take, Math.max(0, points <= 1e-9 ? 0 : points));
 	}
-	/** Seconds of this work until the character could no longer sprint. */
-	public static double lasts(Work work, int level, double saturation, double carriedPoints) {
-		return work.rate <= 0 ? Double.POSITIVE_INFINITY : (body(level, saturation) + Math.max(0, carriedPoints)) / work.rate;
-	}
 }

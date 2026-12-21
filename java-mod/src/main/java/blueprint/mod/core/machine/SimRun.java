@@ -24,7 +24,6 @@ public final class SimRun {
 		/** Items per hour into these containers only, both halves of a double chest each with its own place. */
 		public double into(Collection<Pos> some) { return new HashSet<>(some).stream().mapToDouble(p -> into.getOrDefault(p, 0.0)).sum(); }
 		public double all() { return perHour.values().stream().mapToDouble(d -> d).sum(); }
-		public double share() { return ticks / 72000.0; }
 	}
 
 	/** Is this part of a machine on? The same question is asked of the real world, tick by tick, so that both counts mean the same. */

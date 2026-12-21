@@ -33,15 +33,12 @@ public final class Urgency {
 	/** Remembers what is being dealt with. */
 	public static final class Order {
 		private Danger now = Danger.NONE;
-		private int changes;
 		public Danger now() { return now; }
-		public int changes() { return changes; }
 		/** True when something else comes first from now on: then every key is let go before the new action presses its own. */
 		public boolean change(State s) {
 			Danger d = first(s, now);
 			if (d == now) return false;
 			now = d;
-			changes++;
 			return true;
 		}
 	}

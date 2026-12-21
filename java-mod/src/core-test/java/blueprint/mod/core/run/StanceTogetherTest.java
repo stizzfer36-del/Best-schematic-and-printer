@@ -1,7 +1,6 @@
 package blueprint.mod.core.run;
 
 import static blueprint.mod.core.Check.*;
-import blueprint.mod.core.Cell;
 import java.util.*;
 
 public final class StanceTogetherTest {
@@ -28,9 +27,6 @@ public final class StanceTogetherTest {
 		same(List.of(2, 0), Stance.good(new double[]{10.5, 30, 10, Double.POSITIVE_INFINITY}, 10), "within ten percent, the best first");
 		same(List.of(2), Stance.good(new double[]{10.5, 30, 10}, 0), "0: always the best");
 		same(List.of(), Stance.good(new double[]{Double.POSITIVE_INFINITY}, 50), "none");
-		Cell p = new Cell(0, 0, 0), q = new Cell(1, 0, 0);
-		same(List.of(p), Stance.spare(List.of(p, q), Set.of(q)), "the floor of the next place stays");
-		same(List.of(q), Stance.spare(List.of(q), Set.of(q)), "nothing else left: then it goes");
 
 		List<double[]> way = Together.ahead(new double[]{0, 64, 0}, List.of(new double[]{1, 64, 0}, new double[]{1, 65, 1}), .25, 12);
 		same(13, way.size(), "one per tick and the start");

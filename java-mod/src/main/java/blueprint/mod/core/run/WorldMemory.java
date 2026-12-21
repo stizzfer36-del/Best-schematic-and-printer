@@ -126,12 +126,6 @@ public final class WorldMemory {
 		l.sort(Comparator.comparingDouble((Place p) -> p.where.far(from)).thenComparing(Place::where));
 		return l.size() > most ? List.copyOf(l.subList(0, most)) : l;
 	}
-	/** Kinds that are known in this world, with how many. */
-	public synchronized Map<String, Integer> kinds(String world) {
-		Map<String, Integer> m = new TreeMap<>();
-		all.forEach((k, s) -> { if (k.startsWith(world + "|") && s.n > 0) m.merge(k.split("\\|")[1], s.n, Integer::sum); });
-		return m;
-	}
 	public synchronized int size() { return all.size(); }
 
 	private void trim(String world, String kind) {

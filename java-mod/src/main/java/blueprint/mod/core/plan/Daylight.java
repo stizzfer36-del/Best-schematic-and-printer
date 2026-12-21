@@ -25,11 +25,6 @@ public final class Daylight {
 		if (t >= dusk(sky) && t < dawn(sky)) return 0;
 		return Math.floorMod(dusk(sky) - t, DAY) / 20.0;
 	}
-	/** Seconds until it is light again; 0 when it is. */
-	public static double untilDay(long time, Sky sky) {
-		int t = Math.floorMod(time, DAY);
-		return t >= dusk(sky) && t < dawn(sky) ? (dawn(sky) - t) / 20.0 : 0;
-	}
 	/** May work of this length, the way back included, be started outside now? */
 	public static boolean go(long time, Sky sky, double seconds) { return light(time, sky) >= seconds * 1.1 + 10; }
 

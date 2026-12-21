@@ -26,7 +26,6 @@ public final class UrgencyResumeTest {
 		that(o.change(s(false, 300, false, false, 0, 20, true, 20)), "somebody comes: keys go up");
 		that(!o.change(s(false, 300, false, false, 0, 20, true, 3)), "hungry too: still him");
 		that(o.change(s(false, 300, true, false, 0, 20, true, 3)), "lava: keys go up again");
-		same(2, o.changes(), "two changes");
 
 		Work w = new Work(new Cell(1, 64, 1), "minecraft:stone", "minecraft:iron_pickaxe", new Cell(0, 64, 0));
 		same(List.of(Step.AIM), Resume.steps(w, new Now("minecraft:stone", "minecraft:iron_pickaxe", true, new Cell(0, 64, 0), true, true, true), false), "all as before: aim and go on");

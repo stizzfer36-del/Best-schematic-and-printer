@@ -60,7 +60,6 @@ public final class Explore {
 		public Trail(Cell home) { l.add(home); }
 		public Cell home() { return l.getFirst(); }
 		public int size() { return l.size(); }
-		public List<Cell> all() { return List.copyOf(l); }
 		/** Called with every place it stood on. Coming back to an old place cuts the loop off. */
 		public void at(Cell c) {
 			for (int i = 0; i < l.size() - 1; i++) if (l.get(i).equals(c)) { l.subList(i + 1, l.size()).clear(); return; }
@@ -81,11 +80,5 @@ public final class Explore {
 		}
 		/** This one could not be reached: it is not tried again. Home itself always stays. */
 		public void lost(Cell c) { for (int i = l.size() - 1; i > 0; i--) if (l.get(i).equals(c)) l.remove(i); }
-		/** Blocks of the whole way back. */
-		public double length(Cell from) {
-			double d = l.getLast().far(from);
-			for (int i = 0; i + 1 < l.size(); i++) d += l.get(i).far(l.get(i + 1));
-			return d;
-		}
 	}
 }

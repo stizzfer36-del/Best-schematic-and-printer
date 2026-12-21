@@ -33,7 +33,7 @@ public final class WorldTripTest {
 		for (Cell c : coal) again.gone(W, "minecraft:coal", c, true);
 		same(1, again.near(W, "minecraft:coal", new Cell(0, 64, 0), 500, 9).size(), "taken: not a place to go to any more");
 		again.empty(W, "minecraft:coal", new Cell(300, 40, 0));
-		same(Map.of(), again.kinds(W), "nothing left");
+		same(List.of(), again.near(W, "minecraft:coal", new Cell(0, 64, 0), 500, 9), "nothing left");
 		again.gone(W, "minecraft:iron", new Cell(0, 0, 0), true);
 		again.danger(W, new Cell(10, 64, 10), "creeper", 4, 0);
 		near(4, again.dangerNear(W, new Cell(12, 64, 10), 16, 0), 1e-9, "danger near");

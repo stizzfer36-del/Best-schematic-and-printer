@@ -31,7 +31,6 @@ public final class TripTest {
 		same(0, Rations.pack(5, List.of(new Rations.Food("cake", 0, 0, 9))).pieces(), "what fills nothing is not taken");
 		near(13 + 5, Rations.body(20, 5), 1e-9, "a full bar");
 		near(0, Rations.body(4, 0), 1e-9, "hungry already");
-		that(Rations.lasts(Rations.Work.TRAVEL, 20, 5, 20.8) > 270 && Double.isInfinite(Rations.lasts(Rations.Work.CRAFT, 1, 0, 0)), "how long it lasts");
 	}
 
 	static Retreat.State state(double home, double health, int food, double points, int tool, int dig, int spare, double light, boolean open, int free) { return new Retreat.State(home, health, 20, food, 0, points, tool, dig, spare, 0, free, light, open); }
@@ -63,7 +62,6 @@ public final class TripTest {
 		near(0, Daylight.light(6000, Daylight.Sky.STORM), 0, "thunderstorm at noon");
 		near((13188 + 24000 - 23000) / 20.0, Daylight.light(23000, Daylight.Sky.CLEAR), 1e-9, "before sunrise: the whole day");
 		that(Daylight.light(13000, Daylight.Sky.RAIN) == 0 && Daylight.light(13000, Daylight.Sky.CLEAR) > 0, "rain makes it dark sooner");
-		near((22812 - 18000) / 20.0, Daylight.untilDay(18000 + 24000 * 7, Daylight.Sky.CLEAR), 1e-9, "a week later");
 		same(Daylight.Sky.RAIN, Daylight.sky(6000, 3), "rain");
 		same(Daylight.Sky.STORM, Daylight.sky(6000, 5), "storm");
 		same(Daylight.Sky.CLEAR, Daylight.sky(13500, 7), "dusk is not weather");
