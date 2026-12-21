@@ -104,6 +104,7 @@ final class Moves {
 
 	// ---- finding a way ----
 	int most = 2500; // cells looked at before it gives up
+	/** Ticks a block still to go counts for in the search. More: straighter at the goal and far fewer cells looked at, over open water above all, and the way may be a little longer. */ double pull = 3;
 	boolean mayPlace, bold; BlockPos goal; private static final Object NO = new Object();
 	private Leg check(Node a, Node g, How how) {
 		boolean level0 = plain(a) && plain(g) && a.y == g.y && a.cell.distManhattan(g.cell) == 1; if (level0 && !careful) return new Leg(a, g, How.WALK, 3.6, null);
@@ -130,7 +131,7 @@ final class Moves {
 		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>();
 		while (!q.isEmpty() && done.size() < most) {
 			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
-			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + 3 * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
+			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + pull * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
 		}
 		return null;
 	}

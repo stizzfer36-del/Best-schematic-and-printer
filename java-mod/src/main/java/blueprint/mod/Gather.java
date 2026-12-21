@@ -771,7 +771,7 @@ final class Gather {
 				}
 				if(best==null||stuck==0&&flat(best,goal)>flat(me,goal)-3){
 					if(++stuck>4)return "no way on from "+me.toShortString();
-					if(stuck>1&&across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;} // an island, a ledge: walking alone goes to and fro here
+					if((stuck>1||j.mc.player.isInWater())&&across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;} // an island, a ledge: walking alone goes to and fro here
 					lookAround();if(best==null)continue;
 				}
 				j.say("on the way",goal.toShortString()+" via "+best.toShortString());
@@ -783,7 +783,7 @@ final class Gather {
 			return "too far";
 		}finally{if(!j.dead)Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}
 	}
-	/** On by swimming, climbing or jumping, where walking ends: to ground it has seen, at least 5 blocks nearer to the goal. Three places are tried. */
+	/** On by swimming, climbing or jumping, where walking ends: to ground it has seen, at least 5 blocks nearer to the goal, and over open water when no shore is in view. Three places are tried. */
 	private boolean across(BlockPos me,BlockPos goal,Set<BlockPos> been){
 		record Shore(BlockPos at,double v){}
 		List<Shore> l=new ArrayList<>();double now=flat(me,goal);
@@ -794,21 +794,25 @@ final class Gather {
 				if(left>now-5||x*x+z*z>32*32||been.contains(c))continue;
 				for(int y=8;y>=-12;y--){
 					BlockPos q=c.above(y);
+					if(j.sight.wet(q)&&j.sight.open(q.above())&&j.level.getFluidState(q).is(FluidTags.WATER)){if(x*x+z*z>=64)l.add(new Shore(q,left+.7*Math.hypot(x,z)+Math.abs(y)+40));break;} // the top of the water: only where no ground will do
 					if(!j.sight.knows(q)||!j.sight.knows(q.below())||!ground(q))continue;
 					l.add(new Shore(q,left+.7*Math.hypot(x,z)+Math.abs(y)));
 					break;
 				}
 			}
 		}
-		l.sort(Comparator.comparingDouble(Shore::v));int tries=0;BlockPos last=null;
-		for(Shore k:l){
-			if(last!=null&&flat(last,k.at)<8)continue;
-			if(++tries>3)return false;
-			last=k.at;j.say("across",k.at.toShortString());
-			if(j.moves().go(k.at)&&flat(j.feet(),goal)<now-3)return true;
-			if(!j.feet().equals(me)&&flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
-		}
-		return false;
+		l.sort(Comparator.comparingDouble(Shore::v));List<BlockPos> tried=new ArrayList<>();
+		Moves m=j.moves();int most=m.most;double pull=m.pull;m.most=6000;m.pull=12; // swimming takes about so many ticks a block
+		try{
+			for(Shore k:l){
+				if(tried.stream().anyMatch(q->flat(q,k.at)<8))continue;
+				if(tried.size()==3||j.dead)return false;
+				tried.add(k.at);j.say("across",k.at.toShortString());
+				if(m.go(k.at)&&flat(j.feet(),goal)<now-3)return true;
+				if(flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
+			}
+			return false;
+		}finally{m.most=most;m.pull=pull;}
 	}
 	/** Home by the way it came, bends cut short. */
 	boolean backHome(){

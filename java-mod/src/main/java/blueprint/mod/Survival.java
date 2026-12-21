@@ -28,7 +28,7 @@ final class Survival {
 	boolean active;
 	private BlockPos table,furnace;
 	private Class<?> opening;
-	private long lastSurvey=-100;
+	private long lastSurvey=-100,lastDark=-600;
 	private Item wood;
 	Survival(Printer.Job j){this.j=j;g=j.gather;}
 	boolean owns(Screen s){
@@ -45,7 +45,7 @@ final class Survival {
 			if(near&&!moment)j.say("recover","hostile nearby: fighting back");
 			if(near||moment&&j.fight.busy())BlueprintMod.care.fightNow(200); // a fight that has begun is brought to its end
 		}
-		if(darkUnsafe()) j.say("recover","dark outside: looking for light");
+		if(j.age-lastDark>=600&&darkUnsafe()){lastDark=j.age;j.say("recover","dark outside: looking for light");}
 		if(j.age-lastField>=200)field();
 	}
 	private boolean darkUnsafe(){
