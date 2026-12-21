@@ -13,10 +13,12 @@ public final class Tries {
 	/** Things done that brought the work forward, and how many there were at the last look for prices. */
 	public int done, doneAtScan = -1;
 	public int listings;
+	/** Sales by /sell in a row that brought nobody knows what, by item. */
+	public Map<String, Integer> unseen = new LinkedHashMap<>();
 	public boolean upgraded;
 	/** This many listings are put up for one build; what they bring comes later, so it must not turn into the main work. */
 	public static final int LISTINGS = 5;
-	private static final int HAND = 2, UNPAID = 3;
+	private static final int HAND = 2, UNPAID = 3, UNSEEN = 3;
 
 	public enum Next { GO_ON, LOOK_FOR_PRICE, GIVE_UP }
 
@@ -33,7 +35,9 @@ public final class Tries {
 	public void unpaid(String id) { if (unpaid.merge(id, 1, Integer::sum) >= UNPAID) { unpaid.remove(id); blocked.add(id); } }
 	/** It was paid for and is gone: never again by itself. */
 	public void lost(String id) { lost.add(id); blocked.add(id); }
-	public void sold(String id, boolean ok) { if (ok) done++; else unsold.add(id); }
+	public void sold(String id, boolean ok) { unseen.remove(id); if (ok) done++; else unsold.add(id); }
+	/** It was taken, but the balance is told too roughly to see what it brought. A few times that is fine; then it is not given away any further. */
+	public void soldUnseen(String id) { if (unseen.merge(id, 1, Integer::sum) >= UNSEEN) { unseen.remove(id); unsold.add(id); } }
 	public void listed(String id, boolean ok) { listings++; if (ok) done++; else unlisted.add(id); }
 	public boolean mayList() { return listings < LISTINGS; }
 	public void scanned() { doneAtScan = done; }

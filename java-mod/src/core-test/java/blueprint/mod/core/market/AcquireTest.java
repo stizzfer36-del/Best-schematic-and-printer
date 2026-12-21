@@ -41,6 +41,12 @@ public final class AcquireTest {
 		same(null, new Acquire(s).atHand(HOP, 2), "the wood is still missing"); s.stock = Map.of(IRON, 12, LOG, 3); var h = new Acquire(s).atHand(HOP, 2); same(1, h.getKey(), "wood for one chest"); same(Map.of(IRON, 5, LOG, 2), h.getValue(), "taken from the stock");
 		s.stock = Map.of(IRON, 12, PLANK, 8, LOG, 2); h = new Acquire(s).atHand(HOP, 5); same(2, h.getKey(), "iron for two"); same(Map.of(IRON, 10, LOG, 2, PLANK, 8), h.getValue(), "planks first, then logs");
 		s.stock = Map.of(RAW, 9, COAL, 1); h = new Acquire(s).atHand(IRON, 20); same(8, h.getKey(), "one coal smelts eight"); s.uncraftable = Set.of(IRON); same(null, new Acquire(s).atHand(IRON, 20), "it went wrong before");
+		// coal for the furnace: each piece at the price it has on top of the coal that is in the bill already, and it is a purchase like any other
+		Making lamp = id -> id.equals("minecraft:lamp") ? List.of(new Making.Way(Making.How.CRAFT, 1, Map.of(COAL, 8, IRON, 8))) : id.equals(IRON) ? List.of(new Making.Way(Making.How.SMELT, 1, Map.of(RAW, 1))) : List.of();
+		s = scene(Map.of("minecraft:lamp", 1), 1e6, 100, quote(COAL, new Lot(8, 80), new Lot(1, 5_000)), quote(RAW, new Lot(8, 80))); s.making = lamp; l = new Acquire(s).buys(); same(8, l.stream().filter(x -> x.item().equals(COAL)).mapToInt(Acquire.Buy::n).sum(), "the ninth is far too dear: " + l);
+		s.quotes = Map.of(COAL, quote(COAL, new Lot(9, 90)), RAW, quote(RAW, new Lot(8, 80))); l = new Acquire(s).buys(); same(9, l.stream().filter(x -> x.item().equals(COAL)).mapToInt(Acquire.Buy::n).sum(), "nine in one lot: " + l);
+		Making only = id -> id.equals(IRON) ? List.of(new Making.Way(Making.How.SMELT, 1, Map.of(RAW, 1))) : List.of();
+		s = scene(Map.of(IRON, 8), 1e6, 100, quote(COAL, new Lot(1, 1))); s.making = only; s.stock = Map.of(RAW, 8); s.times = new Times(new Meter(null)); same(null, first(s), "one piece of coal is not worth a purchase of its own"); s.times = s.times.withTrips(45, 12, 1728); same(COAL, first(s).item(), "but it saves going out");
 		// the same ingredient for two things is one purchase
 		Making two = id -> id.equals("minecraft:anvil_part") ? List.of(new Making.Way(Making.How.CRAFT, 1, Map.of(IRON, 3))) : BOOK.ways(id);
 		s = scene(new TreeMap<>(Map.of(HOP, 2, "minecraft:anvil_part", 2)), 1e6, 0, quote(IRON, new Lot(64, 640))); s.making = two; l = new Acquire(s).buys(); same(1, l.size(), "one purchase"); same(16, l.getFirst().n(), "for both");
