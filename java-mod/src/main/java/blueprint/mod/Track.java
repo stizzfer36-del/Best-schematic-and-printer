@@ -31,7 +31,7 @@ public final class Track {
 	private double outside;
 	String unsafe(Minecraft mc){
 		if(tick%4==0)for(var b:mine(mc).explosions()){
-			if(b.tick()<=40&&b.center().distanceTo(mc.player.position())<8)return "TNT blast predicted in "+b.tick()+" ticks";
+			if(b.tick()<=40&&b.center().distanceTo(mc.player.position())<b.radius())return "TNT blast predicted in "+b.tick()+" ticks";
 		}
 		return mine(mc).danger(Model.keys(mc));
 	}

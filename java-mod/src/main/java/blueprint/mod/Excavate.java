@@ -203,7 +203,7 @@ final class Excavate {
 
 	/** Band by band from the top: choose a stance, walk there, break what it reaches in the quickest order, pick up the drops now and then. */
 	String dig(String what) {
-		start = j.feet(); boolean was = j.gather.busy; j.gather.busy = true; lanes = new Lanes(Recall.cell(lo), Recall.cell(hi), Recall.cell(j.feet()), 6, 3, 8, (j.routes.seed & 1) == 1); next = Set.of(); Mind.Run timed = Mind.begin("dig", box ? "box" : "site", j.age); int before = dug.size();
+		start = j.feet(); boolean was = j.gather.busy; j.gather.busy = true; lanes = new Lanes(Recall.cell(lo), Recall.cell(hi), Recall.cell(j.feet()), 6, 3, 8, (j.routes.seed & 1) == 1); next = Set.of(); Mind.Run timed = Mind.begin("dig", box ? "box" : "ground", j.age); int before = dug.size();
 		try {
 			plan0 = summary(); j.say("excavate plan", what + ": " + plan0); BlueprintMod.LOG.info("Excavate plan for {}: {}", what, plan0);
 			int idle = 0;
