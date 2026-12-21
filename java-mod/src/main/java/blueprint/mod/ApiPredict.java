@@ -60,7 +60,7 @@ final class ApiPredict implements PredictApi {
 	@Override public double placeSeconds(int blocks) { c.check(); return ApiBlueprint.seconds(ApiKit.in(blocks, 0, 16_000_000, "blocks")); }
 	@Override public List<BlastView> blasts() {
 		var me = c.player();
-		return Forecast.nearby(c.mc.level, me.position()).stream().map(b -> new BlastView(b.tick(), ApiKit.point(b.center()), b.radius(), b.damage(me.position(), Forecast.visible(c.mc.level, b.center(), me.getEyePosition()) ? 1 : 0))).toList();
+		return Forecast.nearby(c.mc.level, me.position()).stream().map(b -> new BlastView(b.tick(), ApiKit.point(b.center()), b.radius(), Math.round(Forecast.hurts(c.mc.level, b, me)))).toList();
 	}
 
 	// ---- machines ----

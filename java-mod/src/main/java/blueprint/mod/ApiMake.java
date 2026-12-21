@@ -3,10 +3,10 @@ package blueprint.mod;
 import blueprint.mod.api.MakeApi;
 import blueprint.mod.api.PluginValues.*;
 import blueprint.mod.api.WorkflowActions.Position;
+import blueprint.mod.core.plan.Kitchen;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.*;
-import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 import net.minecraft.world.level.block.*;
 
 /** Recipes from the player's own book where there is a job to ask it, else from the mod's list; crafting and smelting with Survival. */
@@ -14,25 +14,13 @@ final class ApiMake implements MakeApi {
 	private final ApiContext c;
 	ApiMake(ApiContext c) { this.c = c; }
 
+	private GameBook book() { return c.j != null ? GameBook.of(c.j) : GameBook.known(); }
 	private Item[] grid(Item it) {
-		Item[] g = c.j == null ? null : c.j.survival.book(it);
-		var own = Recipes.book.get(it);
-		return g != null ? g : own == null ? null : own.grid();
+		var r = book().craft(ApiKit.id(it));
+		return r == null ? null : GameBook.nine(r, id -> free(BlueprintAccounting.item(id))).stream().map(id -> id == null ? null : BlueprintAccounting.item(id)).toArray(Item[]::new);
 	}
 	/** 0: not known. */
-	private int made(Item it) {
-		if (c.j != null) {
-			var context = SlotDisplayContext.fromLevel(c.j.level);
-			for (var e : c.j.survival.known()) {
-				var d = e.display();
-				if (!Survival.BOOK_TABLE.test(d)) continue;
-				ItemStack made = d.result().resolveForFirstStack(context);
-				if (made.is(it)) return Math.max(1, made.getCount());
-			}
-		}
-		var own = Recipes.book.get(it);
-		return own != null ? own.yield() : it == Items.STICK || new ItemStack(it).is(net.minecraft.tags.ItemTags.PLANKS) ? 4 : 0;
-	}
+	private int made(Item it) { var r = book().craft(ApiKit.id(it)); return r == null ? 0 : r.yield(); }
 	private static Map<Item, Integer> parts(Item[] grid) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
 		for (Item i : grid) if (i != null) m.merge(i, 1, Integer::sum);
@@ -55,11 +43,11 @@ final class ApiMake implements MakeApi {
 		var p = c.player();
 		if (wanted == null) throw new IllegalArgumentException("nothing to expand");
 		ApiKit.in(wanted.size(), 0, 256, "the number of items");
-		Map<Item, Integer> bill = new LinkedHashMap<>();
-		wanted.forEach((id, n) -> bill.merge(ApiKit.item(id), ApiKit.in(n == null ? 0 : n, 0, 100_000, "an amount"), Integer::sum));
-		Map<String, Integer> out = new LinkedHashMap<>();
-		Recipes.plan(bill, p.getInventory().getNonEquipmentItems()).forEach((k, n) -> { if (n > 0) out.put(ApiKit.id(k), n); });
-		return Collections.unmodifiableMap(out);
+		Map<String, Integer> bill = new LinkedHashMap<>(), have = new LinkedHashMap<>();
+		wanted.forEach((id, n) -> bill.merge(ApiKit.id(ApiKit.item(id)), ApiKit.in(n == null ? 0 : n, 0, 100_000, "an amount"), Integer::sum));
+		bill.values().removeIf(n -> n == 0);
+		for (ItemStack s : p.getInventory().getNonEquipmentItems()) if (!s.isEmpty()) have.merge(ApiKit.id(s.getItem()), s.getCount(), Integer::sum);
+		return Collections.unmodifiableMap(new LinkedHashMap<>(Kitchen.plan(bill, have, have, book(), id -> 5, c::breathe).raw()));
 	}
 	@Override public int craftable(String id) {
 		c.player();

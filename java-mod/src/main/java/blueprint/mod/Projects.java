@@ -415,15 +415,16 @@ final class Projects {
    if(it==Items.STICK)return new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(wood,2));
    // seam (stock part, recipes): the mod's own list first, then the game's recipe book
    var own=Recipes.book.get(it);
-   Item[] grid=own!=null?own.grid():j.survival.book(it);
-   if(grid==null)return null;
+   var game=own!=null?null:GameBook.of(j).craft(id);
+   if(own==null&&game==null)return null;
+   Item[] grid=own!=null?own.grid():GameBook.nine(game,x->all(j.mc).getOrDefault(x,0)).stream().map(x->x==null?null:BlueprintAccounting.item(x)).toArray(Item[]::new);
    Map<String,Integer> per=new LinkedHashMap<>();
    for(Item in:grid)if(in!=null){
     String part=BlueprintAccounting.id(in);
     if(in==Items.OAK_PLANKS&&!id.contains("oak"))part=wood; // any planks will do
     per.merge(part,1,Integer::sum);
    }
-   return per.isEmpty()?null:new Supplies.Recipe(Supplies.Way.CRAFT,own!=null?own.yield():Supplies.yields(id),per);
+   return per.isEmpty()?null:new Supplies.Recipe(Supplies.Way.CRAFT,own!=null?own.yield():game.yield(),per);
   };
  }
  /** Lies about and drops itself. */
@@ -450,7 +451,7 @@ final class Projects {
   double guess=switch(way){
    case SMELT -> 60+n/4.0;
    case MINE -> n*20;
-   case GATHER -> 20+Economy.estimateSeconds(item,n);
+   case GATHER -> 20+new blueprint.mod.core.market.Times(Mind.meter).work(item,n);
    case CRAFT -> 15+n/4.0;
   };
   return Mind.meter.seconds("task."+way.name().toLowerCase(Locale.ROOT),item,n,guess);

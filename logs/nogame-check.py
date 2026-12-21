@@ -6,7 +6,7 @@ usage: python3 logs/nogame-check.py [--base <commit that compiled>] [--gson <jar
 import argparse, collections, os, re, subprocess, sys, tempfile, glob
 a = argparse.ArgumentParser(); a.add_argument('--base', default='35a75bb5a7381a70ba4233239d9be7765e88b6c8ae7cd101669992e18733e96e'); a.add_argument('--gson', default='/opt/maven/lib/gson-2.13.1.jar')
 a.add_argument('--javac', default='/usr/lib/jvm/java-25-openjdk-amd64/bin/javac'); a.add_argument('--stubs', default='/tmp/stub/src', help='own signatures of the most used game classes, if there are any'); a.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); a.add_argument('filter', nargs='*'); o = a.parse_args()
-DIRS = ['src/main/java', 'src/mc-26.4/java', 'src/mc-26.3-on/java']; GAME = r'(?:net\.minecraft|com\.mojang|net\.fabricmc|org\.spongepowered|org\.joml|it\.unimi|io\.netty|org\.lwjgl|org\.slf4j)'
+DIRS = ['src/main/java', 'src/mc-26.4/java', 'src/mc-26.3-on/java', 'src/gametest/java', 'src/gametest-26.4/java']; GAME = r'(?:net\.minecraft|com\.mojang|net\.fabricmc|org\.spongepowered|org\.joml|it\.unimi|io\.netty|org\.lwjgl|org\.slf4j)'
 def files(root): return sorted(f for d in DIRS for f in glob.glob(f'{root}/java-mod/{d}/**/*.java', recursive=True))
 def run(root):
     out = tempfile.mkdtemp(); env = {k: v for k, v in os.environ.items() if k != 'JAVA_TOOL_OPTIONS'}
@@ -62,7 +62,7 @@ strip = lambda s: TOKEN.sub(' ', s)
 clean = {f: strip(s) for f, s in nt.items()}; before = '\n'.join(strip(s) for s in bt.values())
 bm = set(re.findall(r'(?:\.|::)\s*([A-Za-z_]\w*)', before)); new = collections.defaultdict(set)
 for f, s in clean.items():
-    if '/core/' in f or '/api/' in f or o.filter and not any(x in f for x in o.filter): continue
+    if '/blueprint/mod/core/' in f or '/blueprint/mod/api/' in f or o.filter and not any(x in f for x in o.filter): continue
     for m in set(re.findall(r'(?:\.|::)\s*([A-Za-z_]\w*)', s)) - bm: new[m].add(os.path.basename(f))
 alldecl = set(re.findall(r'[\w>\]]\s+([a-zA-Z_]\w*)\s*(?=\(|=|;|,|\)|\{)', '\n'.join(clean.values())))
 game = {m: v for m, v in new.items() if m not in alldecl}

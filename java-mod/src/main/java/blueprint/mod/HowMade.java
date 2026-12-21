@@ -1,10 +1,9 @@
 package blueprint.mod;
 
 import blueprint.mod.core.market.Making;
+import blueprint.mod.core.plan.Cookbook;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.Items;
 
 /** The recipes as the market decisions see them: the same ways Survival really goes, read once per item in the Printer's thread and kept until another world is entered. */
 final class HowMade implements Making {
@@ -30,17 +29,13 @@ final class HowMade implements Making {
 		}
 	}
 	private static List<Way> read(Printer.Job j, String id) {
-		Item it = BlueprintAccounting.item(id);
-		if (it == null || it == Items.AIR) return List.of();
-		Item raw = Tasks.raw.get(it);
-		if (raw != null) return List.of(new Way(How.SMELT, 1, Map.of(BlueprintAccounting.id(raw), 1)));
-		if (it == Items.STICK) return List.of(new Way(How.CRAFT, 4, Map.of("minecraft:oak_planks", 2)));
-		Item[] grid = j.survival.book(it);
-		Recipes.Pattern own = Recipes.book.get(it);
-		if (grid == null && own != null) return List.of(new Way(How.CRAFT, own.yield(), names(own.grid())));
-		if (grid == null) return List.of();
-		Map<String, Integer> in = names(grid);
-		return in.isEmpty() ? List.of() : List.of(new Way(How.CRAFT, own != null ? own.yield() : Making.yield(id), in));
+		List<Way> l = new ArrayList<>();
+		for (var r : GameBook.of(j).ways(id)) {
+			Map<String, Integer> in = new TreeMap<>();
+			r.parts().forEach((any, n) -> in.merge(any.getFirst(), n, Integer::sum));
+			if (!in.isEmpty() && !in.containsKey(id)) l.add(new Way(r.at() == Cookbook.At.FURNACE ? How.SMELT : How.CRAFT, r.yield(), in));
+			if (l.size() == 4) break;
+		}
+		return l;
 	}
-	private static Map<String, Integer> names(Item[] grid) { Map<String, Integer> m = new TreeMap<>(); for (Item i : grid) if (i != null) m.merge(BlueprintAccounting.id(i), 1, Integer::sum); return m; }
 }

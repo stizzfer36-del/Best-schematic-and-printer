@@ -11,7 +11,8 @@ import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 
 /** The recipes of the world that is being played, as the planner wants them: read once from the game (all of them in single player, on a server what the player's own recipe book knows) and kept until there are more. */
 final class GameBook implements Cookbook {
-	private static GameBook last;
+	private static volatile GameBook last;
+	private static GameBook plain;
 	private static Object level;
 	private static int stamp;
 
@@ -40,6 +41,31 @@ final class GameBook implements Cookbook {
 			stamp = now;
 		}
 		return last;
+	}
+
+	/** What is known without asking the game: the recipes read last, or before any job the mod's own list. Reads nothing, so it may be called between jobs. */
+	static synchronized GameBook known() {
+		if (last != null) return last;
+		if (plain == null) { GameBook b = new GameBook(); for (Recipe r : Recipes.builtIn()) b.addIfNone(r); plain = b; }
+		return plain;
+	}
+	/** The first way in the grid, or null. */
+	Recipe craft(String item) { return ways(item).stream().filter(r -> r.at() != At.FURNACE).findFirst().orElse(null); }
+	/** The nine cells of the table, null where nothing lies. Of several that would do, the one there is most of; the first when there is none. */
+	static List<String> nine(Recipe r, java.util.function.ToIntFunction<String> have) {
+		String[] out = new String[9];
+		int wide = r.cells().size() == 4 ? 2 : 3;
+		Map<List<String>, String> chosen = new HashMap<>();
+		for (int i = 0; i < r.cells().size() && i < 9; i++) {
+			List<String> any = r.cells().get(i);
+			if (any.isEmpty()) continue;
+			out[i / wide * 3 + i % wide] = chosen.computeIfAbsent(any, l -> {
+				String best = l.getFirst();
+				for (String s : l) if (have.applyAsInt(s) > have.applyAsInt(best)) best = s;
+				return best;
+			});
+		}
+		return Arrays.asList(out);
 	}
 
 	private final Map<String, List<Recipe>> all = new HashMap<>();

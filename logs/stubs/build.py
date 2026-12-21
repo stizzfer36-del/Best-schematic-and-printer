@@ -9,7 +9,7 @@ for l in open(os.path.join(os.path.dirname(__file__),'stubs.txt')):
     n=re.search(r'\b(?:class|interface|enum) (\w+)',l)[1]; have[pkg+'.'+n]=l
 G=r'(?:net\.minecraft|com\.mojang|net\.fabricmc|org\.spongepowered|org\.joml|it\.unimi|io\.netty|org\.lwjgl|org\.slf4j)'
 T=re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'|//[^\n]*|/\*[\s\S]*?\*/')
-txt=[T.sub(' ',open(f).read()) for d in ['src/main/java','src/mc-26.4/java','src/mc-26.3-on/java'] for f in glob.glob(f'{src}/java-mod/{d}/**/*.java',recursive=True)]
+txt=[T.sub(' ',open(f).read()) for d in ['src/main/java','src/mc-26.4/java','src/mc-26.3-on/java','src/gametest/java','src/gametest-26.4/java'] for f in glob.glob(f'{src}/java-mod/{d}/**/*.java',recursive=True)]
 allt='\n'.join(txt)
 const={'net.minecraft.world.item.Items':('Items','net.minecraft.world.item.Item'),'net.minecraft.world.level.block.Blocks':('Blocks','net.minecraft.world.level.block.Block'),'net.minecraft.tags.BlockTags':('BlockTags','TagKey<net.minecraft.world.level.block.Block>'),'net.minecraft.tags.ItemTags':('ItemTags','TagKey<net.minecraft.world.item.Item>'),'net.minecraft.tags.FluidTags':('FluidTags','TagKey<net.minecraft.world.level.material.Fluid>')}
 for q,(n,t) in const.items():

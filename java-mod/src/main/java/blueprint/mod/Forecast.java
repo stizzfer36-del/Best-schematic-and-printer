@@ -27,6 +27,11 @@ public final class Forecast {
 		/** Before armour and difficulty. Within reach it is at least 1, also with nothing in sight. */
 		public float damage(Vec3 p,double exposure){return Blasts.damage(radius/2,center.distanceTo(p),exposure);}
 	}
+	/** What this blast does to it where it stands now, with the walls between counted, before armour and difficulty. */
+	public static float hurts(Level l,Blast b,Entity e){
+		Vec3 c=b.center(),p=e.position();
+		return b.damage(p,Blasts.exposure(place(l),c.x,c.y,c.z,p.x,p.y,p.z,e.getBbWidth(),e.getBbHeight()));
+	}
 	private static Blasts.Place place(Level l){
 		return new Blasts.Place(){
 			@Override public boolean solid(double x,double y,double z){
