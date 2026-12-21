@@ -73,6 +73,8 @@ final class Supply {
 	// ---- what is there, what is needed ----
 	boolean any() { return !marks.isEmpty(); }
 	private Map<Item, Integer> counts() { Map<Item, Integer> m = new HashMap<>(); if (mc.player != null) for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (!s.isEmpty()) m.merge(s.getItem(), s.getCount(), Integer::sum); return m; }
+	/** How many of it the player had when this run began. */
+	int brought(Item i) { return own.getOrDefault(i, 0); }
 	int free() { int n = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.isEmpty()) n++; return n; }
 	private static int max(Item i) { return new ItemStack(i).getMaxStackSize(); }
 	private boolean has(Set<Item> ask) { for (Item i : ask) if (j.count(i) > 0) return true; return false; }

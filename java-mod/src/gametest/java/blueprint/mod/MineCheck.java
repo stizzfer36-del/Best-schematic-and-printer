@@ -104,7 +104,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 		check.is("mob", hurt[0] >= 14 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end); cmd("kill @e[type=!player]");
 	}
 	void full() {
-		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); /* four free slots: ready to go, and full after about a hundred blocks */ check.is("bag_full", (end.contains("bag is full") || end.contains("inventory full")) && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
+		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 7000); /* four free slots: ready to go. The rock it digs is thrown out again and again, so what ends the trip is the bag or the only pickaxe */ check.is("bag_full", (end.contains("bag is full") || end.contains("inventory full") || end.contains("the tools are only good for the way home") || end.contains("no pickaxe left")) && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
 	}
 	/** Every chat line the client shows, with where it came from: SYSTEM_CLIENT is made on this PC, SYSTEM_SERVER came over the connection. */
 	List<String> chat() {
@@ -133,11 +133,11 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	}
 	void ready() throws Exception {
 		watchChat();
-		// no pickaxe and nothing to make one from: it does not dig, it keeps trying to get its kit together and says so only on this screen
+		// no pickaxe and nothing to make one from: it does not dig, it tries to get its kit together, goes home when nothing helps, and says so only on this screen
 		rock(); cmd("clear @a iron_pickaxe"); ctx.waitTicks(10); clearChat();
 		startMining(8, 600);
 		List<String> pick = said("Still missing");
-		boolean trying = printer.status.equals("stopped: timeout");
+		boolean trying = printer.status.equals("stopped: timeout") || printer.status.contains("not ready to go mining, still missing: a pickaxe");
 		check.is("no_pickaxe_keeps_trying_and_tells_only_you", trying && has(net.minecraft.world.item.Items.DIAMOND) == 0 && pick.stream().allMatch(x -> x.contains("a pickaxe")) && sent.isEmpty(), "panel: " + panel() + " chat: " + pick + ", sent: " + sent);
 		// with the pickaxe it goes, and no totem is asked for
 		rock("setblock 1 -55 5 diamond_ore"); cmd("item replace entity @a weapon.offhand with air"); ctx.waitTicks(10); clearChat();

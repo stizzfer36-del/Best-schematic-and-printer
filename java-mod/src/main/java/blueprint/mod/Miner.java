@@ -590,7 +590,8 @@ final class Miner {
                 int steps=Math.abs(z-edge.getZ());
                 int linked=tunnel(z>edge.getZ()?Direction.SOUTH:Direction.NORTH,steps);
                 length+=linked;
-                if(linked<steps){ if(!ghosts.isEmpty()) throw new Relog("relog needed: ghost block blocked the connector at "+j.feet().toShortString()); return "blocked connector at "+j.feet().toShortString(); }
+                if(linked<steps&&!ghosts.isEmpty())throw new Relog("relog needed: ghost block blocked the connector at "+j.feet().toShortString());
+                // lava or a cave right at the end of the row: another way to the next one below, or its other end
             }
             if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000)){
                 Dug.refuse(j,from);shut.add(Recall.cell(from));

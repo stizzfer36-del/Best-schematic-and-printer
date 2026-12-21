@@ -32,7 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		Mc.hud("blueprinttest", "frames", g -> { Motion.frames++; Look.frame(); Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
 		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
-			Files.createDirectories(run);
+			Files.createDirectories(run); forgetWorlds();
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
 			if (TEST.equals("wildfarm") || TEST.equals("minewild")) {
 				try(TestSingleplayerContext w=ctx.worldBuilder().adjustSettings(s->{
@@ -72,6 +72,12 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	// ---- helpers ----
+	/** What the mod remembers of the worlds of earlier runs: a new world can get the name of an old one, and then it would look for that one's chests and ores. Only in the test's own folder. */
+	private static void forgetWorlds() throws java.io.IOException {
+		Path mind = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().toAbsolutePath().resolve("blueprintmod").resolve("mind"); if (!mind.toString().contains("clientGameTest") || !Files.isDirectory(mind)) return;
+		List<Path> old; try (var s = Files.walk(mind)) { old = s.filter(p -> mind.relativize(p).toString().startsWith("world_")).sorted(Comparator.reverseOrder()).toList(); }
+		for (Path p : old) Files.deleteIfExists(p);
+	}
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
