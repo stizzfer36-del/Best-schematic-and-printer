@@ -176,10 +176,14 @@ public final class Project {
 		w.state = State.TODO;
 		return true;
 	}
-	/** Forgets the jobs this one was split into. */
+	/** Forgets the jobs this one was split into, and what those were split into: left behind they would share their names with the next ones. */
 	private void drop(Work w) {
 		Set<String> gone = new HashSet<>();
-		for (Work x : works) if (x.from.equals(w.id)) gone.add(x.id);
+		Deque<String> todo = new ArrayDeque<>(List.of(w.id));
+		while (!todo.isEmpty()) {
+			String at = todo.poll();
+			for (Work x : works) if (x.from.equals(at) && gone.add(x.id)) todo.add(x.id);
+		}
 		if (gone.isEmpty()) return;
 		works.removeIf(x -> gone.contains(x.id));
 		for (Work x : works) {
@@ -241,6 +245,23 @@ public final class Project {
 			else if (w.state == State.RUNNING) w.state = State.TODO;
 			else if (w.state == State.DONE && w.recheck && behind(w).stream().anyMatch(x -> !x.over())) fresh(w);
 		}
+	}
+	/** The character died in this job. The job that others were split off from pays with one of its tries as well: planned anew, those begin with all of theirs, and dying would never come to an end. True: it goes on. */
+	public boolean died(Work w, long at) {
+		boolean on = failed(w, "died", at);
+		Work top = w;
+		while (!top.from.isEmpty() && get(top.from) != null) top = get(top.from);
+		int tries = top == w ? w.tries : top.tries + 1;
+		if (top != w) {
+			on = tries < top.most;
+			if (!on) {
+				give(top, "died " + tries + " times in \"" + w + "\"", at);
+				drop(top); // nobody needs the other parts any more
+			}
+		}
+		resume();
+		if (!top.over()) top.tries = tries;
+		return on;
 	}
 	/** The player pressed Run again: what failed gets all its tries back. */
 	public void retry() {

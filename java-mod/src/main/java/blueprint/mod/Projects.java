@@ -456,11 +456,14 @@ final class Projects {
   });
   var most=m.entrySet().stream().max(Map.Entry.comparingByValue());
   if(most.isPresent()&&most.get().getValue()>=8)return most.get().getKey();
+  boolean was=j.survival.active;
   j.survival.active=true;
-  for(BlockPos p:j.gather.candidates(null,true)){
-   Item planks=j.gather.planks(Gather.drop(j.level.getBlockState(p)));
-   if(planks!=null)return BlueprintAccounting.id(planks);
-  }
+  try{
+   for(BlockPos p:j.gather.candidates(null,true)){
+    Item planks=j.gather.planks(Gather.drop(j.level.getBlockState(p)));
+    if(planks!=null)return BlueprintAccounting.id(planks);
+   }
+  }finally{j.survival.active=was;} // the planner only looks: a death meanwhile must not begin a survival run
   return BlueprintAccounting.id(Items.OAK_PLANKS);
  }
  static double pace(Supplies.Way way,String item,int n){

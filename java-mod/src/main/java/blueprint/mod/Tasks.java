@@ -298,11 +298,10 @@ final class Tasks {
   if(!t.project.plain)t.work.cut(now-start,died);
   waiting=running&&recover&&died;
   if(died){
-   if(!t.project.failed(t.work,"died",System.currentTimeMillis())&&t.project.plain){
+   if(!t.project.died(t.work,System.currentTimeMillis())&&t.project.plain){
     waiting=false;why="Died "+t.work.most+" times: "+t.label();
     t.work.state=Work.State.TODO;t.work.tries=0;
    }
-   t.project.resume();
   }else t.project.stopped(t.work);
   running=waiting;status=waiting?"Waiting for respawn":why;
   Mind.events.fire(Events.Type.TASK_FAILED,Mind.now(),t.label(),"",0);
@@ -392,7 +391,7 @@ final class Tasks {
    tidy();return;
   }
   if(c.work()==null){
-   if(c.wake()==0){ended();return;}
+   if(c.wake()==0){tidy();return;} // all are over: the last one by a death, and nobody took it off yet
    status=c.waits();lookAt=Math.min(c.wake(),at+2000);return;
   }
   begin(mc,c.project(),c.work());
