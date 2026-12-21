@@ -138,6 +138,11 @@ public final class StockTest {
 		same(Map.of("stone", 74, "glass", 4, "bucket", 1), d.goal(), "the goal");
 		same(List.of("stone", "glass", "bucket"), new ArrayList<>(d.goal().keySet()), "in the order of work");
 		same(2, d.whole(), "two sections whole");
+		Delivery<String> big = new Delivery<>(Map.of("stone", 10), 3, i -> stock.getOrDefault(i, 0), false, i -> 64);
+		that(!big.to("stone", 2000, 1), "2000 do not fit");
+		same(Map.of("stone", 138), big.goal(), "but two slots full are brought rather than nothing");
+		that(!big.to("glass", 30, 0), "only ten there");
+		same(10, big.goal().get("glass"), "those are brought");
 		same(0, d.room(), "full");
 		d = new Delivery<>(Map.of(), 9, i -> 0, false, i -> 64);
 		that(!d.next(1, "sand", 1, 0), "no chest has it");

@@ -174,12 +174,30 @@ public final class Project {
 		w.rounds = 0;
 		w.wait = null;
 	}
+	/** Its things lie in a furnace: they are fetched, whatever is planned anew. */
+	private static boolean loaded(Work w) { return w.kind.equals("SMELT") && w.phase == 1 && !w.over(); }
 	/** After a restart or a death. Running jobs start again, split jobs are planned anew from what is really there, and what may have become untrue is looked at again when something still depends on it. */
 	public void resume() {
 		for (Work w : List.copyOf(works)) {
 			if (!works.contains(w)) continue;
 			boolean split = works.stream().anyMatch(x -> x.from.equals(w.id));
-			if (split && !w.over()) fresh(w);
+			if (split && !w.over()) {
+				List<Work> hot = works.stream().filter(x -> x.from.equals(w.id) && loaded(x)).toList();
+				if (hot.isEmpty()) {
+					fresh(w);
+					continue;
+				}
+				works.removeIf(x -> x.from.equals(w.id) && !hot.contains(x));
+				Set<String> ids = new HashSet<>();
+				for (Work x : works) ids.add(x.id);
+				for (Work x : works) {
+					x.after.retainAll(ids);
+					x.ended.retainAll(ids);
+				}
+				w.state = State.TODO;
+				w.tries = w.rounds = 0;
+				w.gained = Integer.MAX_VALUE; // how much was missing says nothing any more
+			}
 			else if (w.state == State.RUNNING) w.state = State.TODO;
 			else if (w.state == State.DONE && w.recheck && behind(w).stream().anyMatch(x -> !x.over())) fresh(w);
 		}

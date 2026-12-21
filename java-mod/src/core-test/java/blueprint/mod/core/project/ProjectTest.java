@@ -199,7 +199,18 @@ public final class ProjectTest {
 		that(p.shortage().isEmpty(), "all of it can be made");
 		Plan s = Supplies.plan(Map.of("slime", 3, "block", 2), Map.of("ingot", 5), BOOK::get);
 		same(3, s.shortage().get("slime"), "nobody makes slime");
-		same(true, s.shortage().containsKey("block"), "a block of ingots of blocks is no way to make it");
+		same(Map.of("slime", 3, "ingot", 13), s.shortage(), "13 more ingots for two blocks, and no blocks to open for them");
+		same(List.of("block"), s.makes().stream().map(Make::item).toList(), "so only blocks are made");
+		s = Supplies.plan(Map.of("ingot", 20), Map.of("block", 1), BOOK::get);
+		same(Map.of("ingot", 11), s.shortage(), "one block opened, the rest counted once");
+		same(9, s.makes().getFirst().amount(), "nine from the block");
+		s = Supplies.plan(Map.of("ingot", 20), Map.of("block", 5), BOOK::get);
+		that(s.shortage().isEmpty() && s.makes().size() == 1 && s.makes().getFirst().uses().get("block") == 3, "three of five blocks: " + s);
+		// several jobs of one craft ask for no more than the whole craft takes
+		s = Supplies.plan(Map.of("torch", 1000, "planks", 1001), Map.of(), BOOK::get);
+		List<Work> many = Supplies.works(s, (way, i, n) -> n);
+		for (Make x : s.makes()) for (var u : x.uses().entrySet()) same(u.getValue(), many.stream().filter(w -> w.what.equals(x.item())).mapToInt(w -> w.needs.getOrDefault(u.getKey(), 0)).sum(), u.getKey() + " for " + x.item());
+		for (Work w : many) if (w.what.equals("planks") && w != many.stream().filter(v -> v.what.equals("planks")).reduce((v, z) -> z).orElseThrow()) same(0, w.amount % 4, "whole crafts");
 		List<Work> w = Supplies.works(p, (way, i, n) -> n);
 		Work rep = w.getLast();
 		same("repeater", rep.what, "the last job");
@@ -239,6 +250,22 @@ public final class ProjectTest {
 			p.done(w, "", g.at);
 		}
 		that(p.ok(), "all done");
+		// stopped while the furnace burns: its load is fetched before the rest is planned again
+		Project hot = new Project("h", "", "h");
+		Work st = hot.add("stage", "STAGE", "0", 0).recheck();
+		hot.add("build", "BUILD", "0", 0).after("stage");
+		hot.split(st, Supplies.works(Supplies.plan(Map.of("repeater", 1), Map.of(), BOOK::get), (way, i, k) -> k));
+		Work oven = hot.works.stream().filter(w -> w.kind.equals("SMELT")).findFirst().orElseThrow();
+		oven.phase = 1;
+		oven.place = "3 64 3";
+		hot.waits(oven, Wait.time(g.at + 5000, "the furnace"), g.at);
+		hot.resume();
+		that(hot.works.contains(oven) && hot.works.size() == 3 && hot.problems().isEmpty(), "only the loaded furnace stays: " + hot.works);
+		g.at += 6000;
+		same(oven, Chooser.choose(List.of(hot), g, Night.SHELTER).work(), "it is emptied");
+		hot.done(oven, "", g.at);
+		same(st, Chooser.choose(List.of(hot), g, Night.SHELTER).work(), "then the supplies are counted");
+		that(hot.split(st, List.of(new Work("0", "CRAFT", "x", 1))) && hot.problems().isEmpty() && !hot.works.contains(oven), "and planned under new names");
 		// a restart in the middle: planned again from what is there
 		build.state = State.TODO;
 		p.resume();

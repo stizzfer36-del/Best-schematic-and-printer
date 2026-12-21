@@ -94,12 +94,26 @@ public final class Supplies {
 			return;
 		}
 		how.put(item, r);
-		int each = Math.max(1, r.yield), times = (n + each - 1) / each;
+		int each = Math.max(1, r.yield), times = (n + each - 1) / each, sets0 = apart(item, r, left, book);
+		if (times > sets0) { // the blocks there are get opened; nobody makes blocks of it to open them again
+			lack.merge(item, n - sets0 * each, Integer::sum);
+			n = sets0 * each;
+			times = sets0;
+			if (times == 0) return;
+		}
 		sets.merge(item, times, Integer::sum);
 		if (times * each > n) left.merge(item, times * each - n, Integer::sum);
 		path.push(item);
 		for (var e : r.per.entrySet()) expand(e.getKey(), times * e.getValue(), left, sets, lack, how, book, path);
 		path.pop();
+	}
+	/** How often a recipe can be used that only takes a block of the item apart again (hay into wheat): as often as there are blocks. No limit for all others. */
+	private static int apart(String item, Recipe r, Map<String, Integer> left, Book book) {
+		if (r.yield < 2 || r.per.size() != 1) return Integer.MAX_VALUE;
+		var e = r.per.entrySet().iterator().next();
+		if (e.getValue() != 1) return Integer.MAX_VALUE;
+		Recipe back = book.of(e.getKey());
+		return back != null && back.per.containsKey(item) ? Math.max(0, left.getOrDefault(e.getKey(), 0)) : Integer.MAX_VALUE;
 	}
 	/** Parts before what is made of them; among those that are free, the furnace first, because it works by itself. */
 	private static List<String> order(Collection<String> items, Map<String, Recipe> how) {
@@ -122,19 +136,24 @@ public final class Supplies {
 	public static final int BATCH = 512;
 	/** Most jobs from one plan; the rest is planned when these are over. */
 	public static final int JOBS = 48;
+	/** The same for crafts: whole sets for every number that a craft gives. */
+	private static final int CRAFTS = 480;
 	/** The plan as jobs. ids are only good inside this list: Project.split() gives them their names. */
 	public static List<Work> works(Plan plan, Pace pace) {
 		List<Work> out = new ArrayList<>();
 		Map<String, List<String>> makers = new HashMap<>();
 		for (Make m : plan.makes) {
-			int sets = Math.max(1, (m.amount + BATCH - 1) / BATCH), given = 0;
+			int most = m.way == Way.CRAFT ? CRAFTS : BATCH, sets = Math.max(1, (m.amount + most - 1) / most), given = 0;
+			Map<String, Integer> rest = new HashMap<>(m.uses);
 			for (int i = 0; i < sets && out.size() < JOBS; i++) {
-				int n = Math.min(BATCH, m.amount - given);
+				int n = Math.min(most, m.amount - given);
 				given += n;
 				Work w = new Work("" + out.size(), m.way.name(), m.item, n);
 				w.gives(m.item, n);
 				for (var u : m.uses.entrySet()) {
-					w.needs.put(u.getKey(), (int) Math.ceil((double) u.getValue() * n / m.amount));
+					int part = Math.min(rest.get(u.getKey()), (int) Math.ceil((double) u.getValue() * n / m.amount));
+					rest.merge(u.getKey(), -part, Integer::sum); // together never more than there is
+					if (part > 0) w.needs.put(u.getKey(), part);
 					w.ended(makers.getOrDefault(u.getKey(), List.of()).toArray(String[]::new));
 				}
 				w.seconds = pace.seconds(m.way, m.item, n);

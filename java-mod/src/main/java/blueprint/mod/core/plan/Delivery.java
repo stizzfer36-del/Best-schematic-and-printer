@@ -23,13 +23,16 @@ public final class Delivery<T> {
 		this.unknown = unknown;
 		this.stack = stack;
 	}
-	/** Wants "want" of it in the bag, as long as "keep" slots stay empty. False when there is no room or no stock for all of it. */
+	/** Wants "want" of it in the bag, as long as "keep" slots stay empty. False when there is no room or no stock for all of it; the goal is then what can be had. */
 	public boolean to(T i, int want, int keep) {
 		while (cover.getOrDefault(i, 0) < want) {
 			int have = left.computeIfAbsent(i, stock::applyAsInt), max = Math.max(1, stack.applyAsInt(i));
-			if (room <= keep || have <= 0 && !unknown) return false;
+			if (room <= keep || have <= 0 && !unknown) {
+				if (cover.getOrDefault(i, 0) > 0) goal.merge(i, cover.get(i), Math::max);
+				return false;
+			}
 			room--;
-			cover.merge(i, max, Integer::sum);
+			cover.merge(i, unknown ? max : Math.min(max, have), Integer::sum);
 			left.put(i, have - max);
 		}
 		goal.merge(i, want, Math::max);
