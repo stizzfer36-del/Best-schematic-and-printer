@@ -1,6 +1,5 @@
 package blueprint.mod.core.run;
 
-import blueprint.mod.core.Cell;
 import java.util.*;
 
 /**
@@ -70,13 +69,4 @@ public final class Stance {
 		return l;
 	}
 
-	/**
-	 * The blocks to break now, without those that carry the next place to stand or the way to it. They come later, when the character has moved on.
-	 * When nothing else is left there is no next place worth keeping: then all of them.
-	 */
-	public static List<Cell> spare(List<Cell> order, Set<Cell> floorOfNext) {
-		List<Cell> now = new ArrayList<>(order);
-		now.removeIf(floorOfNext::contains);
-		return now.isEmpty() ? List.copyOf(order) : now;
-	}
 }

@@ -100,7 +100,7 @@ final class Repair {
 		return "";
 	}
 	private static void gives(Map<Item, Integer> back, BlockState s, Set<Block> kinds) {
-		if (kinds.contains(s.getBlock()) && !Excavate.natural(s)) { if (Steps.item(s) != Items.AIR) back.merge(Steps.item(s), Placement.count(s), Integer::sum); return; }
+		if (kinds.contains(s.getBlock()) && !Excavate.natural(s) && Salvage.itself(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) { if (Steps.item(s) != Items.AIR) back.merge(Steps.item(s), Placement.count(s), Integer::sum); return; }
 		Salvage.Drop d = Salvage.of(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString());
 		if (d.item() != null && d.each() >= 1) back.merge(BlueprintAccounting.item(d.item()), (int) d.each(), Integer::sum);
 	}

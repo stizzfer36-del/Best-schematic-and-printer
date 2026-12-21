@@ -227,8 +227,6 @@ public final class ProjectTest {
 		bill.put("b", 10);
 		bill.put("c", 1);
 		same(Map.of("a", 100, "b", 10), Supplies.fit(bill, 3, i -> 64), "what three slots hold");
-		same(6, Supplies.yields("minecraft:oak_slab"), "slabs");
-		same(1, Supplies.yields("minecraft:oak_fence_gate"), "gates");
 	}
 
 	static void split() {

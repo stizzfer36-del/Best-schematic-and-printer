@@ -39,6 +39,13 @@ final class Commission {
 		return takes && (holds || moves) ? "COMMISSION" : moves ? "PARTS" : null;
 	}
 
+	/** A copy of the world without a piston in the middle of a move, if there is such a moment: some ticks are waited for it. */
+	private static Grid still(Printer.Job j, Placement p) {
+		Grid g = Machines.now(j.level, p, j::breathe); long by = j.age + 400;
+		for (int i = 0; i < 40 && j.age < by && g.cells.values().stream().anyMatch(s -> s.shortName().equals("moving_piston")); i++) { j.tick(); g = Machines.now(j.level, p, j::breathe); }
+		return g;
+	}
+
 	// ---- N15: does it work ----
 	static String run(Printer.Job j, Placement p) { return p == null || p.world.isEmpty() ? "no blueprint is placed" : p.bp.name + ": " + check(j, p).text(); }
 	private static Farm.Verdict cannot(String why) { return new Farm.Verdict(Farm.Kind.CANNOT, 0, "", "cannot judge: " + why); }
@@ -47,24 +54,25 @@ final class Commission {
 		if (j.home == null) j.home = j.feet();
 		BlockPos stand = j.feet(); Mind.Run timed = Mind.begin("commission", p.bp.name, j.age); Machines.Running sim = null; boolean ok = false;
 		try {
-			j.say("check farm", "compare it with its blueprint"); Grid design = Machines.of(p, j::breathe), now = Machines.now(j.level, p, j::breathe);
+			j.say("check farm", "compare it with its blueprint"); Grid design = Machines.of(p, j::breathe), now = still(j, p);
 			List<String> wrong = Verify.differs(design, now); Farm.Needs needs = Farm.needs(design, now); boolean dupers = !Dupers.find(design).isEmpty(); List<BlockPos> chests = marked(j, p);
 			Farm.Facts first = new Farm.Facts(wrong, now.unseen.isEmpty(), needs.dark(), needs.dry(), "", dupers, 0, "", "", now.blind(), needs.inputs()); Farm.Verdict early = Farm.before(first);
 			if (early != null) { ok = true; return keep(p, early, 0, 0, "", 0, 0); }
-			Map<Item, Integer> before = new HashMap<>(); int looked = 0; for (BlockPos c : chests) { Map<Item, Integer> m = look(j, c, now); if (m != null) { looked++; m.forEach((k, v) -> before.merge(k, v, Integer::sum)); } }
+			Map<Item, Integer> before = new HashMap<>(); int looked = 0; Set<Pos> counted = new HashSet<>(); for (BlockPos c : chests) { Map<Item, Integer> m = look(j, c, now); if (m != null) { looked++; counted.add(Machines.pos(c)); counted.add(Machines.pos(Supply.half(c, j.level.getBlockState(c)))); m.forEach((k, v) -> before.merge(k, v, Integer::sum)); } }
 			if (!j.feet().equals(stand)) j.reach(stand);
 			long started = j.age; String line = lines(now, design); var at = j.mc.player.position();
-			sim = Machines.simulate(now, SimRun.Want.of(24000, 12).at(at.x, at.y, at.z).in(j.level.dimension().identifier().getPath())); Machines.Running mine = sim;
-			j.say("check farm", "work out what it should give"); j.until(() -> mine.report().isDone(), 20 * 20); SimRun.Report r = sim.report().isDone() && !sim.report().isCompletedExceptionally() ? sim.report().join() : null;
-			double plants = Yield.perHour(design).values().stream().mapToDouble(d -> d).sum(), expect = r != null && r.judged() && r.all() > 0 ? r.all() : plants; String from = r != null && r.judged() && r.all() > 0 ? "the simulator" : plants > 0 ? "the plants alone" : "";
-			Farm.Facts f = new Farm.Facts(wrong, true, needs.dark(), needs.dry(), line, false, expect, from, looked == 0 ? "" : "the marked chests", now.blind(), needs.inputs());
-			int seconds = Farm.watch(expect); j.say("check farm", "watch it for " + seconds + " s" + (from.isEmpty() ? "" : ", about " + Math.round(expect) + " per hour expected")); Map<Pos, Integer> moves = watch(j, now, seconds * 20);
-			Map<Item, Integer> after = new HashMap<>(); int again = 0; double used = 0, room = 0;
-			for (BlockPos c : chests) { Map<Item, Integer> m = look(j, c, now); if (m == null) continue; again++; for (var e : m.entrySet()) { after.merge(e.getKey(), e.getValue(), Integer::sum); used += e.getValue(); } room += slots(j, c) * 64; }
+			sim = Machines.simulate(now, SimRun.Want.of(24000, 12).asItStands().at(at.x, at.y, at.z).in(j.level.dimension().identifier().getPath())); Machines.Running mine = sim;
+			j.say("check farm", "work out what it should give"); j.until(() -> mine.report().isDone(), 20 * 20); SimRun.Report r = sim.report().isDone() && !sim.report().isCompletedExceptionally() ? sim.report().join() : null; sim.off();
+			boolean told = r != null && r.judged(); double all = told ? r.all() : 0, into = !told ? 0 : looked == 0 ? all : r.into(counted); Farm.Played played = told ? new Farm.Played(all, into, r.mobs(), r.ended().equals("ran")) : null;
+			double plants = Yield.perHour(design).values().stream().mapToDouble(d -> d).sum(), expect = all > 0 ? into : plants; String from = into > 0 ? Farm.SIMULATOR : all <= 0 && plants > 0 ? Farm.PLANTS : "";
+			Farm.Facts f = new Farm.Facts(wrong, true, needs.dark(), needs.dry(), line, false, expect, from, looked == 0 ? "" : "the marked chests", now.blind(), needs.inputs(), all > 0 ? r.quiet() / 20.0 : -1); // a run that gives nothing at all is no quiet stretch
+			int seconds = Math.max(Farm.watch(expect, f.quiet()), from.equals(Farm.PLANTS) ? 300 : 0); j.say("check farm", "watch it for " + seconds + " s" + (from.isEmpty() ? "" : ", about " + Math.round(expect) + " per hour expected")); Map<Pos, Integer> moves = watch(j, now, seconds * 20);
+			Map<Item, Integer> after = new HashMap<>(); int again = 0; double used = 0, room = 0; boolean full = true;
+			for (BlockPos c : chests) { Map<Item, Integer> m = look(j, c, null); if (m == null) continue; again++; int stacks = 0; for (var e : m.entrySet()) { after.merge(e.getKey(), e.getValue(), Integer::sum); used += e.getValue(); stacks += Math.ceilDiv(e.getValue(), new ItemStack(e.getKey()).getMaxStackSize()); } room += slots(j, c) * 64; full &= stacks >= slots(j, c); }
 			int real = (int) Math.max(1, (j.age - started) / 20); if (looked > 0 && again < looked) return keep(p, new Farm.Verdict(Farm.Kind.CANNOT, 0, "", "cannot judge: a chest could be opened before but not afterwards"), real, expect, "", used, room);
 			double got = 0; String most = ""; int top = 0; for (var e : after.entrySet()) { int n = e.getValue() - before.getOrDefault(e.getKey(), 0); if (n <= 0) continue; got += n; if (n > top) { top = n; most = BlueprintAccounting.id(e.getKey()); } }
-			Farm.Verdict v = Farm.judge(f, real, got, moves.values().stream().anyMatch(n -> n > 0)); ok = v.kind() != Farm.Kind.CANNOT;
-			if (r != null && r.judged() && r.all() == 0 && v.kind() == Farm.Kind.NOTHING) v = new Farm.Verdict(v.kind(), 0, v.suspect(), v.text() + ". The simulator gets nothing out of it either");
+			boolean less = before.entrySet().stream().anyMatch(e -> after.getOrDefault(e.getKey(), 0) < e.getValue());
+			Farm.Verdict v = Farm.judge(f, real, got, moves.values().stream().anyMatch(n -> n > 0)); if (got <= 0) v = Farm.settle(f, v, played, looked == 0 ? "" : full ? "the marked chests are full" : less ? "something takes items out of the marked chests" : ""); ok = v.kind() != Farm.Kind.CANNOT;
 			return keep(p, v, real, expect, most, used, room);
 		} catch (IllegalArgumentException e) { return cannot(e.getMessage()); }
 		finally { if (sim != null) sim.off(); timed.end(ok, 1, 0, j.age); }
@@ -81,9 +89,9 @@ final class Commission {
 		List<BlockPos> l = new ArrayList<>(); for (BlockPos c : j.pr().supplies) if (c.getX() >= lo.getX() - 2 && c.getX() <= hi.getX() + 2 && c.getY() >= lo.getY() - 2 && c.getY() <= hi.getY() + 2 && c.getZ() >= lo.getZ() - 2 && c.getZ() <= hi.getZ() + 2) l.add(c);
 		BlockPos me = j.feet(); l.sort(Comparator.comparingDouble(c -> c.distSqr(me))); return l;
 	}
-	/** Opens a marked chest and notes what is in it, also for the trace. Null: it could not be opened. */
+	/** Opens a marked chest and notes what is in it, also in the copy (null: not there). Null: it could not be opened. */
 	private static Map<Item, Integer> look(Printer.Job j, BlockPos c, Grid now) {
-		if (!j.level.hasChunkAt(c)) return null; Map<Item, Integer> m = j.supply.inspectStock(c); if (m == null) return null;
+		if (!j.level.hasChunkAt(c)) return null; Map<Item, Integer> m = j.supply.inspectStock(c); if (m == null || now == null) return m;
 		BlockPos half = Supply.half(c, j.level.getBlockState(c)); int each = 27, slot = 0; List<Grid.Stack> a = new ArrayList<>(), b = new ArrayList<>();
 		for (var e : m.entrySet()) { int max = new ItemStack(e.getKey()).getMaxStackSize(); for (int n = e.getValue(); n > 0; n -= max, slot++) (slot < each ? a : b).add(new Grid.Stack(slot % each, BlueprintAccounting.id(e.getKey()), Math.min(n, max))); }
 		now.contents.put(Machines.pos(c), a); if (!half.equals(c)) now.contents.put(Machines.pos(half), b); return m;
@@ -114,12 +122,13 @@ final class Commission {
 		if (j.home == null) j.home = j.feet();
 		int secs = Math.clamp(seconds, 20, 900); Machines.Running sim = null;
 		try {
-			Grid design = Machines.of(p, j::breathe), now = Machines.now(j.level, p, j::breathe); if (!now.unseen.isEmpty()) return unknown("part of it is not loaded");
+			Grid design = Machines.of(p, j::breathe), now = still(j, p); if (!now.unseen.isEmpty()) return unknown("part of it is not loaded");
 			if (!Dupers.find(design).isEmpty()) return unknown("it holds a duper: " + Dupers.SAYS);
 			List<String> wrong = Verify.differs(design, now); if (!wrong.isEmpty()) return new Parts(false, "not built right yet: " + String.join("; ", wrong.subList(0, Math.min(3, wrong.size()))) + (wrong.size() > 3 ? " and " + (wrong.size() - 3) + " more" : ""));
 			var at = j.mc.player.position(); Machines.Running mine = sim = Machines.simulate(now, SimRun.Want.of(Math.max(secs * 20, 12000), 30).at(at.x, at.y, at.z).in(j.level.dimension().identifier().getPath()));
 			j.say("check parts", "watch every part for " + secs + " s"); Map<Pos, Integer> seen = watch(j, now, secs * 20); j.until(() -> mine.report().isDone(), 20 * 40); if (!sim.report().isDone() || sim.report().isCompletedExceptionally()) return unknown("the simulator did not finish");
-			SimRun.Report r = sim.report().join(); if (!r.judged()) return unknown(r.why()); Verify.Result v = Verify.compare(now, r.moves(), r.ticks(), seen, secs * 20L); return new Parts(v.ok(), (v.ok() == null ? "cannot judge: " : v.ok() ? "moves as designed: " : "does not move as designed: ") + v.says());
+			SimRun.Report r = sim.report().join(); if (!r.judged()) return unknown(r.why()); Verify.Result v = Verify.compare(now, r.moves(), r.ticks(), seen, secs * 20L);
+			String other = v.ok() == Boolean.FALSE ? Verify.outside(design, r.mobs()) : ""; if (!other.isEmpty()) return unknown(other + ". Seen: " + v.says()); return new Parts(v.ok(), (v.ok() == null ? "cannot judge: " : v.ok() ? "moves as designed: " : "does not move as designed: ") + v.says());
 		} catch (IllegalArgumentException e) { return unknown(e.getMessage()); }
 		finally { if (sim != null) sim.off(); }
 	}

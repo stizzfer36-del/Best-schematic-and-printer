@@ -19,6 +19,8 @@ public final class Farm {
 	}
 	/** As from: the growth model. It says what grows at most, not when it is harvested, so less than that is no fault. */
 	public static final String PLANTS = "the plants alone";
+	/** As from: a run of the copied farm. Only this says that something should have come out by now. */
+	public static final String SIMULATOR = "the simulator";
 
 	/** Longest and shortest time to watch, in seconds. */
 	public static final int MOST = 900, LEAST = 45;
@@ -52,6 +54,22 @@ public final class Farm {
 		}
 		if (!f.from.isEmpty() && !f.from.equals(PLANTS) && expect >= 12 && items < expect / 3 && seconds >= 2 * f.quiet) { List<String> s = suspects(f); return new Verdict(Kind.SLOW, rate, s.isEmpty() ? "" : s.getFirst(), "works, " + round(rate) + " per hour, far below the " + round(f.perHour) + " " + f.from + " gives" + (s.isEmpty() ? "" : ", first suspect: " + s.getFirst())); }
 		return new Verdict(Kind.WORKS, rate, "", "works, " + round(rate) + " per hour" + (f.from.isEmpty() ? "" : " (" + f.from + ": " + (f.from.equals(PLANTS) ? "at most " : "") + round(f.perHour) + ")") + (items < 10 ? ", counted from few items" : ""));
+	}
+	/** What the simulated run gave: per hour into all chests, per hour into those that are counted, how many mobs came by themselves, and whether it was played to its end. */
+	public record Played(double all, double counted, int mobs, boolean whole) {}
+	/**
+	 * A second look at "gives nothing", because a farm that works must never be called broken. That verdict stays only when the simulator says that something should have come into the
+	 * counted chests by now, or when a whole run gives nothing either and something is wrong with it. played: null when there was no run that counts. chests: what makes counting useless, or "".
+	 */
+	public static Verdict settle(Facts f, Verdict v, Played played, String chests) {
+		if (f.output.isEmpty() || v.kind != Kind.NOTHING && v.kind != Kind.CANNOT) return v;
+		String look = v.suspect.isEmpty() ? "" : ". Look at: " + v.suspect;
+		if (!chests.isEmpty()) return cannot("nothing was counted, but " + chests + look);
+		if (played != null && played.counted < played.all * .99) return cannot("nothing came into the marked chests, but in the simulator items come into others too; mark all of them" + look);
+		if (v.kind == Kind.CANNOT) return v;
+		if (played != null && played.mobs > 0) return cannot("nothing came out, but whether mobs come depends on what is round it: dark caves, the difficulty, where you stand" + look);
+		if (played != null && played.whole && played.all <= 0) return new Verdict(v.kind, 0, v.suspect, v.text + ". The simulator gets nothing out of it either");
+		return f.from.equals(SIMULATOR) ? v : cannot("nothing came out, and no simulated run says that something should have" + look);
 	}
 	/** In the order somebody would look: power, water, the item line, what it is fed with, blocks nobody can judge. */
 	static List<String> suspects(Facts f) { List<String> l = new ArrayList<>(f.dark); l.addAll(f.dry); if (!f.line.isEmpty()) l.add(f.line); if (!f.blind.isEmpty()) l.add("a block that cannot be judged: " + f.blind.getFirst()); return l; }

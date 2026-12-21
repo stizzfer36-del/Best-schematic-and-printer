@@ -11,6 +11,8 @@ public final class SimRun {
 	public record Want(int ticks, double seconds, long seed, double[] player, boolean grown, boolean night, String dimension) {
 		public static Want of(int ticks, double seconds) { return new Want(ticks, seconds, 1, null, true, false, "overworld"); }
 		public Want at(double x, double y, double z) { return new Want(ticks, seconds, seed, new double[]{x, y, z}, grown, night, dimension); }
+		/** Plants begin at the age they have in the copy: for the question what this very farm does next. */
+		public Want asItStands() { return new Want(ticks, seconds, seed, player, false, night, dimension); }
 		public Want in(String dimension) { return new Want(ticks, seconds, seed, player, grown, night, dimension); }
 	}
 	/**
@@ -22,7 +24,6 @@ public final class SimRun {
 		/** Items per hour into these containers only, both halves of a double chest each with its own place. */
 		public double into(Collection<Pos> some) { return new HashSet<>(some).stream().mapToDouble(p -> into.getOrDefault(p, 0.0)).sum(); }
 		public double all() { return perHour.values().stream().mapToDouble(d -> d).sum(); }
-		public double share() { return ticks / 72000.0; }
 	}
 
 	/** Is this part of a machine on? The same question is asked of the real world, tick by tick, so that both counts mean the same. */

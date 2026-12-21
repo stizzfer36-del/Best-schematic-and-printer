@@ -1,6 +1,5 @@
 package blueprint.mod.core.machine;
 
-import blueprint.mod.core.Cell;
 import blueprint.mod.core.machine.sim.*;
 import java.util.*;
 
@@ -21,8 +20,6 @@ public final class Grid {
 	public final Set<Pos> unseen = new HashSet<>();
 	private final Map<String, String> facts = new TreeMap<>();
 
-	public static Pos pos(Cell c) { return new Pos(c.x(), c.y(), c.z()); }
-	public static Cell cell(Pos p) { return new Cell(p.x(), p.y(), p.z()); }
 	public static String say(Pos p) { return p.x() + " " + p.y() + " " + p.z(); }
 
 	private static final Map<String, BlockState> READ = new java.util.concurrent.ConcurrentHashMap<>();

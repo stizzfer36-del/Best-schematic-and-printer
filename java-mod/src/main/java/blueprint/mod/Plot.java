@@ -70,6 +70,7 @@ final class Plot {
 	/** Puts the blueprint there. Null when done, else why not. Only on the game thread, and only on the player's word. */
 	static String apply(Placement p, Option o) {
 		if (BlueprintMod.printer.building(p)) return "it is being built right now: stop first";
+		if (Workflow.active() && p == BlueprintMod.placement) return "the market workflow is building it: stop that first";
 		if (p.partA != null && p.partB != null) return "only a part of it is chosen, and that part is fixed in the world: take the choice off first";
 		p.origin = o.origin;
 		p.rotation = o.rotation;

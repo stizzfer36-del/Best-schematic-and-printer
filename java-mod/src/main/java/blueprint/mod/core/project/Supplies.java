@@ -195,28 +195,6 @@ public final class Supplies {
 		}
 		return m;
 	}
-	/** How many come out of one craft, by the kind of block, for recipes whose book does not say. */
-	public static int yields(String id) {
-		String n = id.replace("minecraft:", "");
-		for (var e : YIELD.entrySet()) if (n.endsWith(e.getKey())) return e.getValue();
-		return 1;
-	}
-	private static final Map<String, Integer> YIELD = new LinkedHashMap<>();
-	static {
-		YIELD.put("_fence_gate", 1);
-		YIELD.put("_slab", 6);
-		YIELD.put("_stairs", 4);
-		YIELD.put("_wall", 6);
-		YIELD.put("_fence", 3);
-		YIELD.put("_trapdoor", 2);
-		YIELD.put("_door", 3);
-		YIELD.put("_sign", 3);
-		YIELD.put("glass_pane", 16);
-		YIELD.put("iron_bars", 16);
-		YIELD.put("_planks", 4);
-		YIELD.put("ladder", 3);
-		YIELD.put("scaffolding", 6);
-	}
 	/** "12 slime block, 3 quartz". */
 	public static String list(Map<String, Integer> m) {
 		StringJoiner j = new StringJoiner(", ");
