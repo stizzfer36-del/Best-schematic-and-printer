@@ -14,8 +14,10 @@ public final class Auction {
 	static final List<String> CMDS = List.of("ah", "auctionhouse", "auction", "auctions");
 	/** The step of a way that sorts the open page cheapest first. */
 	static final String SORT = "sort cheapest";
-	/** Pages read per search: sorted, the cheap ones are on the first pages. */
-	static final int PAGES = 10;
+	/** Pages read per search when the list is surely sorted cheapest first: the first three pages hold the cheapest offers. */
+	static final int PAGES = 3;
+	/** Pages read per search when the sort could not be confirmed cheapest first (or the button does nothing): read further. */
+	static final int PAGES_UNSORTED = 10;
 	private static final String[] LOW = {"lowest price", "lowest", "cheapest", "low to high", "low high", "price ascending", "ascending", "price up", "niedrigster", "niedrigste", "günstigste", "günstigster", "aufsteigend", "croissant", "moins cher", "plus bas", "más bajo", "mas bajo", "más barato", "ascendente", "più basso", "crescente", "laagste", "goedkoopste", "najtańsze", "najniższa", "rosnąco", "en ucuz", "en düşük"},
 		HIGH = {"highest", "most expensive", "high to low", "high low", "descending", "price down", "höchster", "höchste", "teuerste", "absteigend", "décroissant", "plus cher", "más alto", "mas alto", "más caro", "descendente", "più alto", "decrescente", "hoogste", "duurste", "najdroższe", "najwyższa", "malejąco", "en pahalı", "en yüksek"},
 		OTHER = {"newest", "oldest", "recent", "recently", "latest", "ending", "ending soon", "ends soon", "time left", "alphabetical", "a z", "z a", "amount", "quantity", "neueste", "älteste", "récent", "récents", "reciente", "recientes", "recente", "nieuwste", "najnowsze"},
@@ -66,7 +68,7 @@ public final class Auction {
 		for (int n = 0; n < 8 && v != null && v.open(); n++) {
 			Page p = s.page(v); Slot b = button(p, s.k); if (b == null) { s.note("sort", n == 0 ? "no sort button on \"" + Text.clean(v.title()) + "\", reading the prices as they come" : "the sort button is gone"); return v; }
 			Boolean m = mode(b.item()); boolean up = ascending(p, s.k); String state = Page.say(b.item());
-			if (Boolean.TRUE.equals(m) || m == null && up && p.offers.size() >= 6) { s.k.learn("sort", Page.sign(b.item()), .7); s.note("sort", "cheapest first: \"" + Text.clean(b.item().name()) + "\"" + (m == null ? ", seen by the prices going up" : "")); return v; }
+			if (Boolean.TRUE.equals(m) || m == null && up && p.offers.size() >= 6) { s.cheapest = true; s.k.learn("sort", Page.sign(b.item()), .7); s.note("sort", "cheapest first: \"" + Text.clean(b.item().name()) + "\"" + (m == null ? ", seen by the prices going up" : "")); return v; }
 			if (!states.add(state) && m == null) { s.note("sort", "the sort button went round once and never said lowest price first; reading the prices as they come"); return v; }
 			View w = s.click(p, b); if (w == null) return v; v = w;
 		}
