@@ -26,6 +26,14 @@ public final class Known {
 		if (!NOT_PLAIN.contains(n)) for (String e : ENDS) if (n.endsWith(e)) return Kind.PLAIN;
 		return Kind.UNKNOWN;
 	}
+	/** Blocks that do something by themselves which is not played here. */
+	private static final Set<String> ACTIVE = Set.of("sculk_sensor", "calibrated_sculk_sensor", "sculk_shrieker", "sculk_catalyst", "brewing_stand", "beacon", "conduit", "lectern", "jukebox", "chiseled_bookshelf", "bell", "trial_spawner", "vault", "creaking_heart", "command_block", "chain_command_block", "repeating_command_block",
+			"structure_block", "jigsaw", "big_dripleaf", "powder_snow", "turtle_egg", "sniffer_egg", "frogspawn", "budding_amethyst", "chorus_flower", "lightning_rod", "heavy_core", "end_gateway", "crimson_shelf", "test_block");
+	public static boolean active(String id) { String n = S.shortId(id); return ACTIVE.contains(n) || n.endsWith("copper_chest") || n.endsWith("_shelf") || n.endsWith("golem_statue"); }
+	/** The real shape of a block no list here has; see {@link BlockBehaviors#tell}. top under 0: nothing to bump into. */
+	public static void tell(String id, boolean conductor, double bottom, double top, boolean blockEntity) {
+		BlockBehaviors.tell(id, conductor, top < 0 ? null : bottom <= 0 && top == 1 ? BlockBehavior.FULL : new double[]{bottom, top}, top == 1, blockEntity);
+	}
 	/** Makes sure that the special blocks are signed in before the first question. */
 	static { new TickWorld(0); }
 }

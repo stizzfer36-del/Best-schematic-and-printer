@@ -116,7 +116,7 @@ public final class TickWorld {
 	public Map<String, Integer> container(Pos p) { SimContainer c = containers.get(p); return c == null ? Map.of() : c.asMap(); }
 	public SimContainer containerAt(Pos p) { return containers.get(p); }
 	/** The other half of a double chest, or null. */
-	Pos otherHalf(Pos p) {
+	public Pos otherHalf(Pos p) {
 		BlockState s = get(p);
 		String t = s.get("type");
 		if (!S.is(s, "chest") && !S.is(s, "trapped_chest") && !s.shortName().endsWith("copper_chest") || t == null || t.equals("single")) return null;
@@ -143,6 +143,14 @@ public final class TickWorld {
 
 	/** Puts items into a container; returns how many did not fit. */
 	public int insert(Pos p, String item, int count) { SimContainer c = containers.get(p); return c == null ? count : c.add(item, count); }
+
+	/** Puts items into one slot of whatever holds items here: container, furnace or crafter. */
+	public void fill(Pos p, int slot, String id, int count) {
+		SimContainer c = containers.get(p); BlockState s = get(p);
+		if (c != null) { if (slot >= 0 && slot < c.size()) c.put(slot, id, count); }
+		else if (MachineWorld.isFurnace(s) && slot >= 0 && slot < 3) MachineWorld.of(this).furnace(this, p).set(this, p, slot, id, count);
+		else if (S.is(s, "crafter") && slot >= 0 && slot < 9) MachineWorld.of(this).crafter(this, p).set(this, p, slot, id, count);
+	}
 
 	/** Redstone level at a component or block: a dust's power, a comparator's output, a source's output, else the level it is powered at. */
 	public int power(Pos p) {
