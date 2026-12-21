@@ -314,13 +314,6 @@ final class Projects {
  }
 
  // ---- the furnace, left alone while something else is done ----
- /** The furnace the last load went into: its own, or one it put down earlier. */
- private static BlockPos furnace(Printer.Job j){
-  BlockPos at=j.feet(),best=null;
-  for(var p:BlockPos.betweenClosed(at.offset(-5,-3,-5),at.offset(5,3,5)))
-   if(j.level.getBlockState(p).is(Blocks.FURNACE)&&(j.survival.stations.contains(p)||Gather.ours.contains(p))&&(best==null||p.distSqr(at)<best.distSqr(at)))best=p.immutable();
-  return best;
- }
  /** Takes out what is done, and what is not. False: it could not be opened. Survival.take() does the same for a furnace that was loaded in the same job; here another job loaded it, perhaps before a restart. */
  private static boolean collect(Printer.Job j,BlockPos f,Item result){
   if(dist(j.feet(),f)>16&&!travel(j,f,12))return false;
@@ -343,25 +336,26 @@ final class Projects {
   j.survival.active=true;j.gather.busy=true;
   try{
    if(w.phase==1){
-    BlockPos f=pos(w.place);int had=j.count(t.item);
-    boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
-    if(!gone&&!collect(j,f,t.item))return "cannot get at the furnace at "+f.toShortString();
-    j.until(()->j.count(t.item)>had,10);
-    int got=j.count(t.item)-had;
-    w.phase=0;w.place="";w.gained+=got;w.rounds=got>0?0:w.rounds+1;
+    int got=0;
+    for(String at=w.place;!at.isEmpty();w.place=at){ // several for a big load
+     int cut=at.indexOf('/');BlockPos f=pos(cut<0?at:at.substring(0,cut));int had=j.count(t.item);
+     boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
+     if(!gone&&!collect(j,f,t.item))return "cannot get at the furnace at "+f.toShortString();
+     j.until(()->j.count(t.item)>had,10);
+     got+=j.count(t.item)-had;w.gained+=j.count(t.item)-had;
+     at=cut<0?"":at.substring(cut+1);
+    }
+    w.phase=0;w.place="";w.rounds=got>0?0:w.rounds+1;
     if(w.rounds>2){w.rounds=0;return "the furnace gave nothing three times";}
    }
    int want=job?t.amount-w.gained:t.goal-j.count(t.item);
    if(want<=0)return DONE;
    if(t.split){
-    int n=Math.min(64,want);
-    if(j.survival.startSmelt(from,t.item,j.count(t.item)+n)){
-     BlockPos f=furnace(j);
-     if(f!=null){
-      w.phase=1;w.place=text(f);
-      t.wait=Wait.time(System.currentTimeMillis()+n*10_000L+1500,"the furnace ("+n+" "+BlueprintAccounting.name(t.item)+")");
-      return WAITS;
-     }
+    int n=Math.min(64,want),many=j.survival.ovens.start(from,t.item,j.count(t.item)+want,false);
+    if(many>0||many==0&&j.survival.startSmelt(from,t.item,j.count(t.item)+n)){
+     w.phase=1;w.place=String.join("/",j.survival.ovens.at().stream().map(Projects::text).toList());
+     t.wait=Wait.time(System.currentTimeMillis()+(long)(j.survival.ovens.seconds()*1000)+1500,"the furnace ("+(many>0?many:n)+" "+BlueprintAccounting.name(t.item)+")");
+     return WAITS;
     }
    }
    int before=j.count(t.item),target=before+want;
