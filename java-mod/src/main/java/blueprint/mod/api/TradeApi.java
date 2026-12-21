@@ -18,4 +18,6 @@ public interface TradeApi extends MarketReads {
 	Result order(String item, int amount, double priceEach);
 	/** Offers one ordinary stack of this in the auction house. Only what nobody needs. price: for the whole stack. */
 	Result list(String item, double price);
+	/** The same for something out of surplus(), at a price just below what stands there, worked out from the pages that were seen. item: "" for what brings most. count: the stack that is put up. */
+	Result sellSurplus(String item);
 }

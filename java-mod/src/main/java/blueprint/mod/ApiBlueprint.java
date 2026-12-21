@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.api.BlueprintApi;
 import blueprint.mod.api.PluginValues.Result;
 import blueprint.mod.api.WorkflowActions.Position;
+import blueprint.mod.core.plan.Restore;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -26,20 +27,47 @@ final class ApiBlueprint implements BlueprintApi {
 		if (p == null) return null;
 		int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE};
 		for (BlockPos b : p.world.keySet()) { lo[0] = Math.min(lo[0], b.getX()); lo[1] = Math.min(lo[1], b.getZ()); hi[0] = Math.max(hi[0], b.getX()); hi[1] = Math.max(hi[1], b.getZ()); }
-		String mirror = p.mirror == Mirror.NONE ? "none" : p.mirror == Mirror.FRONT_BACK ? "x" : "z";
-		return new BlueprintView(p.file.getFileName().toString(), p.bp.name, p.bp.format, ApiKit.pos(p.origin), p.rotation.ordinal(), mirror, p.layers.name().toLowerCase(Locale.ROOT), p.layer, p.visible.size(),
+		return new BlueprintView(p.file.getFileName().toString(), p.bp.name, p.bp.format, ApiKit.pos(p.origin), p.rotation.ordinal(), axis(p.mirror), p.layers.name().toLowerCase(Locale.ROOT), p.layer, p.visible.size(),
 			new Position(lo[0], p.minY, lo[1]), new Position(hi[0], p.maxY, hi[1]), p.bp.regions, p.bp.warnings);
 	}
 	@Override public Map<String, Integer> materials() {
 		c.player();
 		Placement p = plan();
-		Map<String, Integer> m = new LinkedHashMap<>();
-		if (p != null) p.materials(c.mc.level).forEach((i, n) -> { if (n > 0) m.merge(ApiKit.id(i), n, Integer::sum); });
-		return Collections.unmodifiableMap(m);
+		if (p == null) return Map.of();
+		if (c.j != null) return Collections.unmodifiableMap(Tally.of(c.j, p));
+		var had = need(c.mc);
+		if (had == null) { // the first time it is asked for a large one there is nothing to go by yet
+			var t = new Tally(c.mc.level, List.of(new Tally.Part("", p, null, null)));
+			while (!t.step(1_000_000_000L)) { }
+			need.put(name(c.mc, p), t.result());
+			had = t.result().getOrDefault("", Map.of());
+		}
+		return Collections.unmodifiableMap(had);
+	}
+	private static final Tally.Kept need = new Tally.Kept();
+	private static long needAsked = -9999;
+	private static String name(net.minecraft.client.Minecraft mc, Placement p) { return System.identityHashCode(mc.level) + "/" + System.identityHashCode(p) + "/" + p.version; }
+	/** Ticks after which it is looked at anew: once a second, less often when it is large. */
+	private static long every(Placement p) { return Math.max(20, p.visible.size() / 1000); }
+	/** What the loaded blueprint still needs, on the game's thread. Null: a large one that is being counted (see count). */
+	static Map<String, Integer> need(net.minecraft.client.Minecraft mc) {
+		Placement p = plan();
+		if (p == null || mc.level == null) return Map.of();
+		needAsked = Mind.now();
+		String name = name(mc, p);
+		if (p.visible.size() <= Tasks.SMALL && (need.get(name) == null || need.age() >= every(p))) need.work(name, 0, () -> new Tally(mc.level, List.of(new Tally.Part("", p, null, null))), 1_000_000_000L);
+		var had = need.get(name);
+		return had == null ? null : had.getOrDefault("", Map.of());
+	}
+	/** Every tick a slice, for a minute after somebody asked. */
+	static void count(net.minecraft.client.Minecraft mc) {
+		Placement p = plan();
+		if (p == null || mc.level == null || p.visible.size() <= Tasks.SMALL || Mind.now() - needAsked > 1200) return;
+		need.work(name(mc, p), every(p), () -> new Tally(mc.level, List.of(new Tally.Part("", p, null, null))), 1_500_000);
 	}
 	@Override public Map<String, Integer> lacking() { return Map.copyOf(BlueprintAccounting.deficits(materials(), BlueprintAccounting.bag(c.mc), Map.of())); }
 
-	/** The comparison goes through every block of the blueprint: made once a second at most, for all who ask. */
+	/** The comparison goes through every block of the blueprint: made once a second at most (less often for a large one), for all who ask. */
 	private static EnumMap<Placement.Diff, List<BlockPos>> found;
 	private static Placement foundFor;
 	private static int foundVersion;
@@ -48,7 +76,7 @@ final class ApiBlueprint implements BlueprintApi {
 		c.player();
 		Placement p = plan();
 		if (p == null) return null;
-		if (found == null || foundFor != p || foundVersion != p.version || Mind.now() - foundAt >= 20) {
+		if (found == null || foundFor != p || foundVersion != p.version || Mind.now() - foundAt >= every(p)) {
 			found = p.verify(c.mc.level);
 			foundFor = p;
 			foundVersion = p.version;
@@ -145,12 +173,30 @@ final class ApiBlueprint implements BlueprintApi {
 		return ApiKit.ok(plan().visible.size(), "");
 	}
 	@Override public Result moveTo(Position origin) { BlockPos o = ApiKit.at(origin); return change(p -> p.origin = o); }
+	private static String axis(Mirror m) { return m == Mirror.NONE ? "none" : m == Mirror.FRONT_BACK ? "x" : "z"; }
+	private static Mirror mirrored(String axis) {
+		return switch (axis == null ? "none" : axis.toLowerCase(Locale.ROOT)) { case "none" -> Mirror.NONE; case "x" -> Mirror.FRONT_BACK; case "z" -> Mirror.LEFT_RIGHT; default -> throw new IllegalArgumentException("none, x or z, not " + axis); };
+	}
+	@Override public List<SiteView> compareSites(int radius, int most) {
+		Printer.Job j = c.act();
+		ApiKit.in(radius, 0, 96, "radius");
+		ApiKit.in(most, 1, 32, "most");
+		if (plan() == null) return List.of();
+		return Site.options(j, plan(), radius, most).stream().map(o -> new SiteView(ApiKit.pos(o.origin()), o.rotation().ordinal(), axis(o.mirror()), o.seconds(), o.why(), o.warning(), o.present())).toList();
+	}
+	@Override public Result useSite(SiteView site) {
+		if (site == null) throw new IllegalArgumentException("a site is missing");
+		var to = new Site.Option(ApiKit.at(site.origin()), Rotation.values()[ApiKit.in(site.rotation(), 0, 3, "rotation")], mirrored(site.mirror()), site.seconds(), site.why(), site.warning(), site.present(), null);
+		String no = plan() == null ? "no blueprint is loaded" : fixed();
+		if (no == null) no = Site.apply(plan(), to);
+		return no != null ? ApiKit.no(no) : ApiKit.ok(plan().visible.size(), "");
+	}
 	@Override public Result rotate(int quarterTurns) {
 		int n = Math.floorMod(quarterTurns, 4);
 		return change(p -> { for (int i = 0; i < n; i++) p.rotation = p.rotation.getRotated(Rotation.CLOCKWISE_90); });
 	}
 	@Override public Result mirror(String axis) {
-		Mirror m = switch (axis == null ? "none" : axis.toLowerCase(Locale.ROOT)) { case "none" -> Mirror.NONE; case "x" -> Mirror.FRONT_BACK; case "z" -> Mirror.LEFT_RIGHT; default -> throw new IllegalArgumentException("none, x or z, not " + axis); };
+		Mirror m = mirrored(axis);
 		return change(p -> p.mirror = m);
 	}
 	@Override public Result layers(String mode, int layer) {
@@ -185,7 +231,22 @@ final class ApiBlueprint implements BlueprintApi {
 			end = j.build();
 		}
 		j.releaseAll();
-		return new Result(end.equals("complete") || end.startsWith("Planted "), j.pr().placed - before, end);
+		return new Result(end.startsWith("complete") || end.startsWith("Planted "), j.pr().placed - before, end);
+	}
+	private Repair.Bill bill(Printer.Job j, boolean extras) { return Repair.bill(j.level, plan(), extras, s -> j.mc.player.isCreative() || !s.requiresCorrectToolForDrops() || j.miner.pick.tool(s) >= 0, j::breathe); }
+	@Override public DamageView damage(boolean extras) {
+		Printer.Job j = c.act();
+		if (plan() == null) return new DamageView(0, 0, 0, 0, 0, Map.of(), Map.of());
+		var b = bill(j, extras);
+		Map<String, Integer> needs = new LinkedHashMap<>();
+		b.needs().forEach((i, n) -> needs.merge(ApiKit.id(i), n, Integer::sum));
+		return new DamageView(b.count(Restore.Fix.PLACE), b.count(Restore.Fix.SET), b.count(Restore.Fix.REPLACE), b.count(Restore.Fix.CLEAR), b.count(Restore.Fix.UNSEEN), b.left(), needs);
+	}
+	@Override public Result repair(boolean extras) {
+		Printer.Job j = c.act();
+		j.repair = true;
+		j.extras = extras;
+		try { return build(false); } finally { j.repair = j.extras = false; }
 	}
 	@Override public Result prepareGround() {
 		Printer.Job j = c.act();

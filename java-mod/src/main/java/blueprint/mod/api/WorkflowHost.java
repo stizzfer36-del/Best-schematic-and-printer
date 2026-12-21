@@ -60,5 +60,6 @@ public interface WorkflowHost {
 	default BlueprintEdits blueprints() { throw new UnsupportedOperationException(); }
 	default PredictApi predict() { throw new UnsupportedOperationException(); }
 	default MemoryApi memory() { throw new UnsupportedOperationException(); }
+	default FarmReads farms() { throw new UnsupportedOperationException(); }
 	default RunControl control() { throw new UnsupportedOperationException(); }
 }

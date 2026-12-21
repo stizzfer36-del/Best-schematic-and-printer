@@ -22,6 +22,8 @@ public final class Project {
 	public double asked, had;
 	/** What it cannot get by itself, as counted the last time supplies were planned. */
 	public Map<String, Integer> shortage = new LinkedHashMap<>();
+	/** What each blueprint still took when it could last be seen whole, by its Spot.key(): for when it is too far away to look. */
+	public Map<String, Map<String, Integer>> bills = new LinkedHashMap<>();
 	public long created;
 	/** One job of the player's own queue: kept strictly in the queue's order. */
 	public boolean plain;
@@ -63,6 +65,14 @@ public final class Project {
 		return "";
 	}
 	static final String NEEDS = "needs ";
+	/** Jobs that only look; what they say is the result the player waits for. */
+	private static final Set<String> LOOKS = Set.of("COMMISSION", "PARTS", "CHECK");
+	/** What the last of them found out, or nothing. */
+	public String found() {
+		String s = "";
+		for (Work w : works) if (w.state == State.DONE && LOOKS.contains(w.kind) && !w.reason.isEmpty()) s = w.reason;
+		return s;
+	}
 	/** Money it may still use. */
 	public double room() { return Math.max(0, budget + earned - spent - pending); }
 	/** All jobs that cannot go on before this one, near and far. */
@@ -245,6 +255,8 @@ public final class Project {
 		if (works == null) works = new ArrayList<>();
 		if (spots == null) spots = new ArrayList<>();
 		if (shortage == null) shortage = new LinkedHashMap<>();
+		if (bills == null) bills = new LinkedHashMap<>();
+		bills.values().removeIf(Objects::isNull);
 		works.removeIf(Objects::isNull);
 		spots.removeIf(Objects::isNull);
 		works.forEach(Work::mend);

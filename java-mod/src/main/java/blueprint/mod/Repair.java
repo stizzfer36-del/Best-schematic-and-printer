@@ -112,5 +112,7 @@ final class Repair {
 		if (lack > 0 && i != Items.AIR && !Steps.fills(now, want)) m.merge(i, lack, Integer::sum);
 		if (Steps.wet(want) && !Steps.wet(now)) m.merge(Items.WATER_BUCKET, 1, Integer::sum);
 		if (Steps.filled(want)) m.merge(Steps.fillBucket(want), 1, Integer::sum);
+		if (want.is(Blocks.FARMLAND)) m.put(Items.IRON_HOE, 1); // any hoe or shovel will do
+		if (want.is(Blocks.DIRT_PATH)) m.put(Items.IRON_SHOVEL, 1);
 	}
 }

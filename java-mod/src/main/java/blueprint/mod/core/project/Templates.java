@@ -88,13 +88,39 @@ public final class Templates {
 		return p;
 	}
 
-	/** Compares, gets what the repair takes, puts it in, and compares again. */
-	public static Project restore(String id, Spot build) {
+	/** Compares, gets what the repair takes, takes out what is wrong, puts in what is missing, and compares again. extras: what stands in the blueprint's own air goes too. */
+	public static Project restore(String id, Spot build, boolean extras) {
 		Project p = new Project(id, "RESTORE", "Restore " + build);
 		p.spots.add(build);
 		String look = p.add("look", "CHECK", "0", 0).label("See what is damaged").at(build.origin).outside().seconds(20).id;
 		String last = build(p, 0, stage(p, 0, look));
+		p.get(last).repair(extras);
 		p.add("proof", "CHECK", "0", 1).label("Compare once more").after(last).at(build.origin).outside().seconds(10).most(2);
+		for (Work w : p.works) w.extras = extras; // the comparisons count them too then
+		return p;
+	}
+
+	/** Looks at a farm or a machine that stands already. kind: COMMISSION or PARTS. */
+	public static Project look(String id, Spot build, String kind) {
+		Project p = new Project(id, "TRYOUT", "Try out " + build);
+		p.spots.add(build);
+		p.works.add(tryOut("try0", 0, build, kind));
+		return p;
+	}
+	private static Work tryOut(String id, int spot, Spot build, String kind) {
+		return new Work(id, kind, "" + spot, 0).label((kind.equals("PARTS") ? "See whether every part moves in " : "See what comes out of ") + build).at(build.origin).seconds(kind.equals("PARTS") ? 180 : 400).outside().most(2);
+	}
+	/** After this build of a farm or a machine: does it work? Once for each build; nothing waits for the answer. */
+	public static void tryOut(Project p, Work build, String kind) {
+		List<Integer> l = spots(build);
+		if (l.isEmpty() || l.getFirst() >= p.spots.size() || p.get("try-" + build.id) != null) return;
+		p.add(tryOut("try-" + build.id, l.getFirst(), p.spots.get(l.getFirst()), kind).after(build.id));
+	}
+	/** The same farm once more, at another place. It is tried out like every farm, and only that measurement says whether a third one would pay. */
+	public static Project module(String id, Facts f, Spot build) {
+		Project p = new Project(id, "MODULE", "One more " + build);
+		p.spots.add(build);
+		build(p, 0, stage(p, 0, equip(p, f, 2)));
 		return p;
 	}
 

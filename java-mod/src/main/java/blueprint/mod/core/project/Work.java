@@ -26,6 +26,8 @@ public final class Work {
 	public boolean optional;
 	/** Something that can be true already or become untrue again (supplies, tools): looked at once more after a restart. */
 	public boolean recheck;
+	/** Only for a BUILD. repair: wrong blocks are taken out first. extras: also what stands in the blueprint's own air. */
+	public boolean repair, extras;
 	/** Seconds of the player's time, and seconds it then goes on by itself. */
 	public double seconds, alone;
 	/** The job it was made by, when a job was split up. */
@@ -55,6 +57,7 @@ public final class Work {
 	public Work outside() { exposed = true; return this; }
 	public Work optional() { optional = true; return this; }
 	public Work recheck() { recheck = true; return this; }
+	public Work repair(boolean extras) { repair = true; this.extras = extras; return this; }
 	public Work total() { total = true; return this; }
 	public Work seconds(double s) { seconds = s; return this; }
 	public Work alone(double s) { alone = s; return this; }

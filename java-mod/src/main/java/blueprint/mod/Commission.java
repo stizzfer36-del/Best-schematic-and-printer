@@ -7,6 +7,8 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 
 /**
  * Errands for a finished farm: does it work and what does it give, does every part move as designed, where do its items get stuck, what holds it back.
@@ -20,9 +22,28 @@ final class Commission {
 	/** The same farm at the same place always has the same name. */
 	static String key(Placement p) { return p.bp.name + "@" + p.origin.getX() + "," + p.origin.getY() + "," + p.origin.getZ(); }
 
+	/** Hours between two visits when nobody says otherwise. */
+	static final double AWAY = 24;
+	/** What there is to try out in a blueprint: "COMMISSION" for one that collects something, "PARTS" for a machine that only moves, null for a building. breathe: called often. */
+	static String kind(Placement p, Runnable breathe) {
+		Set<net.minecraft.world.level.block.state.BlockState> told = Collections.newSetFromMap(new IdentityHashMap<>());
+		boolean moves = false, takes = false, holds = false; int n = 0;
+		for (var s : p.world.values()) {
+			if ((++n & 4095) == 0) breathe.run();
+			if (!told.add(s)) continue;
+			var b = s.getBlock();
+			moves |= b instanceof PistonBaseBlock || b instanceof ObserverBlock || b instanceof DispenserBlock || b instanceof CrafterBlock || b instanceof DiodeBlock || b == Blocks.POWERED_RAIL;
+			takes |= b instanceof HopperBlock;
+			holds |= Supply.chest(s);
+		}
+		return takes && (holds || moves) ? "COMMISSION" : moves ? "PARTS" : null;
+	}
+
 	// ---- N15: does it work ----
-	static String run(Printer.Job j, Placement p) {
-		if (p == null || p.world.isEmpty()) return "no blueprint is placed";
+	static String run(Printer.Job j, Placement p) { return p == null || p.world.isEmpty() ? "no blueprint is placed" : p.bp.name + ": " + check(j, p).text(); }
+	private static Farm.Verdict cannot(String why) { return new Farm.Verdict(Farm.Kind.CANNOT, 0, "", "cannot judge: " + why); }
+	/** The same as a verdict: NOT_BUILT and NOTHING name in their text what is missing. */
+	static Farm.Verdict check(Printer.Job j, Placement p) {
 		if (j.home == null) j.home = j.feet();
 		BlockPos stand = j.feet(); Mind.Run timed = Mind.begin("commission", p.bp.name, j.age); Machines.Running sim = null; boolean ok = false;
 		try {
@@ -45,13 +66,14 @@ final class Commission {
 			Farm.Verdict v = Farm.judge(f, real, got, moves.values().stream().anyMatch(n -> n > 0)); ok = v.kind() != Farm.Kind.CANNOT;
 			if (r != null && r.judged() && r.all() == 0 && v.kind() == Farm.Kind.NOTHING) v = new Farm.Verdict(v.kind(), 0, v.suspect(), v.text() + ". The simulator gets nothing out of it either");
 			return keep(p, v, real, expect, most, used, room);
-		} catch (IllegalArgumentException e) { return "cannot judge: " + e.getMessage(); }
+		} catch (IllegalArgumentException e) { return cannot(e.getMessage()); }
 		finally { if (sim != null) sim.off(); timed.end(ok, 1, 0, j.age); }
 	}
-	private static String keep(Placement p, Farm.Verdict v, int seconds, double expect, String item, double used, double room) {
-		Measured.Entry e = new Measured.Entry(); e.farm = key(p); e.at = System.currentTimeMillis(); e.verdict = v.kind().name(); e.text = v.text(); e.perHour = v.perHour(); e.expected = expect; e.seconds = seconds; e.item = item; e.used = used; e.room = room;
+	private static Farm.Verdict keep(Placement p, Farm.Verdict v, int seconds, double expect, String item, double used, double room) {
+		Measured.Entry e = new Measured.Entry(), was = book().get(key(p)); if (v.kind() == Farm.Kind.CANNOT && was != null && was.perHour > 0) return v; // what was measured before stays
+		e.farm = key(p); e.at = System.currentTimeMillis(); e.verdict = v.kind().name(); e.text = v.text(); e.perHour = v.perHour(); e.expected = expect; e.seconds = seconds; e.item = item; e.used = used; e.room = room;
 		try { book().put(e); } catch (IOException x) { BlueprintMod.LOG.warn("farm result not kept: {}", x.getMessage()); }
-		return p.bp.name + ": " + v.text();
+		return v;
 	}
 	/** Marked chests that belong to the build or stand right beside it, nearest first. */
 	private static List<BlockPos> marked(Printer.Job j, Placement p) {
@@ -84,18 +106,21 @@ final class Commission {
 
 	// ---- N14: does every part move as it should ----
 	/** The built farm is played in the simulator and watched for real for the same time; parts that behave differently are named. */
-	static String verify(Printer.Job j, Placement p, int seconds) {
-		if (p == null || p.world.isEmpty()) return "no blueprint is placed";
+	static String verify(Printer.Job j, Placement p, int seconds) { return p == null || p.world.isEmpty() ? "no blueprint is placed" : parts(j, p, seconds).text(); }
+	/** ok null: it cannot be judged. */
+	record Parts(Boolean ok, String text) {}
+	private static Parts unknown(String why) { return new Parts(null, "cannot judge: " + why); }
+	static Parts parts(Printer.Job j, Placement p, int seconds) {
 		if (j.home == null) j.home = j.feet();
 		int secs = Math.clamp(seconds, 20, 900); Machines.Running sim = null;
 		try {
-			Grid design = Machines.of(p, j::breathe), now = Machines.now(j.level, p, j::breathe); if (!now.unseen.isEmpty()) return "cannot judge: part of it is not loaded";
-			if (!Dupers.find(design).isEmpty()) return "cannot judge: it holds a duper: " + Dupers.SAYS;
-			List<String> wrong = Verify.differs(design, now); if (!wrong.isEmpty()) return "not built right yet: " + String.join("; ", wrong.subList(0, Math.min(3, wrong.size()))) + (wrong.size() > 3 ? " and " + (wrong.size() - 3) + " more" : "");
+			Grid design = Machines.of(p, j::breathe), now = Machines.now(j.level, p, j::breathe); if (!now.unseen.isEmpty()) return unknown("part of it is not loaded");
+			if (!Dupers.find(design).isEmpty()) return unknown("it holds a duper: " + Dupers.SAYS);
+			List<String> wrong = Verify.differs(design, now); if (!wrong.isEmpty()) return new Parts(false, "not built right yet: " + String.join("; ", wrong.subList(0, Math.min(3, wrong.size()))) + (wrong.size() > 3 ? " and " + (wrong.size() - 3) + " more" : ""));
 			var at = j.mc.player.position(); Machines.Running mine = sim = Machines.simulate(now, SimRun.Want.of(Math.max(secs * 20, 12000), 30).at(at.x, at.y, at.z).in(j.level.dimension().identifier().getPath()));
-			j.say("check parts", "watch every part for " + secs + " s"); Map<Pos, Integer> seen = watch(j, now, secs * 20); j.until(() -> mine.report().isDone(), 20 * 40); if (!sim.report().isDone() || sim.report().isCompletedExceptionally()) return "cannot judge: the simulator did not finish";
-			SimRun.Report r = sim.report().join(); if (!r.judged()) return "cannot judge: " + r.why(); Verify.Result v = Verify.compare(now, r.moves(), r.ticks(), seen, secs * 20L); return (v.ok() == null ? "cannot judge: " : v.ok() ? "moves as designed: " : "does not move as designed: ") + v.says();
-		} catch (IllegalArgumentException e) { return "cannot judge: " + e.getMessage(); }
+			j.say("check parts", "watch every part for " + secs + " s"); Map<Pos, Integer> seen = watch(j, now, secs * 20); j.until(() -> mine.report().isDone(), 20 * 40); if (!sim.report().isDone() || sim.report().isCompletedExceptionally()) return unknown("the simulator did not finish");
+			SimRun.Report r = sim.report().join(); if (!r.judged()) return unknown(r.why()); Verify.Result v = Verify.compare(now, r.moves(), r.ticks(), seen, secs * 20L); return new Parts(v.ok(), (v.ok() == null ? "cannot judge: " : v.ok() ? "moves as designed: " : "does not move as designed: ") + v.says());
+		} catch (IllegalArgumentException e) { return unknown(e.getMessage()); }
 		finally { if (sim != null) sim.off(); }
 	}
 
@@ -111,9 +136,22 @@ final class Commission {
 	}
 
 	// ---- N17: what holds it back ----
-	/** From the last measurement of this farm and the sales in the book. cost: money for one more module, NaN when not known. away: hours between two visits. Needs no job. */
+	/** What the material of one more would cost by these prices for one (0: none seen), written down with the measurement. Nothing when most of it has no price. */
+	static void cost(Printer.Job j, Placement p, java.util.function.ToDoubleFunction<String> price) {
+		Measured.Entry e = book().get(key(p)); if (e == null) return;
+		Map<Item, Integer> m = new HashMap<>(); int n = 0, all = 0, known = 0; double sum = 0;
+		for (var s : p.world.values()) { if ((++n & 1023) == 0) j.breathe(); Tally.count(m, Blocks.AIR.defaultBlockState(), s); }
+		for (var x : m.entrySet()) { all += x.getValue(); double each = price.applyAsDouble(BlueprintAccounting.id(x.getKey())); if (each > 0) { known += x.getValue(); sum += each * x.getValue(); } }
+		e.cost = all > 0 && known >= .9 * all ? sum * all / known : 0;
+		try { book().put(e); } catch (IOException x) { BlueprintMod.LOG.warn("farm result not kept: {}", x.getMessage()); }
+	}
+	/** All farms measured in this world, one line each, the latest first. */
+	static List<String> known() {
+		return book().all().stream().sorted(Comparator.comparingLong((Measured.Entry e) -> -e.at)).map(e -> e.farm + ": " + e.text).toList();
+	}
+	/** From the last measurement of this farm and the sales in the book. cost: money for one more module, NaN for what was worked out from the prices, if that is known. away: hours between two visits. Needs no job. */
 	static Scale.Answer scale(Placement p, String item, double cost, double away) {
 		Measured.Entry e = p == null ? null : book().get(key(p)); long now = System.currentTimeMillis(); String what = item == null || item.isEmpty() ? e == null ? "" : e.item : item; Scale.Sold s = Scale.sold(Mind.ledger.all(), what, now - 7 * 86_400_000L, now);
-		return Scale.next(new Scale.Facts(e == null ? 0 : e.perHour, e == null ? 0 : e.used, e == null ? 0 : e.room, s.perHour(), s.price(), s.sales(), cost, away));
+		return Scale.next(new Scale.Facts(e == null ? 0 : e.perHour, e == null ? 0 : e.used, e == null ? 0 : e.room, s.perHour(), s.price(), s.sales(), Double.isNaN(cost) && e != null && e.cost > 0 ? e.cost : cost, away));
 	}
 }

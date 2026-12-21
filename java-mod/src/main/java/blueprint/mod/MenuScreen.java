@@ -65,6 +65,11 @@ public final class MenuScreen extends McScreen {
 	private void add(LayoutElement l, int x, int y) { l.setPosition(x, y); if (l instanceof Layout a) a.arrangeElements(); l.visitWidgets(this::addRenderableWidget); }
 	private void rebuild() { if (minecraft.gui.screen() == this) { if (area != null) at = Mc.scroll(area); clearWidgets(); init(); } }
 	private void move(Direction d) { placement.origin = placement.origin.relative(d, minecraft.hasShiftDown() ? 10 : 1); changed(); }
+	/** An open menu stops the Printer: closes it, and then this starts. */
+	private void after(Runnable r) { onClose(); Tasks.soon(r); }
+	/** The block under the crosshair, or null. */
+	private BlockPos aimed() { return minecraft.hitResult instanceof net.minecraft.world.phys.BlockHitResult h && h.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK ? h.getBlockPos().immutable() : null; }
+	private static int siteAt; private static boolean extras;
 	private static String set(BlockPos p) { return p == null ? "-" : "ok"; }
 	private static String low(Enum<?> e) { return e.name().toLowerCase(Locale.ROOT).replace('_', ' '); }
 
@@ -76,6 +81,13 @@ public final class MenuScreen extends McScreen {
 			.row(b(1, "here", has, () -> { placement.origin = minecraft.player.blockPosition(); changed(); }), b(1.4, "rotate", has, () -> { placement.rotation = placement.rotation.getRotated(Rotation.CLOCKWISE_90); changed(); }, has ? p.rotation.ordinal() * 90 : 0),
 				b(1.3, "mirror", has, () -> { placement.mirror = Mirror.values()[(placement.mirror.ordinal() + 1) % 3]; changed(); }, !has || p.mirror == Mirror.NONE ? "off" : p.mirror == Mirror.FRONT_BACK ? "X" : "Z"));
 		group("g.check").row(b(1, "materials", has, this::materials), b(1, "verify", has, this::verify), b(1, "paste", has && Paste.why(minecraft) == null, () -> { info = List.of(Paste.start(minecraft, placement)); rebuild(); })).row(new Cell(1, new Parts.Legend(font, 10)));
+		boolean free = permission.allowed() && !BlueprintMod.busy(); var sites = Site.found(); siteAt = sites.isEmpty() ? 0 : Math.floorMod(siteAt, sites.size());
+		Group site = group("g.site").row(b(1, "siteFind", has && free, () -> after(() -> Site.compare(placement, Site.RADIUS))), b(1, "siteGround", has && free, () -> after(() -> printer.prepare(placement))));
+		if (!sites.isEmpty()) site.row(b(1, "site-", sites.size() > 1, () -> siteAt--), label(8, (siteAt + 1) + "/" + sites.size() + " " + sites.get(siteAt).line()), b(1, "site+", sites.size() > 1, () -> siteAt++)).row(b(1, "siteUse", free && !sites.get(siteAt).present(), () -> info = List.of(Site.use(siteAt + 1))));
+		site.row(b(1, "repair", has && free, () -> { boolean all = extras; extras = false; after(() -> printer.repair(placement, all)); }), toggle(1, "extras", () -> extras, v -> extras = v));
+		group("g.farm").row(b(1, "farmCheck", has && free, () -> after(() -> printer.tryOut(placement))), b(1, "farmParts", has && free, () -> after(() -> printer.tryParts(placement, 120))))
+			.row(b(1, "farmTrace", free && aimed() != null, () -> { BlockPos from = aimed(); after(() -> printer.follow(placement, from, null)); }), b(1, "farmScale", has, () -> info = List.of(Commission.scale(placement, "", Double.NaN, Commission.AWAY).text())))
+			.row(b(1, "farms", true, () -> { List<String> l = new ArrayList<>(List.of("Farms measured here:")); l.addAll(Commission.known()); info = l.size() > 1 ? l : List.of("No farm was measured here yet"); }));
 		group("g.area").row(b(2, "layers", has, () -> { placement.layers = Placement.Layers.values()[(placement.layers.ordinal() + 1) % 3]; changed(); }, has ? low(p.layers) + (p.layers == Placement.Layers.ALL ? "" : " " + p.layer) : "-"),
 				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
 			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)),

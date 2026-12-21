@@ -12,6 +12,7 @@ final class TaskScreen extends Screen {
  private Projects.Preset preset=Projects.Preset.WORKSITE;
  private String ore="iron",mined="64",budget="0";
  private int steps;
+ private boolean extras;
  private int tab,selected,page,left,wide,y,priority=1;
  private Kind kind=Kind.GATHER;
  private String id="oak_log",amount="64",runs="1",range=""+radius,reserved=""+free,
@@ -89,21 +90,22 @@ final class TaskScreen extends Screen {
   var all=Projects.Preset.values();
   for(int i=0;i<all.length;i++){
    var x=all[i];
-   btn(i%2,2,(x==preset?"> ":"")+x.title,true,()->preset=x);
-   if(i%2==1||i==all.length-1)y+=20;
+   btn(i%3,3,(x==preset?"> ":"")+x.title,true,()->preset=x);
+   if(i%3==2||i==all.length-1)y+=20;
   }
   String no=Projects.lacks(preset);
   label(preset.what,0xffc4d3dd);
   label(no==null?"Ready to add. Its steps are planned for what you have now":no,no==null?0xffb6ecab:0xffffc376);
   if(preset==Projects.Preset.FUND){field("Ore to mine",ore,v->ore=v);field("How much",mined,v->mined=v);}
-  field("Your money it may spend",budget,v->budget=v);
+  if(preset==Projects.Preset.RESTORE){btn(0,1,"Blocks the blueprint does not have   /   "+(extras?"take them out too":"leave them"),true,()->extras=!extras);y+=21;}
+  if(preset!=Projects.Preset.TRYOUT)field("Your money it may spend",budget,v->budget=v);
   btn(0,3,"Priority   /   "+priorities[priority],true,()->priority=(priority+1)%3);
   btn(1,3,"Add project",no==null,()->{
    try{
     double money=budget.isBlank()?0:Double.parseDouble(budget.trim().replace(",",""));
     if(!(money>=0)||Double.isInfinite(money)){note="Money: 0 or more";return;}
-    String bad=Projects.add(minecraft,preset,new Projects.Ask(priority,ore,Integer.parseInt(mined.trim()),money));
-    if(bad!=null)note=bad;else{selected=queue.size()-1;tab=0;}
+    String bad=Projects.add(minecraft,preset,new Projects.Ask(priority,ore,Integer.parseInt(mined.trim()),money,extras));
+    if(bad!=null)note=bad;else{extras=false;selected=queue.size()-1;tab=0;}
    }catch(NumberFormatException e){note="Use plain numbers";}
   });
   btn(2,3,"Cancel",true,()->tab=0);
@@ -152,6 +154,7 @@ final class TaskScreen extends Screen {
   btn(0,2,"Speed   "+(speed==Feel.Profile.OWN?"Default":speed),true,()->speed=Feel.Profile.values()[(speed.ordinal()+1)%4]);
   btn(1,2,"At night   /   "+new String[]{"Indoors first","Wait for day","As by day"}[night.ordinal()],true,()->night=blueprint.mod.core.project.Chooser.Night.values()[(night.ordinal()+1)%3]);y+=21;
   btn(0,1,"Attack tools   /   "+new String[]{"Default","No damageable tools","Protect last 10 durability","Pickaxes only","Axes only"}[tools],true,()->tools=(tools+1)%5);y+=21;
+  btn(0,1,"Finished farms and machines   /   "+(tryOut?"projects try them out":"not tried out"),true,()->tryOut=!tryOut);y+=21;
   btn(0,1,"Apply limits",true,()->{
    try{
     int r=Integer.parseInt(range),f=Integer.parseInt(reserved),d=heightY.equalsIgnoreCase("auto")?-999:Integer.parseInt(heightY),

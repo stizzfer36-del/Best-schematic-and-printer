@@ -60,5 +60,6 @@ public interface WorkflowActions {
 	default BlueprintApi blueprint() { throw new UnsupportedOperationException(); }
 	default PredictApi predict() { throw new UnsupportedOperationException(); }
 	default MemoryApi memory() { throw new UnsupportedOperationException(); }
+	default FarmApi farms() { throw new UnsupportedOperationException(); }
 	default RunActions run() { throw new UnsupportedOperationException(); }
 }

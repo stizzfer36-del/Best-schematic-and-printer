@@ -13,12 +13,14 @@ public final class Events {
 	private record Ear(EnumSet<Type> types, Predicate<Event> ok, Consumer<Event> to, boolean once) {}
 	private final List<Ear> ears = new ArrayList<>(); private final ArrayDeque<Event> recent = new ArrayDeque<>(); private final int keep;
 	public Consumer<String> trouble = s -> {};
+	/** The one clock of all events. Set: every event gets its time from here, whatever the one who fires it says, for jobs count their own ticks. Null: the time that is given counts. */
+	public java.util.function.LongSupplier clock;
 	public Events() { this(512); }
 	public Events(int keep) { this.keep = keep; }
 	public Handle on(Set<Type> types, Consumer<Event> to) { return add(types, e -> true, to, false); }
 	public Handle once(Set<Type> types, Predicate<Event> ok, Consumer<Event> to) { return add(types, ok, to, true); }
 	private synchronized Handle add(Set<Type> types, Predicate<Event> ok, Consumer<Event> to, boolean once) { Ear e = new Ear(EnumSet.copyOf(types), ok, to, once); ears.add(e); return () -> { synchronized (Events.this) { ears.removeIf(x -> x == e); } }; }
-	public void fire(Type type, long tick, String what, String where, double n) { fire(new Event(type, tick, what == null ? "" : what, where == null ? "" : where, n)); }
+	public void fire(Type type, long tick, String what, String where, double n) { fire(new Event(type, clock == null ? tick : clock.getAsLong(), what == null ? "" : what, where == null ? "" : where, n)); }
 	public void fire(Event e) {
 		List<Ear> now; synchronized (this) { recent.addLast(e); while (recent.size() > keep) recent.removeFirst(); now = List.copyOf(ears); }
 		for (Ear x : now) { if (!x.types.contains(e.type)) continue;

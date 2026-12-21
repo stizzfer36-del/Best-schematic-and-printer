@@ -34,6 +34,8 @@ public final class Saved {
 	public List<Entry> queue = new ArrayList<>();
 	public String home = "", speed = "", night = "";
 	public int radius, free, depth = -999, gap, tools;
+	/** A file from before has no such line, and then it is on as for a new queue. */
+	public boolean tryOut = true;
 
 	public void write(Path file) throws IOException { Disk.write(file, Disk.GSON.toJson(this)); }
 	/** Never null. What cannot be used is left out; lost says how many entries that were. */

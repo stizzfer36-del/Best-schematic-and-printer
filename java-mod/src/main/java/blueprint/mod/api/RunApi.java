@@ -9,7 +9,7 @@ import java.util.List;
  * MESSAGE, TASK_STARTED, TASK_DONE, TASK_FAILED, STAGE_DONE, CROP_RIPE, FURNACE_DONE, TRADE, NIGHT, DAY, WORLD_CHANGED.
  */
 public interface RunApi {
-	/** Game ticks since the game started, the clock of the events the mod itself watches for. */
+	/** Game ticks since the game started, the clock of all events. */
 	long tick();
 	/** The latest events, oldest first, at most 512. */
 	List<EventView> recent(int most);

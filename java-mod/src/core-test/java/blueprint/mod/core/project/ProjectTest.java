@@ -315,9 +315,34 @@ public final class ProjectTest {
 		same(List.of("dig0", "store0", "dig1", "store1", "dig2", "store2", "stage0", "build0"), l, "dig, put away, count, build");
 		l = run(Templates.fund("4", rich, "iron", 64, "raw_iron", "iron_ingot", 2, spot("house"), 5000), new Fake());
 		same(List.of("mine", "smelt", "sell", "stage0", "build0"), l, "mine, smelt, sell, buy and build");
-		l = run(Templates.restore("5", spot("house")), new Fake());
+		l = run(Templates.restore("5", spot("house"), false), new Fake());
 		same(List.of("look", "stage0", "build0", "proof"), l, "compare, get, put in, compare");
+		Project whole = Templates.restore("5", spot("house"), true);
+		that(whole.get("build0").repair && whole.works.stream().allMatch(w -> w.extras), "extra blocks go only when asked for, and then the comparison counts them");
+		that(Templates.restore("5", spot("house"), false).works.stream().noneMatch(w -> w.extras), "off by itself");
+		tryOut();
 		same(List.of(0, 1), Templates.spots(Templates.supplies("6", List.of(spot("a"), spot("b"))).works.getFirst()), "two on one bill");
+	}
+
+	/** A farm that is built is tried out, once, and the rest of the project does not wait for the answer. */
+	static void tryOut() {
+		Project p = Templates.farm("7", new Templates.Facts(4, true, 20, 2, 3), spot("field"), "0 64 0/8 64 8", 80, List.of(spot("cane"), spot("b")), 1800);
+		Work build = p.get("build1");
+		Templates.tryOut(p, build, "COMMISSION");
+		Templates.tryOut(p, build, "COMMISSION");
+		same(1L, p.works.stream().filter(w -> w.kind.equals("COMMISSION")).count(), "once for each build");
+		Work look = p.get("try-build1");
+		same(List.of(1), Templates.spots(look), "the same blueprint");
+		same(Set.of(), p.behind(look), "nothing waits for it");
+		that(p.problems().isEmpty(), "" + p.problems());
+		for (Work w : p.works) if (w != look) w.state = State.DONE;
+		p.done(look, "works, 900 per hour", 5);
+		same("works, 900 per hour", p.found(), "what it said is kept for the player");
+		p.give(look, "built right but gives nothing, first suspect: the lever", 6);
+		that(p.over() && !p.ok() && p.trouble().contains("the lever"), "a farm that gives nothing stays on the queue with what is missing: " + p.trouble());
+		same("", p.found(), "and is no result");
+		same(List.of("try0"), run(Templates.look("8", spot("cane"), "PARTS"), new Fake()), "a farm that stands already");
+		same(List.of("stage0", "build0"), run(Templates.module("9", new Templates.Facts(4, true, 20, 2, 3), spot("cane")), new Fake()), "one more of it");
 	}
 
 	static void saved() throws Exception {
@@ -332,9 +357,13 @@ public final class ProjectTest {
 		e.project.get("stage1").state = State.RUNNING;
 		s.queue.add(e);
 		s.radius = 40;
+		s.tryOut = false;
+		e.project.bills.put("house@0 64 0/NONE/NONE", new LinkedHashMap<>(Map.of("stone", 7)));
 		s.write(f);
 		Saved r = Saved.read(f);
 		same(40, r.radius, "settings");
+		that(!r.tryOut, "that one too");
+		same(Map.of("stone", 7), r.queue.getFirst().project.bills.get("house@0 64 0/NONE/NONE"), "what a far building still took");
 		Project p = r.queue.getFirst().project;
 		same(State.WAITING, p.get("harvest").state, "it still waits");
 		same(9L, p.get("harvest").wait.latest, "for the same thing");
@@ -344,6 +373,9 @@ public final class ProjectTest {
 		r = Saved.read(f);
 		same(2, r.queue.size(), "an older file with holes in it");
 		same(3, r.lost, "what is broken is left out and counted");
+		that(r.tryOut, "what an older file does not say is as for a new one");
+		Work old = r.queue.get(1).project.works.getFirst();
+		that(!old.repair && !old.extras && r.queue.get(1).project.bills.isEmpty(), "and its builds stay plain builds");
 		same(4096, r.queue.getFirst().amount, "numbers within bounds");
 		same(State.TODO, r.queue.get(1).project.works.getFirst().state, "a wait without a reason is none");
 		Files.writeString(f, "{\"queue\":[");

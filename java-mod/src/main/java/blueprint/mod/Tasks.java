@@ -13,8 +13,8 @@ import static blueprint.mod.BlueprintMod.printer;
 /** The queue of this world, saved with its progress. Only the client starts jobs. The parked worker reports its own result.
  *  Every entry is a project: a plain task has one job, a ready-made project has many. core.project decides which job comes next; Projects holds the jobs' own code. */
 final class Tasks {
- /** From STAGE on: only made by projects, except STAGE itself. */
- enum Kind { GATHER, MINE, CRAFT, SMELT, FOOD, EXCAVATE, EXPLORE, UPGRADE, BUILD, HOME, DEPOSIT, STAGE, PROJECT, STORE, EQUIP, TRAVEL, STATION, HARVEST, CHECK, SELL, SHOP }
+ /** From STAGE on: only made by projects. COMMISSION watches a finished farm, PARTS looks whether each part of a machine moves as designed. */
+ enum Kind { GATHER, MINE, CRAFT, SMELT, FOOD, EXCAVATE, EXPLORE, UPGRADE, BUILD, HOME, DEPOSIT, STAGE, PROJECT, STORE, EQUIP, TRAVEL, STATION, HARVEST, CHECK, SELL, SHOP, COMMISSION, PARTS }
  /** What the player can put into the queue as one task. */
  static final List<Kind> OFFERED=List.of(Kind.GATHER,Kind.MINE,Kind.CRAFT,Kind.SMELT,Kind.FOOD,Kind.EXCAVATE,Kind.EXPLORE,Kind.UPGRADE,Kind.BUILD,Kind.HOME,Kind.DEPOSIT);
  static final String DONE="Task complete",WAITS="Task waits",AGAIN="Task goes on";
@@ -45,9 +45,14 @@ final class Tasks {
   int lot;
   double price;
   boolean paid,fetched;
+  /** Set by the worker: another try would come to the same. */
+  boolean certain;
+  /** Set by the worker after a build that is a farm or a machine: the kind of job that tries it out, or null. */
+  String more;
   private Task(){}
   Task(Kind k,String id,int n,int p,int r,BlockPos chest){
    kind=k;amount=n;priority=p;reps=r;
+   if(!OFFERED.contains(k))throw new IllegalArgumentException("Not a task of its own: "+k);
    if(n<1||n>4096||r<1||r>99)throw new IllegalArgumentException("Amount 1–4096, runs 1–99");
    switch(k){
     case BUILD -> {
@@ -145,9 +150,19 @@ final class Tasks {
 
  /** Buckets to carry for water: with two it can make and refill its own endless pool. More fills than that go back and forth with the same buckets. */
  static final int WATER_BUCKETS=2;
- /** What the queued builds still need, in order; the water is in it as buckets to carry. fills (may be null) gets the number of times a bucket is emptied. */
+ /** What the queued builds still need, in order; the water is in it as buckets to carry. fills (may be null) gets the number of times a bucket is emptied. In a job. */
+ static Map<String,Integer> buildNeeds(Printer.Job j,int[] fills){return sum(eachBuild(j),fills);}
+ /** The same on the game's thread, from the last count (see tick). As long as a large blueprint is not counted yet, everything there is counts as needed, so that nothing of it is sold. */
  static Map<String,Integer> buildNeeds(Minecraft mc,int[] fills) {
-  var total=Supplies.merge(eachBuild(mc).values(),TOOLS);
+  var each=eachBuild(mc);
+  if(each!=null)return sum(each,fills);
+  if(fills!=null&&fills.length>0)fills[0]=0;
+  var all=new LinkedHashMap<String,Integer>();
+  for(Item i:BuiltInRegistries.ITEM)all.put(BlueprintAccounting.id(i),1<<20);
+  return all;
+ }
+ private static Map<String,Integer> sum(Map<String,Map<String,Integer>> each,int[] fills){
+  var total=Supplies.merge(each.values(),TOOLS);
   String water=BlueprintAccounting.id(Items.WATER_BUCKET);
   int wet=total.getOrDefault(water,0);
   if(wet>0){total.remove(water);total.put(water,Math.min(wet,WATER_BUCKETS));}
@@ -156,42 +171,73 @@ final class Tasks {
  }
  /** Every build does its work with the same ones. */
  static final Set<String> TOOLS=Set.of("minecraft:iron_hoe","minecraft:iron_shovel");
- /** The same for each entry of the queue on its own (by the id of its project): what is dug out or built by an entry before it counts as done. Water is in it as the number of fills. */
- static LinkedHashMap<String,Map<String,Integer>> eachBuild(Minecraft mc) {
-  var out=new LinkedHashMap<String,Map<String,Integer>>();
-  if(mc.level==null)return out;
-  var projected=new HashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
-  for(Task task:List.copyOf(queue)) {
-   for(Work work:task.project.works) {
-    if(work.over())continue;
-    if(work.kind.equals("EXCAVATE")) {
-     BlockPos[] c=task.kind==Kind.EXCAVATE?new BlockPos[]{task.a,task.b}:Projects.corners(work.place);
-     BlockPos lo=BlockPos.min(c[0],c[1]), hi=BlockPos.max(c[0],c[1]);
-     projected.keySet().removeIf(pos -> pos.getX()>=lo.getX() && pos.getX()<=hi.getX()
-         && pos.getY()>=lo.getY() && pos.getY()<=hi.getY()
-         && pos.getZ()>=lo.getZ() && pos.getZ()<=hi.getZ());
-     continue;
-    }
-    if(!work.kind.equals("BUILD"))continue;
-    Placement plan;
-    try{plan=task.kind==Kind.BUILD?task.placement():Projects.placement(Projects.spotOf(task.project,work));}
-    catch(IllegalArgumentException e){BlueprintMod.LOG.warn("not counted: {}",e.getMessage());continue;}
-    if(plan==null)continue;
-    var need=out.computeIfAbsent(task.project.id,k->new LinkedHashMap<>());
-    var one=new LinkedHashMap<String,Integer>();
-    plan.materials(mc.level,pos->{
-     var state=projected.get(pos);
-     return state==null?mc.level.getBlockState(pos):state;
-    }).forEach((item,count)->{if(count>0)one.put(BlueprintAccounting.id(item),count);});
-    var both=Supplies.merge(List.of(need,one),TOOLS);
-    need.clear();need.putAll(both);
-    plan.visible.forEach((pos,state)->{
-     if(mc.level.hasChunkAt(pos)&&Placement.buildable(state)!=null)projected.put(pos,state);
-    });
-   }
-  }
-  return out;
+ /** So many blocks are counted in one go where it cannot wait. */
+ static final int SMALL=8000;
+ /** The count of the queued builds, by the id of the project: what is dug out or built by an entry before it counts as done. Water is in it as the number of fills. */
+ private static final Tally.Kept counted=new Tally.Kept();
+ private static long asked=-9999;
+ /** The unfinished builds and digs of the queue, as a text that is another one as soon as there is something else to count. */
+ static String builds(){
+  StringBuilder b=new StringBuilder();
+  for(Task t:queue)for(Work w:t.project.works)if((w.kind.equals("BUILD")||w.kind.equals("EXCAVATE"))&&!w.over())b.append(t.project.id).append('/').append(w.id).append(' ');
+  return b.toString();
  }
+ /** Null: the file of one of them is still being read. */
+ private static List<Tally.Part> parts(){
+  List<Tally.Part> l=new ArrayList<>();
+  for(Task task:queue)for(Work work:task.project.works){
+   if(work.over())continue;
+   try{
+    if(work.kind.equals("EXCAVATE")){
+     BlockPos[] c=task.kind==Kind.EXCAVATE?new BlockPos[]{task.a,task.b}:Projects.corners(work.place);
+     l.add(new Tally.Part(task.project.id,null,c[0],c[1]));
+    }else if(work.kind.equals("BUILD")){
+     Placement plan=task.plan!=null?task.plan:Projects.ready(task.kind==Kind.BUILD?task.spot:Projects.spotOf(task.project,work));
+     if(plan==null)return null;
+     l.add(new Tally.Part(task.project.id,plan,null,null));
+    }
+   }catch(IllegalArgumentException e){BlueprintMod.LOG.warn("not counted: {}",e.getMessage());}
+  }
+  return l;
+ }
+ /** In a job, which waits for it. Good for ten seconds. */
+ static LinkedHashMap<String,Map<String,Integer>> eachBuild(Printer.Job j){
+  String what=builds();
+  var had=counted.get(what);
+  if(had!=null&&counted.age()<200)return had;
+  List<Tally.Part> parts;
+  while((parts=parts())==null)j.tick();
+  var t=new Tally(j.level,parts);
+  while(!t.step(j.pr().slice))j.half();
+  counted.put(what,t.result());
+  return t.result();
+ }
+ /** On the game's thread: as counted last, or null while a large one is not counted yet. */
+ static LinkedHashMap<String,Map<String,Integer>> eachBuild(Minecraft mc){
+  asked=Mind.now();
+  String what=builds();
+  if(what.isEmpty()||mc.level==null)return new LinkedHashMap<>();
+  var had=counted.get(what);
+  if(had!=null)return had;
+  var parts=parts();
+  if(parts==null||parts.stream().mapToInt(p->p.plan()==null?0:p.plan().visible.size()).sum()>SMALL)return null;
+  var t=new Tally(mc.level,parts);
+  while(!t.step(1_000_000_000L)){}
+  counted.put(what,t.result());
+  return t.result();
+ }
+ /** Every tick a slice, so that the answer is there when somebody asks. */
+ private static void count(Minecraft mc){
+  if(mc.level==null||mc.player==null||queue.isEmpty()){if(queue.isEmpty())counted.forget();return;}
+  if(Mind.now()%10==0||countFor.isEmpty())countFor=builds();
+  if(!countFor.isEmpty())counted.work(countFor,Mind.now()-asked<1200?1200:Long.MAX_VALUE,()->{var p=parts();return p==null?null:new Tally(mc.level,p);},printer.on()?1_000_000:3_000_000);
+ }
+ private static String countFor="";
+
+ // ---- for the menus: an open screen stops the Printer, so what a button starts waits until it is gone ----
+ private static Runnable soon;
+ private static long soonAt;
+ static void soon(Runnable r){soon=r;soonAt=Mind.now();}
 
  static Task active;
  static boolean running,waiting,recover=true;
@@ -203,8 +249,10 @@ final class Tasks {
  static long since;
  /** What the night does to jobs in the open. */
  static Chooser.Night night=Chooser.Night.SHELTER;
- /** Counts the client's ticks; the time stamp of this part's events. */
- static long clock;
+ /** Projects try out a farm or a machine when it is built. */
+ static boolean tryOut=true;
+ /** What the last try or comparison of a finished project said, for when it is off the queue. */
+ private static String said="";
  /** Not worth asking for the next job before this (milliseconds). */
  private static long lookAt;
  /** Set just before a job is stopped for taking too long: that uses up a try, the queue goes on. */
@@ -214,7 +262,7 @@ final class Tasks {
  static void go(){
   if(queue.isEmpty())return;
   for(Task t:queue)if(!t.project.plain&&t.project.over()&&!t.project.ok()){t.project.retry();t.origin=null;}
-  running=true;lookAt=0;status="Ready";
+  running=true;lookAt=0;status="Ready";said="";
  }
  static void pause(){
   running=waiting=false;
@@ -228,7 +276,7 @@ final class Tasks {
   boolean same=Projects.same();
   if(!same)Projects.leave();
   queue.clear();home=null;status="Ready";
-  radius=free=gap=tools=0;depth=-999;recover=true;speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;
+  radius=free=gap=tools=0;depth=-999;recover=tryOut=true;speed=Feel.Profile.OWN;night=Chooser.Night.SHELTER;said="";counted.forget();soon=null;
   if(same)Projects.changed();
  }
  static void interrupted(String why){
@@ -246,7 +294,7 @@ final class Tasks {
    t.project.resume();
   }else t.project.stopped(t.work);
   running=waiting;status=waiting?"Waiting for respawn":why;
-  Mind.events.fire(Events.Type.TASK_FAILED,clock,t.label(),"",0);
+  Mind.events.fire(Events.Type.TASK_FAILED,Mind.now(),t.label(),"",0);
   Projects.saveNow();
  }
  static MinePlan plan(MinePlan p){
@@ -301,8 +349,9 @@ final class Tasks {
   return l;
  }
  static void tick(Minecraft mc){
-  clock++;
   Projects.tick(mc);
+  count(mc);
+  if(soon!=null&&(mc.gui.screen()==null||Mind.now()-soonAt>40)){Runnable r=soon;soon=null;if(mc.gui.screen()==null&&mc.player!=null&&!BlueprintMod.busy())r.run();}
   if(!running||mc.player==null)return;
   if(active!=null){
    if(printer.on()||MarketActions.busy()){
@@ -338,6 +387,9 @@ final class Tasks {
   if(entry==null)return;
   Task t;
   try{
+   if(w.kind.equals("BUILD")&&(!p.plain||entry.plan==null)&&Projects.ready(p.plain?entry.spot:Projects.spotOf(p,w))==null){
+    status="Reading the blueprint for "+w;lookAt=System.currentTimeMillis()+250;return; // a large file takes a moment, beside the game
+   }
    t=p.plain?entry:Task.of(p,w);t.work=w;
    if(p.plain&&t.kind==Kind.BUILD)t.placement();
   }catch(RuntimeException e){
@@ -347,7 +399,7 @@ final class Tasks {
   }
   if(t.origin==null)t.origin=mc.player.blockPosition();
   boolean back=w.state==Work.State.WAITING;
-  if(back)Mind.events.fire(w.kind.equals("SMELT")?Events.Type.FURNACE_DONE:w.kind.equals("HARVEST")?Events.Type.CROP_RIPE:Events.Type.TASK_STARTED,clock,w.what,w.place,1);
+  if(back)Mind.events.fire(w.kind.equals("SMELT")?Events.Type.FURNACE_DONE:w.kind.equals("HARVEST")?Events.Type.CROP_RIPE:Events.Type.TASK_STARTED,Mind.now(),w.what,w.place,1);
   now=start=count(t,mc);since=System.nanoTime();
   if(radius>0&&dist(home,mc.player.blockPosition())>radius){running=false;status="Outside travel radius";return;}
   if(t.goal==0)t.goal=t.kind==Kind.MINE||!p.plain&&!w.total?start+t.amount:t.amount;
@@ -361,7 +413,7 @@ final class Tasks {
   String no=trade?Projects.trade(mc,t):null;
   if(trade&&no!=null){active=null;result=no;finish(t);return;}
   if(!trade&&!printer.errand(t.plan,j->alone(j,t))){active=null;running=false;status=printer.status;p.stopped(w);return;}
-  Mind.events.fire(Events.Type.TASK_STARTED,clock,t.label(),w.place,t.amount);
+  Mind.events.fire(Events.Type.TASK_STARTED,Mind.now(),t.label(),w.place,t.amount);
  }
  /** The job is over, or its first part is: books the result and leaves the rest to the next tick. */
  private static void finish(Task t){
@@ -377,14 +429,15 @@ final class Tasks {
   if(AGAIN.equals(r)){if(w.state==Work.State.RUNNING)w.state=Work.State.TODO;Projects.changed();return;}
   boolean ok=DONE.equals(r);
   Mind.meter.add("task."+t.kind.name().toLowerCase(Locale.ROOT),Projects.about(t),ok,t.counted()?gain:ok?1:0,seconds,0,at);
-  Mind.events.fire(ok?Events.Type.TASK_DONE:Events.Type.TASK_FAILED,clock,ok?t.label():t.label()+": "+r,w.place,gain);
+  Mind.events.fire(ok?Events.Type.TASK_DONE:Events.Type.TASK_FAILED,Mind.now(),ok?t.label():t.label()+": "+r,w.place,gain);
   if(p.plain){
    if(!ok){status=r;running=false;w.state=Work.State.TODO;w.phase=0;Projects.saveNow();return;}
    if(--t.reps==0)queue.remove(t);
    else{t.goal=t.counted()&&t.kind!=Kind.EXPLORE?t.goal+t.amount:0;t.origin=null;w.state=Work.State.TODO;w.phase=w.tries=0;}
   }else{
    if(t.kind!=Kind.SMELT)w.gained+=gain; // the furnace keeps its own count
-   if(ok)p.done(w,t.note,at);
+   if(ok){p.done(w,t.note,at);if(t.more!=null)Templates.tryOut(p,w,t.more);}
+   else if(t.certain)p.give(w,r,at);
    else if(p.failed(w,r,at)){
     if(t.kind==Kind.BUILD)p.again(w,"STAGE"); // most often something ran short
     else p.waits(w,Wait.time(at+15_000L*w.tries,"another try ("+r+")"),at); // health, daylight or a passer-by may be different then
@@ -400,19 +453,20 @@ final class Tasks {
    if(ok)queue.remove(t);
    else if(t.origin!=null)continue; // told already
    t.origin=BlockPos.ZERO;
-   Mind.events.fire(ok?Events.Type.STAGE_DONE:Events.Type.TASK_FAILED,clock,t.project+(ok?"":": "+t.project.trouble()),"",t.project.works.size());
-   status=ok?t.project+" done":t.project+" stopped. "+t.project.trouble();
+   Mind.events.fire(ok?Events.Type.STAGE_DONE:Events.Type.TASK_FAILED,Mind.now(),t.project+(ok?"":": "+t.project.trouble()),"",t.project.works.size());
+   if(ok&&!t.project.found().isEmpty()){said=t.project.found();BlueprintMod.LOG.info("{}: {}",t.project,said);}
+   status=ok?t.project+" done"+(t.project.found().isEmpty()?"":". "+t.project.found()):t.project+" stopped. "+t.project.trouble();
   }
   if(running&&queue.stream().allMatch(t->t.project.over()))ended();
   Projects.saveNow();
  }
  private static void ended(){
   running=false;
-  status=queue.stream().filter(t->t.project.over()&&!t.project.ok()).findFirst().map(t->t.project+" stopped. "+t.project.trouble()).orElse("Queue complete");
+  status=queue.stream().filter(t->t.project.over()&&!t.project.ok()).findFirst().map(t->t.project+" stopped. "+t.project.trouble()).orElse("Queue complete"+(said.isEmpty()?"":". "+said));
  }
  /** The box between the dig points is for the player's own tasks: while it is marked, nothing outside of it is gathered. Projects carry their own places, so it is out of the way as long as one of their jobs runs. */
  private static String alone(Printer.Job j,Task t){
-  Projects.holdOnce(j.mc);
+  Projects.holdOnce(j);
   if(t.project.plain)return run(j,t);
   BlockPos a=Gather.a,b=Gather.b;
   Gather.a=Gather.b=null;
@@ -422,7 +476,7 @@ final class Tasks {
  static String run(Printer.Job j,Task t){
   j.shopping=j.caring=false;j.home=j.feet();
   boolean job=!t.project.plain;
-  if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK).contains(t.kind))Planner.seen=j.sight::knows;
+  if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS).contains(t.kind))Planner.seen=j.sight::knows;
   if(job){
    String no=Projects.prepare(j,t);
    if(no!=null)return no;
@@ -438,8 +492,11 @@ final class Tasks {
    case HOME -> ok=j.reach(home);
    case DEPOSIT -> ok=j.supply.deposit(t.a,t.item);
    case BUILD -> {
-    j.survival.active=true;why=j.survival.run();
-    ok=why.equals("complete")||why.startsWith("Planted ");
+    j.survival.active=true;
+    if(job){j.repair=t.work.repair;j.extras=t.work.extras;}
+    why=j.survival.run();
+    ok=why.startsWith("complete")||why.startsWith("Planted "); // "complete except": what is left out on purpose never gets built, however often it tries
+    if(job)Projects.built(j,t,ok,why);
    }
    case EXCAVATE -> {
     var x=new Excavate(j);why=x.box(t.a,t.b);
@@ -451,7 +508,7 @@ final class Tasks {
     if(missing>0)why=j.miner.runFor(t.ore,missing);
     ok=j.count(t.item)>=t.goal;
    }
-   case STAGE,PROJECT,STORE,EQUIP,TRAVEL,STATION,HARVEST,CHECK,SELL,SHOP -> {return Projects.run(j,t);}
+   case STAGE,PROJECT,STORE,EQUIP,TRAVEL,STATION,HARVEST,CHECK,SELL,SHOP,COMMISSION,PARTS -> {return Projects.run(j,t);}
    default -> {
     j.survival.active=true;j.gather.busy=true;
     try{

@@ -123,6 +123,7 @@ public final class WorkflowPlugins {
 
 	public static void tick(Minecraft mc) {
 		ApiMarket.settle();
+		ApiBlueprint.count(mc);
 		WorkflowPlugin p = active;
 		if (p == null) return;
 		if (p == BUILTIN) {
@@ -229,13 +230,13 @@ public final class WorkflowPlugins {
 		private final List<RunControl.Listener> ears = new ArrayList<>();
 		private final ApiContext context;
 		private final ApiMe me; private final ApiWorld world; private final ApiBag bag; private final ApiMake make; private final ApiStore store;
-		private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiRun run;
+		private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiFarm farms; private final ApiRun run;
 
 		HostImpl(String id) { this.id = id; this.stateFile = CONFIG.resolve("workflows").resolve(id.replaceAll("[^A-Za-z0-9._-]", "_") + ".json");
 			context = new ApiContext(id, null, this::live);
 			me = new ApiMe(context); world = new ApiWorld(context); bag = new ApiBag(context); make = new ApiMake(context); store = new ApiStore(context);
 			market = new ApiMarket(context, () -> { if (BlueprintMod.printer.on()) ownsJob = true; else trade = true; });
-			blueprint = new ApiBlueprint(context); predict = new ApiPredict(context); memory = new ApiMemory(context); run = new ApiRun(context, ears, () -> queue = true);
+			blueprint = new ApiBlueprint(context); predict = new ApiPredict(context); memory = new ApiMemory(context); farms = new ApiFarm(context); run = new ApiRun(context, ears, () -> queue = true);
 		}
 
 		/** Every tick, before the plugin's own. */
@@ -321,6 +322,7 @@ public final class WorkflowPlugins {
 		@Override public BlueprintEdits blueprints() { return blueprint; }
 		@Override public PredictApi predict() { return predict; }
 		@Override public MemoryApi memory() { return memory; }
+		@Override public FarmReads farms() { return farms; }
 		@Override public RunControl control() { return run; }
 		@Override public String lastErrandResult() { return lastResult; }
 		@Override public void log(String message) { BlueprintMod.LOG.info("[{}] {}", id, message); CommandInbox.log("[" + id + "] " + message); }
@@ -358,13 +360,13 @@ public final class WorkflowPlugins {
         private final Thread worker;
 
 		private final ApiBody body; private final ApiBlocks blocks; private final ApiWorld world; private final ApiMe me; private final ApiBag bag; private final ApiMake make; private final ApiStore store;
-		private final ApiSurvive survive; private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiRun run;
+		private final ApiSurvive survive; private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiFarm farms; private final ApiRun run;
 
         ActionsImpl(String plugin, Printer.Job j, Runnable queueStarted) {
             this.j = j;
 			ApiContext c = new ApiContext(plugin, j, () -> !j.dead);
 			body = new ApiBody(c); blocks = new ApiBlocks(c); world = new ApiWorld(c); me = new ApiMe(c); bag = new ApiBag(c); make = new ApiMake(c); store = new ApiStore(c);
-			survive = new ApiSurvive(c, world); market = new ApiMarket(c, () -> { }); blueprint = new ApiBlueprint(c); predict = new ApiPredict(c); memory = new ApiMemory(c); run = new ApiRun(c, List.of(), queueStarted);
+			survive = new ApiSurvive(c, world); market = new ApiMarket(c, () -> { }); blueprint = new ApiBlueprint(c); predict = new ApiPredict(c); memory = new ApiMemory(c); farms = new ApiFarm(c); run = new ApiRun(c, List.of(), queueStarted);
             start = j.feet().immutable();
             worker = Thread.currentThread();
         }
@@ -386,6 +388,7 @@ public final class WorkflowPlugins {
 		@Override public BlueprintApi blueprint() { return blueprint; }
 		@Override public PredictApi predict() { return predict; }
 		@Override public MemoryApi memory() { return memory; }
+		@Override public FarmApi farms() { return farms; }
 		@Override public RunActions run() { return run; }
 
         private static BlockPos block(Position p) { return new BlockPos(p.x(), p.y(), p.z()); }
@@ -440,7 +443,7 @@ public final class WorkflowPlugins {
         @Override public ProjectStock queuedBuildStock() {
             checkWorker();
             int[] fills = new int[1];
-            var need = Tasks.buildNeeds(j.mc, fills);
+            var need = Tasks.buildNeeds(j, fills);
             Map<String, Integer> stored = new LinkedHashMap<>();
             List<Position> unread = new ArrayList<>();
             Set<BlockPos> visited = new HashSet<>();

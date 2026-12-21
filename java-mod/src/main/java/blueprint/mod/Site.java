@@ -40,6 +40,33 @@ final class Site {
 		return s.options(most);
 	}
 
+	/** The last answer, for the menu and the command inbox, and the blueprint it belongs to. */
+	private static List<Option> found = List.of();
+	private static Placement foundFor;
+	/** Looks for the best place in an errand; the answer is in found() and in the menu afterwards. False: it does not start, Printer.status says why. */
+	static boolean compare(Placement p, int radius) {
+		return p != null && BlueprintMod.printer.compareSites(p, radius, 8, l -> {
+			found = l;
+			foundFor = p;
+			MenuScreen.say(lines());
+			CommandInbox.log("site: " + String.join(" | ", lines()));
+		});
+	}
+	/** Best first. Empty when nothing was compared for the blueprint that is loaded now. */
+	static List<Option> found() { return foundFor != null && foundFor == BlueprintMod.placement ? found : List.of(); }
+	static List<String> lines() {
+		List<String> l = new ArrayList<>();
+		for (Option o : found()) l.add((l.size() + 1) + ". " + o.line());
+		return l.isEmpty() ? List.of("No place to compare") : l;
+	}
+	/** Puts the loaded blueprint at the place of this number (1: the best). What came of it, in words. */
+	static String use(int number) {
+		if (found().isEmpty()) return "Not moved: compare places first";
+		if (number < 1 || number > found.size()) return "Not moved: there are " + found.size() + " places";
+		String no = apply(foundFor, found.get(number - 1));
+		return no == null ? "Moved to " + foundFor.origin.toShortString() : "Not moved: " + no;
+	}
+
 	/** Puts the blueprint there. Null when done, else why not. Only on the game thread, and only on the player's word. */
 	static String apply(Placement p, Option o) {
 		if (BlueprintMod.printer.building(p)) return "it is being built right now: stop first";
@@ -95,9 +122,6 @@ final class Site {
 				case READY -> { }
 			}
 		}
-		/** Something of the blueprint that stands here already and did not grow here by itself. */
-		private static boolean ours(BlockState s, BlockState want) { return !s.isAir() && s.getBlock() == want.getBlock() && !Excavate.natural(s) && s.getFluidState().isEmpty(); }
-
 		// ---- the blueprint, seen from above ----
 		private void block(BlockPos b, Blueprint.Cell c) {
 			x0 = Math.min(x0, b.getX());
@@ -237,6 +261,9 @@ final class Site {
 	static BlockPos pos(Cell c) { return new BlockPos(c.x(), c.y(), c.z()); }
 	static String id(BlockState s) { return BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(); }
 
+	/** Something of the blueprint that stands here already and did not grow here by itself. */
+	static boolean ours(BlockState s, BlockState want) { return !s.isAir() && s.getBlock() == want.getBlock() && !Excavate.natural(s) && s.getFluidState().isEmpty(); }
+
 	// ---- what the site itself gives ----
 	/** Does natural ground stand here where the blueprint wants another block (want) or air (null)? The same question Excavate asks before it digs. */
 	static boolean inTheWay(Level l, BlockPos p, BlockState s, BlockState want) {
@@ -255,9 +282,18 @@ final class Site {
 			if ((++n & 1023) == 0) breathe.run();
 			if (!p.visible.containsKey(b) && l.hasChunkAt(b)) count(l, b, null, can, blocks);
 		}
+		return drops(blocks);
+	}
+	private static Map<Item, Integer> drops(Map<String, Integer> blocks) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
 		Salvage.yield(blocks).forEach((i, k) -> m.merge(BlueprintAccounting.item(i), k, Integer::sum));
 		return m;
+	}
+	/** What digging out this box gives: for a box of the size Excavate takes. */
+	static Map<Item, Integer> recoverable(Level l, BlockPos a, BlockPos b) {
+		Map<String, Integer> blocks = new HashMap<>();
+		for (BlockPos p : BlockPos.betweenClosed(BlockPos.min(a, b), BlockPos.max(a, b))) if (l.hasChunkAt(p)) count(l, p, null, null, blocks);
+		return drops(blocks);
 	}
 	/** The same with nothing left out, in one go: for the game thread and a small blueprint. */
 	static Map<Item, Integer> recoverable(Level l, Placement p) { return recoverable(l, p, null, () -> { }); }
