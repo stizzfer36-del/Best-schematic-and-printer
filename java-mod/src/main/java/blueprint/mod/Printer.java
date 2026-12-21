@@ -300,7 +300,7 @@ public final class Printer {
 		/** What the blueprint consists of and in which order it is built. Goes into the decision log. */
 		void sortOut() {
 			todos.clear(); todoOf.clear(); todoAt.clear(); todoList.clear(); sweepRow = sweepBit = 0; todoSeen = built.size();
-			airOf = null; dugOut.clear(); dugRest = false; current = null; spent.clear(); putIn.clear(); toldDone.clear(); // all of it is kept per thing, and the things are made anew: a second build() in one run (survival) would find none of its ground
+			airOf = null; dugOut.clear(); dugRest = false; current = null; spent.clear(); putIn.clear(); toldDone.clear(); betters.clear(); // all of it is kept per thing, and the things are made anew: a second build() in one run (survival) would find none of its ground
 			thing = ""; if (!byThing) return; things = new Things(want, this::breathe); lines = things.lines(p -> p.getY() - (upward(want.get(p)) ? 1 : 0));
 			for (Things.Thing t : things.order) note("thing", t.cells.getFirst(), (t.number + 1) + " of " + things.order.size() + ": " + t + ", group " + t.group);
 			for (var row : lines) todo(row.getValue()); // each thing's own to-do list, made once here
@@ -409,7 +409,14 @@ public final class Printer {
 			for (Things.Thing t : spent.keySet()) if (!toldDone.contains(t) && putIn.getOrDefault(t, 0) > 0 && whole(t)) {
 				toldDone.add(t); String kind = t.kind.name().toLowerCase(Locale.ROOT); int n = putIn.get(t); Mind.events.fire(Events.Type.STAGE_DONE, age, kind + " " + (t.number + 1) + " of " + things.order.size(), at(t.low), t.cells.size());
 				Mind.begin("object", kind, age - spent.get(t)).end(true, n, 0, age);
+				Better b = betters.remove(t); if (b != null && n * 2 >= t.cells.size()) b.end(true, n, spent.get(t)); // most of it stood already: nothing to compare
 			}
+		}
+		private final Map<Things.Thing, Better> betters = new HashMap<>();
+		/** What may be done one way or another in the thing p belongs to. Null: too small to tell a difference, or finished already. */
+		private Better better(BlockPos p) {
+			Things.Thing t = things == null ? null : things.of.get(p); if (t == null || t.cells.size() < 12 || toldDone.contains(t)) return null;
+			return betters.computeIfAbsent(t, k -> new Better(this, (mc.player.isCreative() ? "creative " : "") + k.kind.name().toLowerCase(Locale.ROOT), k.cells.size()));
 		}
 		/** Nothing of it is missing any more. Looks only at what is still on its lists. */
 		private boolean whole(Things.Thing t) {
@@ -643,8 +650,8 @@ public final class Printer {
     }
     previous=p;
    }
-			final BlockPos first; final BlockState w; final boolean pour; final Vec3 at; final List<BlockPos> near = new ArrayList<>(); final Set<BlockPos> skip = new HashSet<>(); final Map<BlockPos, Integer> miss = new HashMap<>();
-			Work(BlockPos first, BlockState w, boolean pour, BlockPos stance, Vec3 at) { this.first = first; this.w = w; this.pour = pour; this.at = at; for (BlockPos p : rows.getOrDefault(first.getY() - (upward(want.get(first)) ? 1 : 0), List.of(first))) if (p.distSqr(stance) < 60 && (things == null || pour || things.of.get(p) == things.of.get(first))) near.add(p);
+			final BlockPos first; final BlockState w; final boolean pour; final Vec3 at; final List<BlockPos> near = new ArrayList<>(); final Set<BlockPos> skip = new HashSet<>(); final Map<BlockPos, Integer> miss = new HashMap<>(); final double reach;
+			Work(BlockPos first, BlockState w, boolean pour, BlockPos stance, Vec3 at) { this.first = first; this.w = w; this.pour = pour; this.at = at; Better b = pour ? null : better(first); reach = b == null ? Double.POSITIVE_INFINITY : b.reach(blueprint.mod.core.run.Trace.Kind.PLACE); for (BlockPos p : rows.getOrDefault(first.getY() - (upward(want.get(first)) ? 1 : 0), List.of(first))) if (p.distSqr(stance) < 60 && (things == null || pour || things.of.get(p) == things.of.get(first))) near.add(p);
 				if (!pour && wall(first)) for (BlockPos p : things.of.get(first).cells) if (p.getY() > first.getY() && p.distSqr(stance) < 60) near.add(p); }
 		}
 		record Shot(Work job, BlockPos p, BlockState w, Planner.Click aim, long since, double from, boolean moving) { Item item() { return job.pour ? Items.WATER_BUCKET : Steps.item(w); } }
@@ -668,7 +675,7 @@ public final class Printer {
 				if (job.pour) { if (!Steps.wet(w) || Steps.wet(s) || s.getBlock() != w.getBlock()) continue; }
 				else if (!s.isAir() && !s.canBeReplaced() || s.getBlock() == w.getBlock() || Placement.secondHalf(w) || Steps.unsupported(w) || w.getBlock() instanceof DoorBlock && !given || w.getBlock() instanceof SignBlock || w.getBlock() instanceof TntBlock || plant(w) && !plant(job.w) || upward(w) && !given) continue;
 				int up = things != null && !job.pour ? Math.max(0, p.getY() - job.first.getY()) : 0;
-				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9) continue;
+				Vec3 c = Vec3.atCenterOf(p).subtract(eye); double d = c.length(); if (d > Planner.REACH + .9 || !given && d > job.reach) continue;
 				double a = Math.hypot(Mth.wrapDegrees(yaw(c.x, c.z) - yaw), pitch(c) - pitch);
 				int rowBonus = !moving && !job.pour && p.equals(job.continuation) && w.is(Block.byItem(inHand)) ? 100 : 0;
     l.add(new Cand(p, a - rowBonus + (given && !moving ? -1000 : 0) + (job.pour ? 0 : Batches.later(w.is(Block.byItem(inHand)), slotOf(Steps.item(w)) >= 0, Steps.item(w) == nextUp) + (floor ? 15 * (6 - d) : -60 * depth(p) + 10 * (6 - d)) + 25 * up), a));
@@ -1482,7 +1489,8 @@ public final class Printer {
 				if (!ok && aloft) failedUp.add(t); if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
 			if (deck != null) { clearKept("before coming down"); comeDown(); } if (aloft) downFromHere("all done");
-			settleSent(); stopClock(); current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
+			settleSent(); stopClock(); if (shortOf == null) betters.forEach((t, b) -> { int n = putIn.getOrDefault(t, 0); if (n * 2 >= t.cells.size()) b.end(false, n, spent.getOrDefault(t, 0L)); }); betters.clear(); // worked on and never whole: that way did not do it
+			current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
 		}
@@ -1539,7 +1547,7 @@ public final class Printer {
 
 		/** Of the first few in the order: the one whose material and place get the most done is asked first (Batches). Never past another kind of work, and hardly nearer to the way out. */
 		private void batch(List<Map.Entry<Long, BlockPos>> order, BlockPos me) {
-			if (order.size() < 2) return; long kind = order.getFirst().getKey() >> 38; if ((kind >> 11 & 1) != 0) return; // settings by a click need no material
+			if (order.size() < 2) return; Better b = better(order.getFirst().getValue()); if (b != null && b.asListed()) return; long kind = order.getFirst().getKey() >> 38; if ((kind >> 11 & 1) != 0) return; // settings by a click need no material
 			Map<Item, Integer> no = new HashMap<>(); Set<Integer> none = new HashSet<>(); List<Batches.Spot> l = new ArrayList<>(); long bar = 0;
 			for (var o : order) {
 				if (l.size() >= 40 || o.getKey() >> 38 != kind) break; BlockPos p = o.getValue(); Item a = Steps.item(want.get(p)); Integer k = no.get(a);

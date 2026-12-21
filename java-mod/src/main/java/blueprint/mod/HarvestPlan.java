@@ -74,6 +74,10 @@ final class HarvestPlan {
  }
  /** The floor of the place to stand after the next one, and of the way to it: not broken while anything else is left to do. */
  private Set<BlockPos> keep=Set.of();
+ /** Up to this far from the eye blocks are done from one spot; for those further off it steps closer when it can. Infinite: all in reach. */
+ double reach=Double.POSITIVE_INFINITY;
+ private List<Target> within(List<Target> l,Vec3 eye){return reach>9?l:l.stream().filter(t->Vec3.atCenterOf(t.pos).distanceTo(eye)<=reach).toList();}
+ private static Vec3 eye(BlockPos feet){return Vec3.atBottomCenterOf(feet).add(0,1.62,0);}
  /** How many blocks of one spot are counted. */
  static final int COUNTS=24;
  /** max: blocks in the next batch. want: how many are of use at all (reaching more is worth nothing). */
@@ -93,7 +97,7 @@ final class HarvestPlan {
   int limit=Math.clamp(max,1,5);
   if(targets.isEmpty())return null;
   // what is in reach is finished first, whatever lies elsewhere
-  var current=at(here,null,targets,limit);
+  var current=at(here,null,within(targets,j.mc.player.getEyePosition()),limit);
   if(current!=null)return current;
   BlockPos center=targets.getFirst().pos;
   var f=Planner.flood(j.level,here,here,Math.min(80,here.distManhattan(center)+6),null,1,j::breathe);
@@ -111,10 +115,10 @@ final class HarvestPlan {
   }
   // the quickest per block, or by chance one that is hardly slower
   var good=Stance.good(costs.stream().mapToDouble(d->d).toArray(),j.feel().vary());
-  if(good.isEmpty())return null;
+  if(good.isEmpty())return reach>9?null:at(here,null,targets,limit); // no better place: then from here all the same
   BlockPos stand=j.routes.spot(good.stream().map(stands::get).toList(),q->q,good.stream().map(costs::get).toList(),j.feel().vary(),j::chose);
   j.routes.stood(stand);
-  return at(stand,f,targets,limit);
+  return at(stand,f,within(targets,eye(stand)),limit);
  }
  /** What standing there would bring: the way, and for each block it reaches the view and the time to break it. */
  Stance.Spot spot(BlockPos feet,Planner.Flood f,List<Target> targets,int want){
@@ -122,7 +126,7 @@ final class HarvestPlan {
   List<double[]> l=new ArrayList<>();double on=Double.POSITIVE_INFINITY;
   for(Target t:targets){
    if(!Double.isFinite(t.ticks))continue;
-   boolean near=!t.pos.equals(feet.below())&&t.pos.distSqr(feet)<=36&&l.size()<want;
+   boolean near=!t.pos.equals(feet.below())&&t.pos.distSqr(feet)<=36&&l.size()<want&&(reach>9||Vec3.atCenterOf(t.pos).distanceTo(eye)<=reach);
    var c=near?Planner.line(j.level,j.mc.player,t.pos,feet,eye):null;
    if(c!=null)l.add(new double[]{c.yaw(),c.pitch(),t.ticks});
    else on=Math.min(on,Math.sqrt(t.pos.distSqr(feet)));

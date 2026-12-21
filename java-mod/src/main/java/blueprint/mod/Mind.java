@@ -14,6 +14,8 @@ final class Mind {
 	private static final Path ROOT = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod").resolve("mind");
 	/** Times and success of every skill: the same in every world. */
 	static final Meter meter = new Meter(ROOT.resolve("skills.json"));
+	/** When the player stays on the spot and when they step closer, from their recordings. */
+	static final Stay stay = new Stay(ROOT.resolve("stay.json"));
 	static final Events events = new Events(Mind::now); // one clock for all: a job counts its own ticks from 0
 	/** The parts that belong to one place. Set by enter(), never null. */
 	static Ledger ledger = new Ledger(null); static Reserve reserve = new Reserve(); static Path here;
@@ -21,6 +23,8 @@ final class Mind {
 	/** What others really buy here. Replaced by the market part as soon as it knows something. */
 	static volatile Demand demand = Demand.UNKNOWN;
 	private static final List<Local<?>> locals = new java.util.concurrent.CopyOnWriteArrayList<>();
+	/** Which of two harmless ways gets more done, per world. */
+	static final Local<Learn> learn = new Local<>("learned.json", Better::open, Learn::save);
 	private Mind() {}
 	/**
 	 * Something one part remembers for each world by itself: static final Mind.Local<Book> book = new Mind.Local<>("book.json", Book::load, Book::save); then book.get() anywhere.
@@ -54,7 +58,7 @@ final class Mind {
 		if (id == null || id.equals(place)) return; save(); place = id; here = ROOT.resolve(id.replaceAll("[^A-Za-z0-9._-]", "_")); ledger = new Ledger(here.resolve("ledger.jsonl")); reserve = new Reserve();
 		if (!ledger.trouble.isEmpty()) BlueprintMod.LOG.warn("ledger: {}", ledger.trouble);
 	}
-	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } Recall.save(); for (Local<?> l : List.copyOf(locals)) l.keep(); }
+	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } try { stay.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("stay.json not saved: {}", e.getMessage()); } Recall.save(); for (Local<?> l : List.copyOf(locals)) l.keep(); }
 	private static volatile int ticks;
 	/** The clock of all events: client ticks since the game started. */
 	static long now() { return ticks; }

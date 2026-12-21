@@ -92,7 +92,7 @@ final class Fight {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
 		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
 		List<Foe> all = foes(); if (all.isEmpty() && !hurtByFriend()) return; times++; if (!all.isEmpty()) Mind.events.fire(Events.Type.THREAT, j.age, all.getFirst().name(), Recall.at(all.getFirst().e().blockPosition()), all.size());
-		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
+		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel; Mind.Run timed = Mind.begin("fight", all.isEmpty() ? "" : all.getFirst().name(), j.age);
 		try {
 			j.releaseAll(); j.letGo = -1; Planner.travel = true; boolean away = false;
 			for (int n = 0; n < 12; n++) { // they may wait on the way back: then it decides again instead of walking through them
@@ -102,7 +102,7 @@ final class Fight {
 			}
 			if (j.pl == null && away) j.home = j.feet();
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
-			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1);
+			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1); timed.end(!away, Math.max(1, all.size()), 0, j.age);
 		} finally { busy = false; j.caring = cared; Planner.travel = travel; }
 		for (var k : keys) if (k != mc.options.keyUse && k != mc.options.keyAttack) j.hold(k); j.toYaw = ty; j.toPitch = tp; j.aiming = was; printer.doing = what; j.shot = shot == null ? null : new Printer.Job.Shot(shot.job(), shot.p(), shot.w(), shot.aim(), j.age, shot.from(), shot.moving());
 	}
