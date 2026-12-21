@@ -1,5 +1,7 @@
 package blueprint.mod;
 
+import blueprint.mod.core.Disk;
+import blueprint.mod.core.run.*;
 import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
@@ -103,16 +105,46 @@ final class Demonstration {
    printer.status="Recording "+(index+1)+"/"+patterns.size()+" x"+repeats+" • "+placement.world.size()+" blocks. B to review";
   }catch(Exception ex){printer.status="Recording: "+ex.getMessage();LOG.warn("Recorded preview",ex);}
  }
+ /** The latest finished Run Coach recording. */
+ static Path latest()throws java.io.IOException{
+  try(var dirs=Files.list(dir.resolveSibling("runcoach"))){
+   return dirs.filter(p->p.getFileName().toString().matches("[0-9]+")&&Files.isRegularFile(p.resolve("profile-1.json")))
+    .max(Comparator.comparing(Path::toString)).orElseThrow();
+  }
+ }
+ /** What was done again and again in the latest recording, as steps relative to each other: rows, columns, zigzags, each with its pace and where the feet stood. */
+ static volatile List<Patterns.Pattern> actions=List.of();
+ /** The recording against the bot's own log, one line for each number. */
+ static volatile List<String> compared=List.of();
+ private static final int TAIL=8_000_000;
+ /** The end of a log that may have grown very long, from a whole line on. */
+ private static List<String> tail(Path file)throws java.io.IOException{
+  if(!Files.isRegularFile(file))return List.of();
+  try(var in=new java.io.RandomAccessFile(file.toFile(),"r")){
+   long from=Math.max(0,in.length()-TAIL);in.seek(from);byte[] b=new byte[(int)(in.length()-from)];in.readFully(b);
+   var l=new ArrayList<>(new String(b,java.nio.charset.StandardCharsets.UTF_8).lines().toList());if(from>0&&!l.isEmpty())l.removeFirst();return l;
+  }
+ }
+ /** Reads one recording and the bot's logs, works out both, and writes them beside the logs (compare.txt, patterns.json). Not on the game thread. */
+ static List<String> study(Path run)throws java.io.IOException{
+  Trace you;try(var lines=Files.newBufferedReader(run.resolve("workflow.jsonl"))){you=Trace.coach("you",lines.lines()::iterator);}
+  Path logs=dir.resolve("logs");Trace bot=Trace.bot("bot",tail(logs.resolve("decisions.jsonl")),tail(logs.resolve("placements.jsonl")));
+  var found=Patterns.of(you);var out=new ArrayList<String>();
+  out.add("Recording "+run.getFileName()+": "+Compare.side(you).breaks()+" blocks broken, "+Compare.side(you).places()+" placed; bot's log: "+Compare.side(bot).breaks()+" and "+Compare.side(bot).places());
+  out.addAll(Compare.text(Compare.lines(you,bot)));
+  for(var p:found.subList(0,Math.min(12,found.size())))out.add("pattern "+p.name()+": "+p.times()+" times in a row, seen "+p.seen()+" times, "+Math.round(p.ticks())+" ticks a block"+(p.stand()==null?"":p.walks()?", walking along":", from one place"));
+  if(!you.other.isEmpty())out.add("in the recording but not used here: "+you.other);
+  if(you.unread+bot.unread>0)out.add(you.unread+" lines of the recording and "+bot.unread+" of the log could not be read");
+  Files.createDirectories(logs);Files.write(logs.resolve("compare.txt"),out);Disk.write(logs.resolve("patterns.json"),Disk.GSON.toJson(found));
+  actions=List.copyOf(found);compared=List.copyOf(out);return out;
+ }
  static void request(Minecraft mc,boolean repeat){
   if(reading||mc.player==null||mc.gui.screen()!=null||printer.on())return;
   var level=mc.level;reading=true;
   CompletableFuture.runAsync(()->{
    try{
-    Path folder=dir.resolveSibling("runcoach");Path run;
-    try(var dirs=Files.list(folder)){
-     run=dirs.filter(p->p.getFileName().toString().matches("[0-9]+")&&Files.isRegularFile(p.resolve("profile-1.json")))
-      .max(Comparator.comparing(Path::toString)).orElseThrow();
-    }
+    Path run=latest();
+    try{for(String line:study(run))LOG.info("recording: {}",line);}catch(Exception e){LOG.warn("Recording against the bot's log",e);}
     var groups=read(run);
     mc.execute(()->{
      reading=false;

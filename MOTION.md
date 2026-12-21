@@ -141,3 +141,18 @@ the air a moment early. 12 to 24 s apart, never the same kind twice running, nev
 in single player, in a LAN world you opened, or on a server where you are operator; everywhere else the switch does nothing and
 the menu says why.
 Logged in `decisions.jsonl` as "mistake on purpose".
+
+## Gathering, digging and mining: several things at once
+Written without the game at hand: the decisions are tested (`logs/core.sh`), how it moves in a real client is not measured yet.
+
+- **Where to stand** (`core/run/Stance`): ticks for the way, the turns and the breaking, shared by all blocks that spot reaches. What is in reach is always finished first. Within "vary" percent one is taken by chance.
+- **Breaking while walking** (`OnTheWay`, `core/run/Together`): the button goes down when the crosshair is on a block of the work and it stays in reach and in view until it is gone, or when the walk ends where it can be reached. Asked again every tick: the usual checks, the right tool already in the hand, the crosshair still on it after the next step (from the model). Never the floor of the way.
+- **Drops**: small bends in the way take them along (`Detour`, `Ways`); a section's drops are fetched before it is left.
+- **The next place to stand**: its floor and the way to it are dug last.
+- **Quarry and box**: lanes 5 or 6 wide, 3 layers deep, there and back, from the nearest corner (`Lanes`).
+- **Side veins** (`SideVein`): size seen, amount still wanted, pickaxe left, the longer way home, room in the bag.
+- **What was seen** is kept per world in `config/blueprintmod/mind/<world>/world-memory.json`, one entry per kind and 16x16x16 blocks. Gathering goes to a remembered place before it explores; several things are fetched in one round (`TripPlan`).
+- **Mobs in the way** (`Hazards`): straight on, round them, or out of their sight for a while, whichever costs less in ticks and health.
+- **Order of urgency** (`Urgency`, `Perils`): air, lava, fire, fall, low health, attacker, hunger, dark. All keys go up before another one takes over. Afterwards the block, the place and the tool are checked before the same work goes on (`Resume`).
+- **Unknown ground** (`Explore`): no step onto what was not seen, beside a drop, into water, powder snow, berry bushes, cactus or dripstone. Only as far as health, food and daylight allow. The way back is remembered. At night to a lit roof near by, or ten blocks round itself.
+- **Recording against the bot**: F9 also writes `blueprints/logs/compare.txt` and `patterns.json`. The bot's side comes from the lines "broke" and "pace" in `decisions.jsonl`, new from this version on. What a file does not hold is shown as not recorded.

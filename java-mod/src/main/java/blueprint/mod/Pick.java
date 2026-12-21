@@ -92,6 +92,8 @@ final class Pick {
 	private boolean falling(BlockPos p) { return !j.level.getEntitiesOfClass(FallingBlockEntity.class, new AABB(p).expandTowards(0, 6, 0)).isEmpty(); }
 
 	// ---- breaking ----
+	/** This block is gone, broken by the character: from a stand or on the way. */
+	void went(BlockPos p, BlockState was) { brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); recent.addFirst(p.immutable()); if (recent.size() > 64) recent.removeLast(); j.gather.broke(p, was); }
 	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot; overhead only the one that is in the way of a step up, and no gravel. */
 	boolean cut(BlockPos p) {
 		ghostBlock = null; joinChain(p); boolean keep = false; var attack = j.mc.options.keyAttack;
@@ -102,8 +104,13 @@ final class Pick {
 				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
 				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
 				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
+				int breaks = j.gather.breaks(); Item held = j.mc.player.getMainHandItem().isEmpty() ? null : j.mc.player.getMainHandItem().getItem();
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
+					if (breaks != j.gather.breaks()) { // a fight or a danger came in between: the block, the place and the tool are looked at again
+						breaks = j.gather.breaks(); breakChain(); if (!j.gather.resume(p, b, held, me, q -> leak(q) == null, j::walk, q -> see(q) != null)) { if (gone(p)) break; return no("interrupted at " + p.toShortString()); }
+						a = see(p); if (a == null) return no("no clear view after the interruption"); n = 0;
+					}
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
 				}
 				if (j.level.getBlockState(p).getBlock() == b.getBlock()) {
@@ -119,7 +126,7 @@ final class Pick {
 					}
 					if (j.level.getBlockState(p).getBlock() == b.getBlock()) { ghostBlock = p.immutable(); return no(Printer.name(b) + " is a ghost block at " + p.toShortString() + ": did not break"); }
 				}
-				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); recent.addFirst(p.immutable()); if (recent.size() > 64) recent.removeLast(); s.touch(p); s.into(j.mc, p); keep = chaining;
+				went(p, b); s.touch(p); s.into(j.mc, p); keep = chaining;
 				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; breakChain(); keep = false; j.tick(); s.touch(p); }
 			}
 			return no("it keeps falling in");

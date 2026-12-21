@@ -21,7 +21,7 @@ final class Mind {
 		if (id == null || id.equals(place)) return; save(); place = id; here = ROOT.resolve(id.replaceAll("[^A-Za-z0-9._-]", "_")); ledger = new Ledger(here.resolve("ledger.jsonl")); reserve = new Reserve();
 		if (!ledger.trouble.isEmpty()) BlueprintMod.LOG.warn("ledger: {}", ledger.trouble);
 	}
-	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } }
+	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } Recall.save(); }
 	private static int ticks;
 	/** Every client tick: what was learned goes to disk about once a minute. */
 	static void tick() { if (++ticks % 1200 == 0) save(); }

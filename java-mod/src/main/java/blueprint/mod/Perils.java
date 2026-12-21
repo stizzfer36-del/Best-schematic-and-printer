@@ -1,0 +1,197 @@
+package blueprint.mod;
+
+import blueprint.mod.core.run.*;
+import blueprint.mod.core.run.Urgency.Danger;
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.*;
+
+/**
+ * What to do first when several things go wrong at once, in one fixed order (Urgency), while the character gathers, digs or mines. Looked at in every tick, before the fight.
+ * Breath, lava, fire and a fall are dealt with here; low health, attackers and hunger by those who always did, but never before the ones above.
+ */
+final class Perils {
+	private final Printer.Job j;
+	private final Urgency.Order order = new Urgency.Order();
+	/** It is getting itself out of something: nobody else presses keys. */
+	private boolean acting;
+	/** How often work was interrupted here. */
+	int times;
+	private long firedAt = -999, actedAt = -999;
+	Perils(Printer.Job j) { this.j = j; }
+	boolean acting() { return acting; }
+	Danger now() { return order.now(); }
+	/** Something is wrong that comes before this. */
+	boolean before(Danger d) { return acting || now() != Danger.NONE && now().before(d); }
+
+	private boolean mine() { return j.miner.on || j.survival.active || j.gather.busy || Gather.auto; }
+	private Urgency.State look() {
+		var p = j.mc.player;
+		return new Urgency.State(p.isEyeInFluid(FluidTags.WATER), p.getAirSupply(), p.isInLava(), false, p.isOnFire(), p.onGround() || p.isInWater() || p.onClimbable() ? 0 : p.fallDistance, p.getHealth(), p.getMaxHealth(), j.fight.close(), p.getFoodData().getFoodLevel(), j.level.isDarkOutside() && j.level.canSeeSky(j.feet()));
+	}
+	/** Once per tick. Returns after it has dealt with whatever it can deal with. */
+	void tick() {
+		var p = j.mc.player;
+		if (acting || j.dead || p == null || !p.isAlive() || p.isCreative()) return;
+		if (!mine() || j.inventory || j.mc.gui.screen() != null) { return; }
+		boolean news = order.change(look());
+		Danger d = now();
+		if (!news && (d.ordinal() > Danger.FALL.ordinal() || d == Danger.FIRE && j.age - actedAt < 60)) return;
+		if (d == Danger.NONE || d == Danger.DARK) return;
+		if (j.age - firedAt > 100 && d.ordinal() <= Danger.ATTACKER.ordinal()) {
+			firedAt = j.age;
+			Mind.events.fire(Events.Type.THREAT, j.age, d.name().toLowerCase(Locale.ROOT), Recall.at(j.feet()), p.getHealth());
+			if (d == Danger.LAVA || d == Danger.ATTACKER) Recall.memory().danger(Recall.world(j), Recall.cell(j.feet()), d.name().toLowerCase(Locale.ROOT), d == Danger.LAVA ? 8 : 4, System.currentTimeMillis());
+		}
+		if (d.ordinal() > Danger.FALL.ordinal()) return;
+		if (d == Danger.FALL && (j.miner.on || j.count(Items.WATER_BUCKET) == 0 || j.leaping)) return; // the miner has its own way out of a fall
+		if (d == Danger.FIRE && (world().endsWith("the_nether") || puddle() == null && j.count(Items.WATER_BUCKET) == 0)) return; // nothing to put it out with: the work goes on, it burns out by itself
+		actedAt = j.age;
+		acting = true;
+		j.releaseAll(); // whatever was pressed belongs to other work
+		try {
+			switch (d) {
+				case AIR -> breathe();
+				case LAVA, FIRE -> cool(d == Danger.LAVA);
+				default -> j.miner.clutch();
+			}
+		} finally {
+			acting = false;
+			times++;
+			if (!j.dead) { j.halt(); j.release(j.mc.options.keyJump); j.release(j.mc.options.keyShift); }
+			order.change(look());
+		}
+	}
+
+	/** Up, and where the way up is shut, to the nearest place under water from which it is open. */
+	private void breathe() {
+		var p = j.mc.player;
+		var o = j.mc.options;
+		j.say("up for air", p.getAirSupply() + " of 300 left");
+		List<BlockPos> way = List.of();
+		for (int n = 0; n < 240 && p.isEyeInFluid(FluidTags.WATER); n++) {
+			BlockPos head = BlockPos.containing(p.getEyePosition());
+			if (n % 20 == 0) way = toAir(head);
+			int at = way.indexOf(head);
+			BlockPos to = way.isEmpty() ? head.above() : way.get(Math.min(way.size() - 1, at < 0 ? 0 : at + 1));
+			double dx = to.getX() + .5 - p.getX(), dz = to.getZ() + .5 - p.getZ();
+			if (Math.hypot(dx, dz) > .2) { j.look(Printer.Job.yaw(dx, dz), 0); j.steer(dx, dz, false); } else j.halt();
+			j.set(o.keyShift, to.getY() < head.getY());
+			j.set(o.keyJump, to.getY() >= head.getY());
+			j.tick();
+		}
+		// a few breaths with the head out
+		for (int n = 0; n < 60 && !p.isEyeInFluid(FluidTags.WATER) && p.isInWater() && p.getAirSupply() < 280; n++) { j.release(o.keyShift); j.hold(o.keyJump); j.tick(); }
+	}
+	private boolean passes(BlockPos c) { return j.level.hasChunkAt(c) && j.level.getBlockState(c).getCollisionShape(j.level, c).isEmpty() && !j.level.getFluidState(c).is(FluidTags.LAVA); }
+	/** The shortest way for the head through water to a cell with air in it. Empty: none within reach. */
+	private List<BlockPos> toAir(BlockPos head) {
+		Map<BlockPos, BlockPos> prev = new HashMap<>(Map.of(head, head));
+		ArrayDeque<BlockPos> q = new ArrayDeque<>(List.of(head));
+		while (!q.isEmpty() && prev.size() < 3000) {
+			BlockPos c = q.poll();
+			if (j.level.getFluidState(c).isEmpty()) return chain(prev, head, c);
+			for (Direction d : new Direction[]{Direction.UP, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.DOWN}) {
+				BlockPos n = c.relative(d);
+				if (!prev.containsKey(n) && passes(n) && passes(n.below())) { prev.put(n, c); q.add(n); } // the body hangs below the head
+			}
+		}
+		return List.of();
+	}
+	private static List<BlockPos> chain(Map<BlockPos, BlockPos> prev, BlockPos from, BlockPos to) {
+		LinkedList<BlockPos> l = new LinkedList<>(List.of(to));
+		while (!l.getFirst().equals(from)) l.addFirst(prev.get(l.getFirst()));
+		return l;
+	}
+
+	/** Out of lava to the nearest dry ground; then out of the flames: into water close by, or the bucket on the own feet. */
+	private void cool(boolean lava) {
+		var p = j.mc.player;
+		var o = j.mc.options;
+		if (lava) {
+			j.say("out of the lava", j.feet().toShortString());
+			for (int n = 0; n < 160 && p.isInLava(); n++) {
+				BlockPos to = near(8, c -> Planner.standable(j.level, c) && j.level.getFluidState(c).isEmpty() && j.level.getFluidState(c.above()).isEmpty());
+				if (to == null) { j.hold(o.keyJump); j.tick(); continue; }
+				double dx = to.getX() + .5 - p.getX(), dz = to.getZ() + .5 - p.getZ();
+				j.look(Printer.Job.yaw(dx, dz), 0);
+				if (Math.hypot(dx, dz) > .15) j.steer(dx, dz, false); else j.halt();
+				j.set(o.keyJump, to.getY() >= j.feet().getY());
+				j.tick();
+			}
+			j.halt();
+			j.release(o.keyJump);
+			if (p.isInLava()) throw j.end("in lava and no way out found: take control");
+		}
+		if (!p.isOnFire() || world().endsWith("the_nether")) return;
+		BlockPos water = puddle();
+		if (water != null) {
+			j.say("put the fire out", "water at " + water.toShortString());
+			for (int n = 0; n < 60 && p.isOnFire(); n++) {
+				double dx = water.getX() + .5 - p.getX(), dz = water.getZ() + .5 - p.getZ();
+				BlockPos next = BlockPos.containing(p.getX() + Math.clamp(dx, -1, 1), p.getY() + .01, p.getZ() + Math.clamp(dz, -1, 1));
+				if (!dry(next)) break; // not through more fire, nor over an edge
+				j.look(Printer.Job.yaw(dx, dz), 10);
+				j.steer(dx, dz, true);
+				j.set(o.keyJump, !passes(next) && p.onGround());
+				j.tick();
+			}
+			return;
+		}
+		if (p.onGround() && j.count(Items.WATER_BUCKET) > 0 && j.select(Items.WATER_BUCKET)) {
+			j.say("put the fire out", "the water bucket on the own feet");
+			j.turn(p.getYRot(), 90, 10, 3);
+			if (!(j.mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || h.getDirection() != Direction.UP) return;
+			j.click(o.keyUse);
+			j.until(() -> !p.isOnFire(), 20);
+			if (j.count(Items.BUCKET) > 0 && j.select(Items.BUCKET)) { // the water back into the bucket
+				int had = j.count(Items.WATER_BUCKET);
+				j.turn(p.getYRot(), 90, 10, 3);
+				j.click(o.keyUse);
+				j.until(() -> j.count(Items.WATER_BUCKET) != had, 10);
+			}
+		}
+	}
+	private BlockPos puddle() { return near(6, c -> j.level.getFluidState(c).is(FluidTags.WATER) && passes(c.above())); }
+	private String world() { return Recall.world(j); }
+	/** No lava and no fire there, and no deep drop. */
+	private boolean dry(BlockPos c) {
+		if (!j.level.hasChunkAt(c) || j.level.getFluidState(c).is(FluidTags.LAVA) || j.level.getFluidState(c.below()).is(FluidTags.LAVA) || Planner.harms(j.level.getBlockState(c), j.level.getBlockState(c.below()))) return false;
+		for (int k = 1; k <= 4; k++) if (!j.level.getBlockState(c.below(k)).getCollisionShape(j.level, c.below(k)).isEmpty() || j.level.getFluidState(c.below(k)).is(FluidTags.WATER)) return true;
+		return false;
+	}
+	private BlockPos near(int r, java.util.function.Predicate<BlockPos> ok) {
+		BlockPos f = j.feet(), best = null;
+		for (BlockPos q : BlockPos.betweenClosed(f.offset(-r, -3, -r), f.offset(r, 3, r))) if (j.level.hasChunkAt(q) && (best == null || q.distSqr(f) < best.distSqr(f)) && ok.test(q)) best = q.immutable();
+		return best;
+	}
+
+	// ---- mobs and the way ----
+	/** Health the way costs with these mobs about. */
+	double lost(List<Hazards.Threat> t, BlockPos from, List<BlockPos> path) {
+		List<double[]> l = new ArrayList<>();
+		l.add(Ways.point(from));
+		for (BlockPos p : path) l.add(Ways.point(p));
+		return Hazards.along(t, l, 4);
+	}
+	/** Near by, out of sight of all of them, and none of them on the way there. */
+	BlockPos cover(Planner.Flood f, List<Hazards.Threat> t) {
+		BlockPos best = null;
+		double least = Double.POSITIVE_INFINITY;
+		int n = 0;
+		for (BlockPos c : f.prev.keySet()) {
+			int cost = f.cost.get(c);
+			if (cost > 24 || cost >= least || !j.gather.ground(c)) continue;
+			if ((++n & 31) == 0) j.breathe();
+			boolean hidden = true;
+			Vec3 eye = new Vec3(c.getX() + .5, c.getY() + 1.5, c.getZ() + .5);
+			for (Hazards.Threat h : t) hidden &= j.level.clip(new net.minecraft.world.level.ClipContext(new Vec3(h.x(), h.y() + 1.5, h.z()), eye, net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, j.mc.player)).getType() == HitResult.Type.BLOCK;
+			if (!hidden || Hazards.at(t, c.getX() + .5, c.getY(), c.getZ() + .5) > .05 || !f.path(c).stream().allMatch(j.gather::routeSafe)) continue;
+			least = cost;
+			best = c;
+		}
+		return best;
+	}
+}
