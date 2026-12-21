@@ -41,10 +41,10 @@ public final class CommandInbox {
 		try {
 			Files.createDirectories(DIR);
 			if (offset < 0) { // start after what was already in the file when this world was joined
-				if (!Files.exists(INBOX)) Files.writeString(INBOX, HEADER, StandardCharsets.UTF_8, StandardOpenOption.CREATE);
+				if (!Files.exists(INBOX)) Files.writeString(INBOX, HEADER, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
 				offset = Files.size(INBOX); return;
 			}
-			if (!Files.exists(INBOX)) { Files.writeString(INBOX, HEADER, StandardCharsets.UTF_8, StandardOpenOption.CREATE); offset = Files.size(INBOX); return; }
+			if (!Files.exists(INBOX)) { Files.writeString(INBOX, HEADER, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.WRITE); offset = Files.size(INBOX); return; }
 			long size = Files.size(INBOX); if (size < offset) offset = 0; // truncated or replaced: read the new content
 			if (size == offset) return;
 			byte[] all = Files.readAllBytes(INBOX); int from = (int) Math.min(offset, all.length), sent = 0;
