@@ -465,11 +465,11 @@ public final class Printer {
 		void input() { if (dead || !permission.allowed()) throw new Stopped(); inputs++; }
 		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
 		boolean edgeHeld;
-		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (!grant(k)) return; if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (dead) throw new Stopped(); if (!grant(k)) return; if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
 		void release(KeyMapping k) { if (held.remove(k)) { grant(k); k.setDown(false); if (k.isDown()) k.setDown(true); } } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); }
 		/** A press the game handles in this very tick. */
-		void press(KeyMapping k) { atStart(); if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } if (tapped != null && tapped != k && channel(k) == Inputs.Channel.SLOT) tick(); /* two number keys in one tick: the game would take the higher one */ if (!grant(k)) return; input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
+		void press(KeyMapping k) { atStart(); if(k==mc.options.keyAttack)Tasks.attack(this); if (k == mc.options.keyUse && letGo >= 0) { letGo = -1; release(k); } if (tapped != null && tapped != k && channel(k) == Inputs.Channel.SLOT) tick(); /* two number keys in one tick: the game would take the higher one */ if (dead) throw new Stopped(); if (!grant(k)) return; input(); k.setDown(true); held.add(k); KeyMapping.click(boundKey.apply(k)); }
 		void click(KeyMapping k) { press(k); tick(); release(k); }
 		/** A click that nobody waits for: the button comes up by itself after this tick, and whatever else is done in it goes on. */
 		void tap(KeyMapping k) { press(k); tapped = k; }
