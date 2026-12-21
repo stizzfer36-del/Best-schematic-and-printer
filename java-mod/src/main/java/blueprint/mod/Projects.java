@@ -174,7 +174,7 @@ final class Projects {
  /** A job that takes far longer than it should is stopped. Builds and digs may take hours, and the player's own tasks run as they always did. */
  static long limit(Task t){
   if(t.project.plain||t.kind==Kind.BUILD||t.kind==Kind.EXCAVATE)return 0;
-  return (long)(Math.max(1800,8*t.work.seconds)*1e9);
+  return (long)(t.work.longest()*1e9);
  }
  private static double balance=Double.NaN;
  static World world(Minecraft mc){
@@ -218,18 +218,29 @@ final class Projects {
   all(mc).forEach((k,v)->{int n=v-others(p,k);if(n>0)m.put(k,n);});
   return m;
  }
- /** Held by others: not by this project, nor by a queue entry that builds the same blueprint at the same place. */
+ private static Placement keyOf;
+ private static int keyVersion;
+ private static String key="";
+ /** Spot.key() of the loaded blueprint, or "". */
+ private static String loaded(){
+  Placement pl=BlueprintMod.placement;
+  if(pl==null||pl.file==null)return "";
+  if(keyOf!=pl||keyVersion!=pl.version){key=spot(pl).key();keyOf=pl;keyVersion=pl.version;}
+  return key;
+ }
+ /** Held by others: not by this project, nor by a queue entry that builds the same blueprint at the same place. What the Printer holds for the blueprint it builds ("build") is this project's own when it builds one itself; for all others the same goods are not counted twice when the queue holds them too. */
  static int others(Project p,String item){
-  Set<String> mine=new HashSet<>();
+  Set<String> mine=new HashSet<>(),same=new HashSet<>();
+  String here=loaded();
+  if(!here.isEmpty())for(Task t:Tasks.queue)if(t.spot!=null&&here.equals(t.spot.key())||t.project.spots.stream().anyMatch(s->here.equals(s.key())))same.add(owner(t.project));
   if(p!=null){
    mine.add(owner(p));
    Set<String> spots=new HashSet<>();
    p.spots.forEach(s->spots.add(s.key()));
    for(Task t:Tasks.queue)if(t.spot!=null&&spots.contains(t.spot.key()))mine.add(owner(t.project));
+   if(spots.contains(here)||p.works.stream().anyMatch(w->w.kind.equals("BUILD")))mine.add(Survival.BUILD);
   }
-  int n=0;
-  for(var e:Mind.reserve.all().entrySet())if(!mine.contains(e.getKey()))n+=e.getValue().getOrDefault(item,0);
-  return n;
+  return Supplies.held(Mind.reserve.all(),mine,Survival.BUILD,same,item);
  }
  /** Every queued build holds what it still needs, so that nothing else crafts it away or sells it. Counted once for each change of the queued builds. */
  static void holdOnce(Printer.Job j){
@@ -364,9 +375,16 @@ final class Projects {
      }
     }
    }
-   int before=j.count(t.item),target=before+want;
-   j.survival.smelt(from,t.item,target); // load by load, the furnace that stands used again
-   if(job)w.gained+=Math.max(0,j.count(t.item)-before);
+   int target=j.count(t.item)+want;
+   if(!job)j.survival.smelt(from,t.item,target); // load by load, the furnace that stands used again
+   else while(want>0){ // the same, booked after each load, so that a stop in between loses none of it
+    int before=j.count(t.item),n=Math.min(64,want);
+    j.survival.smelt(from,t.item,before+n);
+    int got=Math.max(0,j.count(t.item)-before);
+    w.gained+=got;want-=got;
+    if(got<n)break;
+   }
+   if(job)return want<=0?DONE:"Could not finish "+t.label();
    return j.count(t.item)>=target?DONE:"Could not finish "+t.label();
   }finally{j.gather.busy=false;}
  }
@@ -401,10 +419,10 @@ final class Projects {
    Item from=raw.get(it);
    if(from!=null)return new Supplies.Recipe(Supplies.Way.SMELT,1,Map.of(BlueprintAccounting.id(from),1));
    if(Ore.of(it)!=null)return new Supplies.Recipe(Supplies.Way.MINE,1,Map.of());
-   if(id.endsWith("_log")||it==Items.WHEAT_SEEDS||ground(it))return new Supplies.Recipe(Supplies.Way.GATHER,1,Map.of());
+   if(Supplies.felled(id)||it==Items.WHEAT_SEEDS||ground(it))return new Supplies.Recipe(Supplies.Way.GATHER,1,Map.of());
    if(id.endsWith("_planks")){
     String log=id.substring(0,id.length()-7)+"_log";
-    return BlueprintAccounting.item(log)==Items.AIR?null:new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(log,1));
+    if(BlueprintAccounting.item(log)!=Items.AIR)return new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(log,1)); // crimson, warped and bamboo: as the recipe book says
    }
    if(it==Items.STICK)return new Supplies.Recipe(Supplies.Way.CRAFT,4,Map.of(wood,2));
    // the mod's own list first, then the game's recipe book
@@ -430,7 +448,7 @@ final class Projects {
   Map<String,Integer> m=new HashMap<>();
   all(j.mc).forEach((k,v)->{
    if(k.endsWith("_planks"))m.merge(k,v,Integer::sum);
-   if(k.endsWith("_log"))m.merge(k.substring(0,k.length()-4)+"_planks",4*v,Integer::sum);
+   if(Supplies.felled(k))m.merge(k.substring(0,k.length()-4)+"_planks",4*v,Integer::sum);
   });
   var most=m.entrySet().stream().max(Map.Entry.comparingByValue());
   if(most.isPresent()&&most.get().getValue()>=8)return most.get().getKey();
@@ -746,18 +764,27 @@ final class Projects {
   var past=here==null?null:Market.past(here.id()).get(item);
   return past==null||past.listings()==0?0:past.low();
  }
+ /** The purchase was planned by the supplies job of the blueprint that is loaded, and of no other. */
+ private static boolean forLoaded(Project p,Work w){
+  Work stage=p.get(w.from);
+  String here=loaded();
+  if(stage==null||here.isEmpty())return false;
+  var l=Templates.spots(stage);
+  return !l.isEmpty()&&l.stream().allMatch(i->i<p.spots.size()&&here.equals(p.spots.get(i).key()));
+ }
  private static String buy(Minecraft mc,Task t){
   Project p=t.project;Work w=t.work;
   w.phase=0; // whatever happens now, the next step reads the balance first and settles this purchase
   Map<String,Integer> lack=lacks(mc,p,w.gives);
   if(lack.isEmpty())return "! it is all here already";
-  double cap=Math.floor(Math.min(p.room(),balance-Economy.RESERVE));
-  if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, balance "+Shopper.money(balance);
+  boolean build=forLoaded(p,w); // then it is booked on the build's own limit too, and keeps to it
+  double cap=Math.floor(Math.min(build?Math.min(p.room(),BlueprintMod.shop.room()):p.room(),balance-Economy.RESERVE));
+  if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, "+(build?Shopper.money(BlueprintMod.shop.room())+" for this build, ":"")+"balance "+Shopper.money(balance);
   List<Shopper.Wish> wishes=new ArrayList<>();
   lack.forEach((k,v)->wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),v)));
   p.paying(cap,balance);saveNow(); // written down before anything can be paid
   t.paid=true;
-  if(BlueprintMod.shop.remote(wishes,true,cap))return null;
+  if(BlueprintMod.shop.remote(wishes,true,cap,build))return null;
   p.pending=0;
   return "! "+String.join(" ",BlueprintMod.shop.answer);
  }
