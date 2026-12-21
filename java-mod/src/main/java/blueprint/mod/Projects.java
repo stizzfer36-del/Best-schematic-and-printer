@@ -752,7 +752,7 @@ final class Projects {
   }
   if(first==null)return "! no "+BlueprintAccounting.name(it)+" in the bag";
   if(first.getCount()>spare)return "! the rest of the "+BlueprintAccounting.name(it)+" is needed here";
-  double each=price(w.what);
+  double each=ask(w.what,first.getCount());
   if(!(each>0))return "! no price seen for "+BlueprintAccounting.name(it)+" yet: look at it in the auction house once";
   t.lot=first.getCount();t.price=Math.max(1,Math.floor(each*first.getCount()));
   MarketActions.ahList(w.what,t.price,t.lot);
@@ -771,6 +771,13 @@ final class Projects {
   if(stage==null||here.isEmpty())return false;
   var l=Templates.spots(stage);
   return !l.isEmpty()&&l.stream().allMatch(i->i<p.spots.size()&&here.equals(p.spots.get(i).key()));
+ }
+ /** What to ask for one of n: by what others were seen to buy, or else the lowest price seen. */
+ private static double ask(String item,int n){
+  var here=BlueprintMod.permission.here();
+  var past=here==null?null:Market.past(here.id()).get(item);
+  var ask=past==null||!past.recent(System.currentTimeMillis())?null:blueprint.mod.core.market.Listing.best(past,Mind.demand,blueprint.mod.core.market.Fees.ASSUMED,n,blueprint.mod.core.market.Listing.SOON,0);
+  return ask==null?price(item):ask.each();
  }
  private static String buy(Minecraft mc,Task t){
   Project p=t.project;Work w=t.work;

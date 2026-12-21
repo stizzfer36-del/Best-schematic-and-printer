@@ -9,11 +9,11 @@ import java.util.stream.*;
 public final class MarketStats {
 	static final long GAP = 120_000;
 	static final class Listing { String item, label, who; double unit; int count; long first, last, gone, ends; boolean fresh; }
-	static final class Row { String item, label; double low, median, before, order; int listings, fresh, gone, expired; double hours = Double.NaN; List<Double> units = new ArrayList<>(); final List<Lot> lots = new ArrayList<>(); List<Past.Bid> bids = List.of(); boolean whole; long seen;
+	static final class Row { String item, label; double low, median, before, order; int listings, fresh, gone, expired; double hours = Double.NaN; List<Double> units = new ArrayList<>(); final List<Lot> lots = new ArrayList<>(); final List<Listing> stand = new ArrayList<>(); List<Past.Bid> bids = List.of(); boolean whole; long seen;
 		double jump() { return before > 0 && median > 0 ? median / before - 1 : 0; } double margin() { return order > 0 && low > 0 ? order - low : Double.NaN; }
 		/** What buying here and giving it to the open orders would leave for each piece, after fees, with whole lots and only as many as the orders still take. NaN when one side is missing, 0 when nothing is to be earned. */
 		double net(Fees f) { return lots.isEmpty() || bids.isEmpty() ? Double.NaN : Margin.best(new Quote(item, lots, seen, 1, whole, true, true), bids, f, Double.MAX_VALUE, 2304).each(); }
-		Past past() { return new Past(item, low, median, before, listings, gone, hours, bids, whole, seen); } }
+		Past past() { return new Past(item, low, median, before, listings, gone, hours, bids, whole, seen, stand.stream().filter(l -> l.last >= seen - Past.RECENT && (l.ends == 0 || l.ends > seen)).map(l -> new Lot(l.count, l.unit * l.count)).toList()); } }
 	final Map<String, Listing> open = new LinkedHashMap<>(); final List<Listing> closed = new ArrayList<>(); final SortedMap<String, Row> rows = new TreeMap<>(); int scans; long until;
 
 	private record Sweep(String base, long start, long[] end, Map<Integer, JsonObject> pages) { boolean whole() { int n = pages.values().iterator().next().has("pages") ? pages.values().iterator().next().get("pages").getAsInt() : 0; return n > 0 && IntStream.rangeClosed(1, n).allMatch(pages::containsKey); } }
@@ -42,7 +42,7 @@ public final class MarketStats {
 			if (!orders && w.whole()) { for (var i = r.open.entrySet().iterator(); i.hasNext(); ) { var e = i.next(); if (!e.getKey().startsWith(w.base + "|") || here.contains(e.getKey())) continue; Listing l = e.getValue(); l.gone = w.start; r.closed.add(l); i.remove(); } began.add(w.base); whole.add(w.base); }
 			units.forEach((k, v) -> medians.computeIfAbsent(k, q -> new ArrayList<>()).add(median(v)));
 		}
-		for (var e : r.open.entrySet()) { Listing l = e.getValue(); Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; q.units.add(l.unit); q.lots.add(new Lot(l.count, l.unit * l.count)); q.seen = Math.max(q.seen, l.last); q.whole |= whole.contains(e.getKey().substring(0, Math.max(0, e.getKey().indexOf("|" + l.item + "|")))); q.listings++; if (l.fresh) q.fresh++; }
+		for (var e : r.open.entrySet()) { Listing l = e.getValue(); Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; q.units.add(l.unit); q.lots.add(new Lot(l.count, l.unit * l.count)); q.stand.add(l); q.seen = Math.max(q.seen, l.last); q.whole |= whole.contains(e.getKey().substring(0, Math.max(0, e.getKey().indexOf("|" + l.item + "|")))); q.listings++; if (l.fresh) q.fresh++; }
 		Map<String, List<Double>> times = new HashMap<>();
 		for (Listing l : r.closed) { Row q = r.rows.computeIfAbsent(l.item, k -> new Row()); q.label = l.label; if (l.fresh) q.fresh++; if (l.ends > 0 && l.ends <= l.gone) q.expired++; else { q.gone++; if (l.fresh) times.computeIfAbsent(l.item, k -> new ArrayList<>()).add((l.gone - l.first) / 3.6e6); } }
 		asks.values().forEach(m -> m.forEach((k, v) -> { Row q = r.rows.get(k); List<Past.Bid> l = new ArrayList<>(q.bids); l.addAll(v); l.sort(Comparator.comparingDouble(x -> -x.price())); q.bids = l; }));

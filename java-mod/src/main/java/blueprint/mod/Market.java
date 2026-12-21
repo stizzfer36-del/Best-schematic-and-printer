@@ -1,5 +1,9 @@
 package blueprint.mod;
 
+import blueprint.mod.core.market.Demand;
+import blueprint.mod.core.market.Ledger;
+import blueprint.mod.core.market.Seen;
+import blueprint.mod.core.market.Traces;
 import com.google.gson.*;
 import java.io.IOException;
 import java.nio.file.*;
@@ -33,6 +37,11 @@ public final class Market {
 
 	static void register(Path folder) {
 		dir = folder;
+		Mind.demand = new Demand() {
+			@Override public double perHour(String id) { return seen().perHour(id); }
+			@Override public double chance(String id, double each, int amount, double hours) { return seen().chance(id, each, amount, hours); }
+			@Override public double stands() { return seen().stands(); }
+		};
 		// what the player typed names the page when the title does not; only listened to
 		ClientSendMessageEvents.COMMAND.register(c -> { String k = c.trim().toLowerCase(Locale.ROOT).split("\\s+")[0]; if (k.equals("ah") || k.startsWith("auction")) { asked = "auction"; askedAt = System.currentTimeMillis(); } else if (k.equals("order") || k.equals("orders")) { asked = "orders"; askedAt = System.currentTimeMillis(); } else asked = ""; });
 	}
@@ -68,12 +77,21 @@ public final class Market {
 		JsonArray raw = new JsonArray(); lines.forEach(raw::add); o.add("lore", raw); String data = s.getComponentsPatch().forget(t -> t == DataComponents.LORE).toString(); o.addProperty("components", data.length() > 2000 ? data.substring(0, 2000) : data); return o;
 	}
 	private static double amount(String s) { s = s.replaceAll("\\s", ""); char c = s.charAt(s.length() - 1); return Character.isLetter(c) ? num(s.substring(0, s.length() - 1), "" + c) : num(s, null); }
+	/** What others buy in this world, from the saved pages and the book. */
+	private static final Mind.Local<Seen> bought = new Mind.Local<>("demand.json", Seen::load, Seen::save);
+	private static Seen seen() {
+		var here = BlueprintMod.permission.here();
+		if (here != null) past(here.id()); // read again beside the game when that is due
+		Seen s = bought.get();
+		s.own(Mind.ledger);
+		return s;
+	}
 	private static volatile Map<String, blueprint.mod.core.market.Past> past = Map.of(); private static volatile String pastOf = "", reading = ""; private static volatile long pastAt;
 	/** What the saved pages of this server say about each thing, as last worked out. Asks for a newer look when it is older than two minutes; that is done beside the game, for the file can be large. */
 	static Map<String, blueprint.mod.core.market.Past> past(String server) {
 		if (reading.isEmpty() && (!pastOf.equals(server) || System.currentTimeMillis() - pastAt > 120_000) && dir != null) {
-			reading = server; Thread t = new Thread(() -> {
-				try { Map<String, blueprint.mod.core.market.Past> m = MarketStats.of(load(), server).past(); past = m; pastOf = server; pastAt = System.currentTimeMillis(); }
+			reading = server; Seen into = bought.get(); List<Ledger.Entry> book = Mind.ledger.all(); var mc = Minecraft.getInstance(); String me = mc.player == null ? "" : mc.player.getName().getString(); Thread t = new Thread(() -> {
+				try { List<JsonObject> all = load(); Map<String, blueprint.mod.core.market.Past> m = MarketStats.of(all, server).past(); past = m; pastOf = server; pastAt = System.currentTimeMillis(); try { into.learn(Traces.of(all, server, me, book)); } catch (RuntimeException e) { BlueprintMod.LOG.warn("demand not learned", e); } }
 				catch (IOException | RuntimeException e) { BlueprintMod.LOG.warn("market pages", e); past = Map.of(); pastOf = server; pastAt = System.currentTimeMillis(); } finally { reading = ""; }
 			}, "blueprint-market"); t.setDaemon(true); t.start();
 		}

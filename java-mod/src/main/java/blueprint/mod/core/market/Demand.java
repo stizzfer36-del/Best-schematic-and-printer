@@ -6,6 +6,8 @@ public interface Demand {
 	double perHour(String id);
 	/** How sure it is, 0 to 1, that so many pieces sell within so many hours at this price for one. */
 	double chance(String id, double each, int amount, double hours);
+	/** How long a listing stands before it runs out, in hours. */
+	default double stands() { return Double.NaN; }
 	Demand UNKNOWN = new Demand() {
 		@Override public double perHour(String id) { return Double.NaN; }
 		@Override public double chance(String id, double each, int amount, double hours) { return Double.NaN; }

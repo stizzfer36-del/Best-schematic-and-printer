@@ -29,6 +29,7 @@ public final class Ledger {
 	public boolean add(long at, Kind kind, String item, int n, double money, String id, String job, double seconds, String note) { return add(new Entry(at, kind, item, n, money, id == null ? "" : id, job == null ? "" : job, seconds, note == null ? "" : note)); }
 	public synchronized List<Entry> since(long at) { return all.stream().filter(e -> e.at >= at).toList(); }
 	public synchronized List<Entry> all() { return List.copyOf(all); }
+	public synchronized int size() { return all.size(); }
 	/** The balance as the server last said it, or NaN. */
 	public synchronized double balance() { for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).kind == Kind.BALANCE) return all.get(i).money; return Double.NaN; }
 }

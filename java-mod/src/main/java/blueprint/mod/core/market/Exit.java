@@ -18,14 +18,18 @@ public final class Exit {
 	 * Every way to sell n of this, the best first. shop: what /sell really paid for one, null when never tried. shopClosed: /sell did not take it. listing: the character may put up another listing here.
 	 * stack: how many of it lie on one another at most.
 	 */
-	public static List<Offer> routes(String item, int n, int stack, Double shop, boolean shopClosed, Past past, Fees fees, boolean listing, long now) {
+	public static List<Offer> routes(String item, int n, int stack, Double shop, boolean shopClosed, Past past, Fees fees, boolean listing, long now) { return routes(item, n, stack, shop, shopClosed, past, Demand.UNKNOWN, fees, listing, now); }
+	/** demand: what others were seen to buy; where it knows nothing, a listing goes just below the cheapest that stands there. */
+	public static List<Offer> routes(String item, int n, int stack, Double shop, boolean shopClosed, Past past, Demand demand, Fees fees, boolean listing, long now) {
 		List<Offer> l = new ArrayList<>();
 		if (n <= 0) return l;
 		if (!shopClosed && shop != null && shop > 0) l.add(new Offer(Route.SHOP, item, n, shop, shop * n, 1, true, false, "/sell paid this before"));
 		if (past != null) {
 			int one = Math.min(n, Math.max(1, stack));
+			Listing.Ask ask = past.recent(now) ? Listing.best(past, demand, fees, one, Listing.SOON, shopClosed || shop == null ? 0 : shop) : null;
 			double unit = ask(past, now);
-			if (unit > 0) {
+			if (ask != null) l.add(new Offer(Route.AUCTION, item, one, ask.each(), ask.net(), ask.chance(), listing, false, ask.why()));
+			else if (unit > 0) {
 				double chance = chance(past);
 				double net = Math.max(0, fees.net(unit * one));
 				l.add(new Offer(Route.AUCTION, item, one, unit, net, chance, listing, false, String.format(Locale.ROOT, "just below the %d listings there, %s", past.listings(), Double.isNaN(past.hours()) ? "how fast they go is not known" : String.format(Locale.ROOT, "half are gone within %.1f h", past.hours()))));
