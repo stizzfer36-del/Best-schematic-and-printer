@@ -177,6 +177,7 @@ final class Gather {
 	void broke(BlockPos p,BlockState was){
 		if(fell.size()>400)fell.values().removeIf(t->j.age-t>200);fell.put(p.immutable(),j.age);Heard.broke(p,was);
 		String id=Recall.id(was);Mind.events.fire(Events.Type.BLOCK_BROKEN,j.age,id,Recall.at(p),1);Recall.took(j,p,was);
+		if(was.is(BlockTags.LOGS)&&!ready()&&stumps.size()<64&&(j.level.getBlockState(p.below()).is(Blocks.DIRT)||j.level.getBlockState(p.below()).is(Blocks.GRASS_BLOCK)))stumps.put(p.immutable(),was);
 		var o=new com.google.gson.JsonObject();var me=j.mc.player;o.addProperty("broke",Recall.at(p));o.addProperty("id",id);o.addProperty("x",me.getX());o.addProperty("y",me.getY());o.addProperty("z",me.getZ());o.addProperty("yaw",me.getYRot());o.addProperty("pitch",me.getXRot());j.chose(o);
 	}
 	/** So near it is at home. */ private static final int HOME=12;
@@ -554,7 +555,25 @@ final class Gather {
 		Item seed=was.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:was.is(Blocks.CARROTS)?Items.CARROT:was.is(Blocks.POTATOES)?Items.POTATO:was.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
 		if(seed==null||j.count(seed)==0||!j.select(seed)||!aim(p.below()))return;
 		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).is(was.getBlock())&&!j.pending(p),Mind.patience(Latency.Kind.PLACE,10));
-		j.say("replanted",p.toShortString());
+		j.say("replanted",p.toShortString());if(j.level.getBlockState(p).is(was.getBlock()))Recall.planted(j,p,was);
+	}
+	/** Where the lowest log of a tree stood, until a sapling is put there or it goes on. */
+	private final Map<BlockPos,BlockState> stumps=new LinkedHashMap<>();
+	/** A sapling of the same kind back on each stump close by, when one is in the bag: only then trees come back. Never where the build will stand. */
+	private void plantBack(){
+		if(j.dead||j.mc.player.getHealth()<=8)return;
+		stumps.keySet().removeIf(p->p.distManhattan(j.feet())>48);
+		for(var e:List.copyOf(stumps.entrySet())){
+			BlockPos p=e.getKey();
+			if(p.distManhattan(j.feet())>6||j.survival==null||j.survival.nearWant(p))continue;
+			if(!j.level.getBlockState(p).isAir()){stumps.remove(p);continue;}
+			String wood=BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath().replace("_log","");
+			Item sapling=wood.equals("dark_oak")||wood.equals("pale_oak")?null:item(wood+"_sapling"); // those two only grow four together
+			if(sapling==null||j.count(sapling)==0||!j.select(sapling)||!aim(p.below()))continue;
+			int had=j.count(sapling);j.click(j.mc.options.keyUse);
+			if(j.until(()->j.count(sapling)<had&&!j.level.getBlockState(p).isAir()&&!j.pending(p),Mind.patience(Latency.Kind.PLACE,10))){j.say("sapling put back",p.toShortString());Recall.planted(j,p,e.getValue());}
+			stumps.remove(p);
+		}
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
 	static final Set<BlockPos> ours=new HashSet<>();
@@ -685,7 +704,9 @@ final class Gather {
 	private boolean night(){var f=j.feet();return j.level.isDarkOutside()&&j.level.canSeeSky(f)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,f)<8;}
 	private static double flat(BlockPos a,BlockPos b){return Math.hypot(a.getX()-b.getX(),a.getZ()-b.getZ());}
 	/** To a place further than it can see, in stretches over ground it has seen, each checked before a foot is set on it. Never further from home than health, food and daylight allow. "": there. Otherwise why not. */
-	String journey(BlockPos goal,int near){
+	String journey(BlockPos goal,int near){return journey(goal,near,6);}
+	/** high: so far over or under the goal still counts as there. */
+	private String journey(BlockPos goal,int near,int high){
 		var home=j.home==null?j.feet():j.home;double way=2*flat(j.feet(),goal)/pace();
 		if(way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off)j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way); // a real trip, and the chests are here
 		var seen=Planner.seen;Planner.seen=j.sight::knows;var start=j.feet();
@@ -694,7 +715,7 @@ final class Gather {
 		try{
 			for(int hop=0,stuck=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
-				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=6){there=true;return "";}
+				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=high){there=true;return "";}
 				String stop=turnBack(home,null,15);if(stop!=null){backHome();return stop;}
 				if(night()&&!shelter())return "it is dark outside and there is no shelter";
 				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),1000);
@@ -771,11 +792,11 @@ final class Gather {
 		for(int i=put.size()-1;i>=0;i--){BlockPos p=put.get(i);if(!j.level.getBlockState(p).isAir()&&!j.miner.pick.cut(p))j.say("wall left",p.toShortString()+": "+j.miner.pick.why);}
 	}
 	private final Set<BlockPos> triedPlaces=new HashSet<>();
-	/** Nothing of it in view, but it was seen somewhere else, today or on another day: there. True when some of it is in view now. */
+	/** Nothing of it in view, but it was seen somewhere else, today or on another day, or it should have grown back by now: there. True when some of it is in view now. */
 	private boolean goKnown(Item need){
 		if(ready()||!(j.survival.active||roam))return false;
 		var m=Recall.memory();String w=Recall.world(j);
-		for(var p:m.near(w,Recall.id(need),Recall.cell(j.feet()),200,6)){
+		for(var p:m.likely(w,Recall.id(need),Recall.cell(j.feet()),200,6,System.currentTimeMillis())){
 			BlockPos at=Recall.pos(p.where());
 			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||j.miner.perils.feared(at)>=2||!triedPlaces.add(at))continue;
 			j.say("seen before",Recall.id(need)+" at "+at.toShortString()+", "+p.n()+" there");
@@ -783,6 +804,50 @@ final class Gather {
 			if(!no.isEmpty()){j.say("not reached",no);continue;}
 			lookAround(need,false);
 			if(Recall.still(j,p)&&!candidates(need,false).isEmpty())return true;
+		}
+		return false;
+	}
+	/** Legs into unseen ground that one errand has left. */
+	private int looks;
+	/** Not known anywhere: over ground nobody has looked at yet, where the most of it per minute is likely (Terrain). True when some of it is in view now. */
+	private boolean goUnseen(Item need,int want){
+		if(ready()||!(j.survival.active||roam)||!Recall.open(need))return false;
+		Recall.survey(j,true);var m=Recall.memory();var land=Recall.terrain();String w=Recall.world(j),id=Recall.id(need);BlockPos home=j.home==null?j.feet():j.home;
+		boolean fence=Tasks.active!=null&&Tasks.radius>0&&Tasks.home!=null;BlockPos centre=fence?Tasks.home:home;
+		while(looks>0&&turnBack(home,need,30)==null&&j.bag().stream().anyMatch(ItemStack::isEmpty)){
+			looks--;long now=System.currentTimeMillis();
+			double far=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),200).blocks()*.8;
+			var to=land.next(w,id,Recall.cell(j.feet()),Recall.cell(centre),fence?Math.min(far,Tasks.radius-16):far,pace(),want,Mind.meter.seconds(skill(need),id,1,3),c->m.dangerNear(w,c,24,now),now);
+			if(to==null)return false;
+			BlockPos at=Recall.pos(to.at());j.say("look further",id+" at "+at.toShortString()+": "+to.why());
+			String no=journey(at,10,64);
+			boolean there=flat(j.feet(),at)<=24;
+			if(!there){
+				j.say("not reached",no);
+				if(!no.startsWith("no ")&&!no.equals("too far"))return false; // night, hunger, health: not the fault of the place
+				land.shut(w,to.at(),now);
+			}
+			lookAround(need,false);
+			if(there)land.looked(w,to.at(),j.level.getBiome(at).getRegisteredName(),System.currentTimeMillis()); // it was there, however little could be seen
+			Recall.survey(j,true);
+			if(!candidates(need,false).isEmpty())return true;
+		}
+		return false;
+	}
+	/** Animals for meat, none of them near: to where some were seen, or should be again by now. True when one that may be taken is near. */
+	boolean toHerd(){
+		if(ready()||!(j.survival.active||roam))return false;
+		var m=Recall.memory();String w=Recall.world(j);long now=System.currentTimeMillis();var from=Recall.cell(j.feet());List<WorldMemory.Place> l=new ArrayList<>();
+		for(String kind:Recall.HERDS)l.addAll(m.likely(w,kind,from,120,3,now));
+		l.sort(Comparator.comparingDouble(p->p.where().far(from)));int ways=0;
+		for(var p:l){
+			BlockPos at=Recall.pos(p.where());
+			if(m.dangerNear(w,p.where(),12,now)>=2||!triedPlaces.add(at))continue;
+			if(++ways>3)break;
+			j.say("animals seen before",p.kind()+" at "+at.toShortString());
+			String no=journey(at,8);if(!no.isEmpty()){j.say("not reached",no);continue;}
+			if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,j.mc.player.getBoundingBox().inflate(16,6,16),j.survival::wild).isEmpty())return true;
+			m.empty(w,p.kind(),p.where());
 		}
 		return false;
 	}
@@ -845,7 +910,7 @@ final class Gather {
 	}
 	boolean obtain(Item need,int amount,int depth){
 		if(depth>4||!bulk&&amount>(depth==0&&Tasks.active!=null?4096:64))return false;
-		if(depth==0)failed.clear();
+		if(depth==0){failed.clear();looks=4;}
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(int pass=0;pass<4;pass++){
@@ -855,8 +920,9 @@ final class Gather {
 			var targets=candidates(need,false);
 			if(targets.isEmpty()&&lookAround(need,false))targets=candidates(need,false);
 			if(targets.isEmpty()&&goKnown(need))targets=candidates(need,false);
+			if(targets.isEmpty()&&goUnseen(need,amount-j.count(need)))targets=candidates(need,false);
 			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
-			runGroups(targets,need,amount,false);
+			runGroups(targets,need,amount,false);plantBack();
    if(j.count(need)>=amount)return true;
    for(BlockPos p:targets){
 				if(turnBack(j.home,need,10)!=null)break;

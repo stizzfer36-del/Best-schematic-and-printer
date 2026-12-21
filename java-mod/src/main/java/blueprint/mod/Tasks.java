@@ -524,7 +524,7 @@ final class Tasks {
        int before=count(t,j.mc);if(before>=t.goal)break;
        int n=Math.min(t.goal,before+64);
        switch(t.kind){
-        case FOOD -> {if(!j.survival.huntFood(true))j.survival.supply(Items.BREAD,j.count(Items.BREAD)+Math.min(8,t.goal-before));}
+        case FOOD -> {if(!j.survival.huntFood(true)&&!(j.gather.toHerd()&&j.survival.huntFood(true)))j.survival.supply(Items.BREAD,j.count(Items.BREAD)+Math.min(8,t.goal-before));}
         case GATHER -> {
          if(new ItemStack(t.item).is(net.minecraft.tags.ItemTags.LOGS)){
           j.survival.trees.addAll(t.trunk);

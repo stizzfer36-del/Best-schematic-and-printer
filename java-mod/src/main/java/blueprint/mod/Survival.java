@@ -101,7 +101,7 @@ final class Survival {
 	}
 	/** Kinds of block somebody made. */ private static final java.util.function.Predicate<net.minecraft.world.level.block.Block> MADE = b -> Gather.madeBlock(b.defaultBlockState());
 	/** The blueprint's box, worked out once per blueprint: only an animal near the box needs the block-by-block check. */ private Object boxOf; private int boxSize; private BlockPos lo, hi;
-	private boolean nearWant(BlockPos at) {
+	boolean nearWant(BlockPos at) {
 		if (j.want.isEmpty()) return false; if (boxOf != j.want || boxSize != j.want.size()) { boxOf = j.want; boxSize = j.want.size(); int[] m = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE}; for (BlockPos p : j.want.keySet()) { m[0] = Math.min(m[0], p.getX()); m[1] = Math.min(m[1], p.getY()); m[2] = Math.min(m[2], p.getZ()); m[3] = Math.max(m[3], p.getX()); m[4] = Math.max(m[4], p.getY()); m[5] = Math.max(m[5], p.getZ()); } lo = new BlockPos(m[0], m[1], m[2]); hi = new BlockPos(m[3], m[4], m[5]); }
 		long dx = Math.max(0, Math.max(lo.getX() - at.getX(), at.getX() - hi.getX())), dy = Math.max(0, Math.max(lo.getY() - at.getY(), at.getY() - hi.getY())), dz = Math.max(0, Math.max(lo.getZ() - at.getZ(), at.getZ() - hi.getZ())); return dx * dx + dy * dy + dz * dz < 24 * 24;
 	}
@@ -138,7 +138,7 @@ final class Survival {
 		if(Gather.ready()||j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||late(40+wayHome())||turnBack("explore",30,Rations.Work.GATHER))return false;
 		g.lookAround(woodSearch?null:Items.WHEAT_SEEDS,woodSearch);var at=j.feet();visited.add(at);
 		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
-		double best=-1;BlockPos goal=null;
+		double best=Double.NEGATIVE_INFINITY;BlockPos goal=null;String w=Recall.world(j);long now=System.currentTimeMillis();var land=Recall.terrain();
 		for(var p:f.prev.keySet()){
 			if(f.cost.get(p)>38||p.distManhattan(at)<10||p.distManhattan(j.home)>60||!g.ground(p))continue;
 			double score=36;
@@ -150,6 +150,7 @@ final class Survival {
 			}
 			score-=f.cost.get(p)*.18;
 			if(score>0)score=Math.max(0,score-4*j.miner.perils.feared(p)); // rather not where it was attacked again and again
+			if(woodSearch)score-=10*land.known(w,Recall.cell(p),now); // ground that was looked at, also in earlier sessions, comes last
 			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
 		}
 		if(goal==null)return false;
