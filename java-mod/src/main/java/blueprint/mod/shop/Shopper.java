@@ -19,6 +19,27 @@ public final class Shopper {
 	/** A listing and how to get back to it. */
 	record Lot(Page.Offer o, List<String> way, String find, int page, Page from) { boolean loose() { return !o.lot() && !o.counted(); } }
 	private record Pick(Lot lot, int n, double cost) {}
+	/** An offer as the last look found it. price: for all count pieces of it. shelf: to be had again and again, stock pieces in all; otherwise it is gone when bought. */
+	public record Shown(int count, double price, boolean shelf, int stock) {}
+	/** How much of the offers for one thing was looked through. end: the last page was seen. cheapest: the list was surely sorted cheapest first. */
+	public record Seen(int pages, boolean end, boolean cheapest) {}
+	/** Told of every purchase the moment it is counted. n: what came, 0 when nothing did although it was paid. seen: the price was seen to go, otherwise the worst case counts. */
+	public interface Till { void bought(String id, int n, double cost, boolean seen); }
+	public Till till = (id, n, cost, seen) -> { };
+	private final Map<String, Seen> seen = new HashMap<>(); private final Map<String, String> asking = new HashMap<>(); private int read; /** When the offers were read. */ public long lookedAt;
+	/** What is for sale of this for money, without what is gone or too dear for this list. */
+	public List<Shown> shown(String id) {
+		List<Shown> r = new ArrayList<>(); Boolean e = k.each();
+		for (Lot l : found.getOrDefault(id, List.of())) {
+			if (l.from == null || dead.contains(key(l)) || dear(l) || l.from.which() == Page.Side.WANTS) continue;
+			if (l.loose()) r.add(new Shown(1, l.o.one(e), true, Page.stockOf(l.o.lines())));
+			else r.add(new Shown(l.o.count(), l.o.total(e), !l.o.lot() && !several(l), l.o.lot() || several(l) ? l.o.count() : Integer.MAX_VALUE));
+		}
+		return r;
+	}
+	/** Null when it was not looked for. */ public Seen looked(String id) { return seen.get(id); }
+	/** It was looked for with this list, whether something was found or not. */ public boolean knows(String id) { return seen.containsKey(id) || found.containsKey(id); }
+	/** It is clear whether prices are for one or for all of a lot. */ public boolean each() { return k.each() != null; }
 	private static final int PAGES = 30, LOOKS = 60;
 	/** The auction house sort for the open search was confirmed cheapest first. */
 	boolean cheapest;
@@ -131,11 +152,15 @@ public final class Shopper {
 	// ---- reading all offers ----
 	/** Every page behind a way, until the last one. True when the end was seen. */
 	private boolean browse(List<String> way, String q, int most, Set<String> want) {
-		View v = go(way, q); if (v == null) { note("look", "the way is gone: " + String.join(", then ", way)); return true; } Set<String> seen = new HashSet<>();
+		read = 0; boolean end = leaf(way, q, most, want); if (read == 0) return end; Seen now = new Seen(read, end, Auction.is(way) && cheapest);
+		for (String id : q.isEmpty() ? want : asking.containsKey(q) ? Set.of(asking.get(q)) : Set.<String>of()) seen.merge(id, now, (a, b) -> new Seen(a.pages + b.pages, a.end && b.end, a.cheapest && b.cheapest)); return end;
+	}
+	private boolean leaf(List<String> way, String q, int most, Set<String> want) {
+		View v = go(way, q); if (v == null) { note("look", "the way is gone: " + String.join(", then ", way)); return true; } Set<String> been = new HashSet<>();
 		// Auction house: when the list is surely sorted cheapest first, the first three pages are enough. If the sort could not be confirmed, read further instead of missing the cheap end.
 		if (Auction.is(way)) most = cheapest ? Auction.PAGES : Auction.PAGES_UNSORTED;
 		for (int n = 0; n < most; n++) {
-			Page p = page(v); if (!seen.add(v.title() + v.shown() + v.text())) return true; if (p.which() != Page.Side.WANTS) for (Page.Offer o : p.offers) if (want.contains(o.id()) && o.fits()) found.computeIfAbsent(o.id(), x -> new ArrayList<>()).add(new Lot(o, way, q, n, p));
+			Page p = page(v); if (!been.add(v.title() + v.shown() + v.text())) return true; read++; if (p.which() != Page.Side.WANTS) for (Page.Offer o : p.offers) if (want.contains(o.id()) && o.fits()) found.computeIfAbsent(o.id(), x -> new ArrayList<>()).add(new Lot(o, way, q, n, p));
 			if (!p.offers.isEmpty() && !p.v.trades().isEmpty()) return true; Slot s = p.next(); if (s == null) return true; String sign = Page.sign(s.item()); View w = click(p, s); if (w == null || w.same(v)) return true; if (!page(w).offers.isEmpty()) k.learn("next", sign, .7); v = w;
 		} return false;
 	}
@@ -167,7 +192,7 @@ public final class Shopper {
 	private Pick probe(Map<String, Integer> need) { Pick q = null; for (String i : need.keySet()) for (Lot l : found.getOrDefault(i, List.of())) if (!dead.contains(key(l)) && !l.loose() && !dear(l)) { Pick x = new Pick(l, l.o.count(), l.o.total(null)); if (cheap(x) <= purse.left() && (q == null || cheap(x) < cheap(q))) q = x; } return q; }
 	private boolean dear(Lot l) { Double b = bound.get(l.o.id()); return b != null && l.o.total(k.each()) / l.o.count() > b * 1.0051 + 1e-9; }
 	private void find(List<Wish> wishes) {
-		found = new LinkedHashMap<>(); Set<String> want = new LinkedHashSet<>(); wishes.forEach(w -> want.add(w.id));
+		found = new LinkedHashMap<>(); Set<String> want = new LinkedHashSet<>(); wishes.forEach(w -> want.add(w.id)); seen.clear(); asking.clear(); wishes.forEach(w -> asking.put(Text.low(w.name), w.id)); lookedAt = System.currentTimeMillis();
 		boolean knew = !k.ways.isEmpty(); auction(); if (!knew) learn(want); look(wishes, want);
 		if (found.isEmpty() && knew) { note("look", "nothing is as remembered, learning again"); k.forgetShop(); auction(); learn(want); look(wishes, want); } shut();
 		for (var e : found.entrySet()) if (e.getValue().stream().anyMatch(l -> l.from == null || l.from.which() == Page.Side.SELLS)) e.getValue().removeIf(l -> l.from != null && l.from.which() != Page.Side.SELLS); // what is sure to be for sale counts, not what only looks like it
@@ -301,7 +326,7 @@ public final class Shopper {
 		for (int t = 0; t < 10 && owned(id) < had + n; t++) h.rest(1); int gain = owned(id) - had; if (was != null && (now == null || now.value == was.value)) now = ask(); if (was != null && now == null && was.from.startsWith("page")) { View v = go(l.way, l.find); if (v != null) now = balance(v); } List<String> news = h.heard(heard);
 		// what it really cost
 		double cost = worst; boolean seen = false; if (was != null && now != null && now.from.equals(was.from)) { double gone = was.value - now.value, step = Math.max(was.step, now.step); if (gone <= step * .5 && gain > 0) { Sum other = moved(total, worst); if (other != null) gone = total; } if (Math.abs(gone - total) <= step * 1.01 + 1e-6) cost = total; else cost = Math.max(gone, 0); seen = true; } else for (String s : news) for (Text.Num x : Text.numbers(s, k.comma())) if (!seen && near(x.value(), total, x.step())) { cost = total; seen = true; } else if (!seen && worst != total && near(x.value(), worst, x.step())) { cost = worst; seen = true; }
-		purse.back(worst); purse.take(cost); note("bought", gain + " " + id + " for " + money(cost) + (seen ? "" : " (not seen anywhere, the worst case counts)") + ", " + money(purse.left()) + " left"); if (gain <= 0) throw new Halt("paid for " + n + " " + names(id) + ", but nothing came. Look in your mail or claim page");
+		purse.back(worst); purse.take(cost); note("bought", gain + " " + id + " for " + money(cost) + (seen ? "" : " (not seen anywhere, the worst case counts)") + ", " + money(purse.left()) + " left"); till.bought(id, Math.max(0, gain), cost, seen); if (gain <= 0) throw new Halt("paid for " + n + " " + names(id) + ", but nothing came. Look in your mail or claim page");
 		if (gain != n && o.counted()) problems.add("expected " + n + " " + id + ", got " + gain); if (cost > worst + Math.max(1, worst * .006)) { surprises++; throw new Halt("it cost " + money(cost) + " instead of " + money(worst)); }
 		k.learn("bought", "yes", .9); k.learn("price", o.key(), .9); k.learn("side " + k.here + " > " + place, "sells", .9); k.learn("confirm", how, .9); if (yes != null) k.learn("yes", yes, .9); if (was != null) k.learn("balance", was.from, .9); if (o.each() == null && n > 1 && worst != total && seen) k.learn("each", near(cost, worst, 0) ? "each" : "all", .9); else if (o.each() == null && n > 1 && !l.loose() && seen && near(cost, o.stated(), 0)) k.learn("each", "all", .9);
 		k.clicked(place, "an offer", false); return null;
