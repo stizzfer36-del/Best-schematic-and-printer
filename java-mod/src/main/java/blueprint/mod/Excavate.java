@@ -22,7 +22,7 @@ final class Excavate {
 	final Set<BlockPos> todo = new LinkedHashSet<>(), skip = new HashSet<>(), dug = new LinkedHashSet<>();
 	final Map<String, Integer> left = new TreeMap<>();
 	private final Map<BlockPos, Integer> tries = new HashMap<>(); private final Set<BlockPos> bad = new HashSet<>(); private final List<BlockPos> pending = new ArrayList<>();
-	private BlockPos lo, hi, start, front; private boolean box; private int lost; String plan0 = "";
+	private BlockPos lo, hi, start; private boolean box; private int lost; String plan0 = "";
 	/** Largest box it takes: as Gather's quarry, 32 per side. */
 	static final int SIDE = 32;
 
@@ -66,7 +66,7 @@ final class Excavate {
  }
  String box(BlockPos a, BlockPos b) {
 		if (a == null || b == null) return "Excavate: set Point 1 and Point 2 first";
-		front=a.distSqr(j.feet())<=b.distSqr(j.feet())?a:b; lo = BlockPos.min(a, b); hi = BlockPos.max(a, b); box = true; var d = hi.subtract(lo);
+		lo = BlockPos.min(a, b); hi = BlockPos.max(a, b); box = true; var d = hi.subtract(lo);
 		if (Math.max(d.getX(), Math.max(d.getY(), d.getZ())) >= SIDE) return "Excavate: the box is too large, at most " + SIDE + " blocks per side";
 		for (BlockPos m : BlockPos.betweenClosed(lo, hi)) {
 			BlockPos p = m.immutable(); if (!j.level.hasChunkAt(p)) return "Excavate: part of the box is not loaded";
@@ -196,7 +196,7 @@ final class Excavate {
 		if (!todo.contains(p) || skip.contains(p) || k.contains(p) || next.contains(p) || !open(p) || !inside(p) || hazard(p) != null || j.mc.player.getHealth() <= 8 || leave(p, j.level.getBlockState(p)) != null) return false;
 		if (j.miner.pick.plugCount() > 0) return true; for (Direction d : Direction.values()) if (!j.sight.knows(p.relative(d))) return false; return true;
 	}
-	private void went(BlockPos p, BlockState was) { dug.add(p); pending.add(p); front = p; for (Direction d : Direction.values()) j.sight.touch(p.relative(d)); j.gather.broke(p, was); }
+	private void went(BlockPos p, BlockState was) { dug.add(p); pending.add(p); for (Direction d : Direction.values()) j.sight.touch(p.relative(d)); j.gather.broke(p, was); }
 	private String stop(String why) { flush(); return why + ": " + done(); }
 	private String done() { return dug.size() + " dug, " + todo.stream().filter(p -> !j.level.getBlockState(p).isAir()).count() + " still there" + leftOver() + (lost > 0 ? ", " + lost + " drops not picked up" : ""); }
 	private String leftOver() { if (left.isEmpty()) return ""; StringBuilder b = new StringBuilder("; left alone:"); left.forEach((w, n) -> b.append(' ').append(n).append(' ').append(w).append(',')); b.setLength(b.length() - 1); return b.toString(); }
@@ -250,7 +250,7 @@ final class Excavate {
 			HarvestPlan.Batch b = plan.at(me, null, near, 5); if (b == null) break; int before = n;
 			for (BlockPos p : b.order()) {
 				if (j.mc.player.getHealth() <= 8 || j.mc.player.getFoodData().getFoodLevel() <= 6) return n;
-				if (cut(p)) { n++; front=p; } else if (tries.merge(p, 1, Integer::sum) >= 3) leaveOut(p, "would not break");
+				if (cut(p)) n++; else if (tries.merge(p, 1, Integer::sum) >= 3) leaveOut(p, "would not break");
 			}
 			if (n == before) break; j.breathe();
 		}

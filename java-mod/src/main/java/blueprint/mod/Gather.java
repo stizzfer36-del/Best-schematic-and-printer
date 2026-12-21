@@ -119,7 +119,7 @@ final class Gather {
 		pendingDrops.removeIf(this::fetched);
 		return ok;
 	}
-	private boolean hiding;
+	private boolean hiding;private long hidAt=-9999;
 	/** The way as it is when no mob is near it; another one round them, or first a while out of their sight, when that costs less than going on (Hazards). Null: better stay. */
 	Planner.Flood round(BlockPos to,Planner.Flood f,java.util.function.Predicate<BlockPos> ok){
 		var t=j.fight.threats();if(t.isEmpty()||hiding)return f;
@@ -128,13 +128,13 @@ final class Gather {
 		var other=Ways.through(j.level,f,List.of(to),q->ok.test(q)?Hazards.at(t,q.getX()+.5,q.getY(),q.getZ()+.5)*4*Hazards.HEALTH:Double.POSITIVE_INFINITY,j::breathe);
 		if(other!=null&&other.path(to).size()>64)other=null;
 		double no=Double.POSITIVE_INFINITY,straight=path.size()*4,round=other==null?no:other.path(to).size()*4;
-		BlockPos cover=lost>2?perils.cover(f,t):null;
+		BlockPos cover=lost>2&&j.age-hidAt>1200?perils.cover(f,t):null; // not again and again from somebody who does not go away
 		var c=Hazards.choose(straight,lost,round,other==null?0:perils.lost(t,f.from,other.path(to)),cover==null?no:f.cost.get(cover)*8+200+straight,cover==null?0:perils.lost(t,f.from,f.path(cover)),j.mc.player.getHealth());
 		j.say("mobs near the way",c.way().name().toLowerCase(Locale.ROOT)+": "+c.why());
 		Mind.events.fire(Events.Type.THREAT,j.age,t.getFirst().what(),Recall.at(BlockPos.containing(t.getFirst().x(),t.getFirst().y(),t.getFirst().z())),t.size());
 		if(c.way()==Hazards.Way.DETOUR)return other;
 		if(c.way()!=Hazards.Way.SHELTER)return c.way()==Hazards.Way.STAY?null:f;
-		hiding=true;
+		hiding=true;hidAt=j.age;
 		try{
 			if(!cover.equals(j.feet())&&!j.walk(cover,f))return null;
 			j.releaseAll();j.say("wait out of sight",cover.toShortString());

@@ -60,10 +60,10 @@ final class Miner {
 		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
-        String end; boolean relog = false; Mind.Run timed = Mind.begin("mine", Recall.id(target.drop), j.age); int spent = pick.broken;
+        String end; boolean relog = false; Mind.Run timed = Mind.begin("mine", Recall.id(target.drop), j.age);
 		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Relog r) { end = r.getMessage(); relog = true; } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
 		if (back && !relog && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
-		on = false; timed.end(got(target) > 0, got(target), pick.broken - spent, j.age); return summary() + ": " + end;
+		on = false; timed.end(got(target) > 0, got(target), 0, j.age); return summary() + ": " + end;
 	}
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
 	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
