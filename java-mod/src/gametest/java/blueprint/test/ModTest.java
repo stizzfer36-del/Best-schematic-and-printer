@@ -59,6 +59,8 @@ public class ModTest implements FabricClientGameTest {
 					importIt("tiny.nbt",false); menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
 					new blueprint.mod.GatherCheck(ctx,w,this::check).run();
 				}
+			} else if (TEST.equals("newest")) {
+				newest(env("BP_PART", ""));
 			} else if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); if (TEST.equals("wildfarm")) result.addProperty("worldSeed", env("BP_WORLD_SEED", "821")); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
@@ -73,6 +75,16 @@ public class ModTest implements FabricClientGameTest {
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
+	}
+	/** The newer parts, a short run each: names in NewestCheck. */
+	private void newest(String parts) throws Exception {
+		try (TestSingleplayerContext w = world()) {
+			importIt("tiny.nbt", false);
+			menu();
+			if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed");
+			closeMenu();
+			new blueprint.mod.NewestCheck(ctx, w, this::check).run(parts);
+		}
 	}
 	private void shop(TestSingleplayerContext w) throws Exception {
 		importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
@@ -181,7 +193,7 @@ public class ModTest implements FabricClientGameTest {
 	/** Several tests in one client start, gates first: BP_LIST = gates supply tools redstone.nbt ... */
 	private void round() throws Exception {
 		String game = net.minecraft.SharedConstants.getCurrentVersion().id(), asked = env("BP_MC", ""); check("game_version", asked.isBlank() || asked.equals(game), "Minecraft " + game + ", mod " + net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("blueprintmod").orElseThrow().getMetadata().getVersion());
-		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("turned")) turned(); else if (x.equals("living")) living(); else if (x.equals("fight")) new FightTest(this, ctx).run(); else if (x.equals("skills")) new SkillTest(this).run(); else if (x.equals("part")) part(System.getenv("BP_FILE")); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
+		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("newest")) newest(""); else if (x.equals("turned")) turned(); else if (x.equals("living")) living(); else if (x.equals("fight")) new FightTest(this, ctx).run(); else if (x.equals("skills")) new SkillTest(this).run(); else if (x.equals("part")) part(System.getenv("BP_FILE")); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
 	}
 	private void feel() throws Exception {
 		Printer pr = BlueprintMod.printer; int n = 0;
