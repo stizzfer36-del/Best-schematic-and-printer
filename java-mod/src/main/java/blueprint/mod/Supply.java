@@ -191,7 +191,7 @@ final class Supply {
    for(int slot=rows*9;slot<m.slots.size()&&open!=null;slot++){
     var stack=m.getSlot(slot).getItem();
     if(!stack.is(i)||!ItemStack.isSameItemSameComponents(stack,new ItemStack(i)))continue;
-    int had=j.count(i);shift(m,slot);j.ticks(3);j.countChanged(i,had,6);
+    int had=j.count(i);shift(m,slot);j.countChanged(i,had,6);
    }
    seen.remove(c);
    return j.count(i)==0;

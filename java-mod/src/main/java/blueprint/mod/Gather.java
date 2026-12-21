@@ -289,7 +289,7 @@ final class Gather {
 			var items=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive());
 			if(items.isEmpty())return true;
 			items.sort(Comparator.comparingDouble(e->e.distanceToSqr(j.mc.player)));
-			{var d=items.getFirst().position().subtract(j.mc.player.getEyePosition());j.turn((float)Printer.Job.yaw(d.x,d.z),(float)Printer.Job.pitch(d),30,3);j.ticks(2);} // where it fell: looked at, so that the ground there is known
+			{var d=items.getFirst().position().subtract(j.mc.player.getEyePosition());j.turn((float)Printer.Job.yaw(d.x,d.z),(float)Printer.Job.pitch(d),30,3);j.tick();} // where it fell: looked at, so that the ground there is known
 			boolean moved=false;var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
 			for(var e:items){
 				BlockPos q=e.blockPosition();
@@ -359,7 +359,7 @@ final class Gather {
 		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
 		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
 		for(int pitch:wood?new int[]{28,0,-24}:new int[]{30,-27})for(int i=1;i<=4;i++){
-   j.turn(yaw+90*i,pitch,60,2);j.ticks(2);
+   j.turn(yaw+90*i,pitch,60,2);j.tick();
    if((wood||need!=null)&&!candidates(need,wood).isEmpty())return true;
   }
 		return true;

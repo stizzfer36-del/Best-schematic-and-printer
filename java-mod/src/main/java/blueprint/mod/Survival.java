@@ -224,7 +224,7 @@ final class Survival {
 				var held=m.getCarried();int back=-1;
 				for(int i=m.slots.size()-36;i<m.slots.size()&&back<0;i++){var q=m.getSlot(i).getItem();if(q.isEmpty()||ItemStack.isSameItemSameComponents(q,held)&&q.getCount()<q.getMaxStackSize())back=i;}
 				if(back<0)return false;
-				click(back,0,ContainerInput.PICKUP);j.ticks(3);
+				click(back,0,ContainerInput.PICKUP);if(!j.until(() -> m.getCarried().isEmpty(), 2))return false;
 				if(!m.getCarried().isEmpty())return false;
 			}
 			if(grid&&tries>0&&m.getSlot(slot).getItem().is(it))return true;
@@ -237,7 +237,7 @@ final class Survival {
 			for(int t=0;t<10&&!m.getSlot(slot).getItem().is(it);t++)j.tick();
 			if(m.getSlot(slot).getItem().is(it))return true;
 			j.say("click undone","slot "+slot+" "+it+", cursor "+m.getCarried());
-			j.ticks(5);
+			j.tick();
 		}
 		return false;
 	}

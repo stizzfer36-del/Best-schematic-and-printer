@@ -188,7 +188,7 @@ final class Tasks {
          j.gather.obtain(t.item,n,0);
          t.trunk.addAll(j.survival.trees);
          if(j.count(t.item)<n){
-          j.ticks(6);
+          j.tick();
           for(var e:j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,j.mc.player.getBoundingBox().inflate(6))){
            if(e.isAlive()&&e.getItem().is(t.item))j.gather.collect(e.blockPosition());
            if(j.count(t.item)>=n)break;

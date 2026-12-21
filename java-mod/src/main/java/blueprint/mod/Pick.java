@@ -173,6 +173,6 @@ final class Pick {
 			j.bagClick(b, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(3, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(b, 0, ContainerInput.PICKUP);
 			for (int t = 0; t < 20 && !m.getSlot(0).getItem().is(Items.TORCH); t++) j.tick(); if (m.getSlot(0).getItem().is(Items.TORCH)) j.bagClick(0, 0, ContainerInput.QUICK_MOVE); j.bagClick(1, 0, ContainerInput.QUICK_MOVE); j.bagClick(3, 0, ContainerInput.QUICK_MOVE);
 		} finally { if (!j.dead) j.closeBag(); }
-		j.ticks(3); return j.count(Items.TORCH) > had;
+		j.until(() -> j.count(Items.TORCH) > had, 3); return j.count(Items.TORCH) > had;
 	}
 }
