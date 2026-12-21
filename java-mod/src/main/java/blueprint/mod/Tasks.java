@@ -364,6 +364,7 @@ final class Tasks {
   }
   if(queue.isEmpty()){running=false;return;}
   if(printer.on()||MarketActions.busy()||mc.gui.screen()!=null||!mc.player.isAlive()||!mc.player.onGround())return;
+  if(LostGear.before(mc))return;
   waiting=false;
   if(home==null)home=mc.player.blockPosition();
   long at=System.currentTimeMillis();

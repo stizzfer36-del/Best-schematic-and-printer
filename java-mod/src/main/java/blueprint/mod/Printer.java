@@ -239,7 +239,7 @@ public final class Printer {
 	public void tick(Minecraft mc, boolean start) {
 		Job j = job; if (j == null) return;
 		String why = stopReason(mc, j);
-		if (why != null) { if(!WorkflowPlugins.active() && Tasks.active==null && j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
+		if (why != null) { if(!WorkflowPlugins.active() && Tasks.active==null && !Tasks.running && j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
 		if (start) { if (byTick) turn(mc, j.looked + 50_000_000); else frame(mc); if (j.signed > 0) j.signed--; } else track.after(mc); if (j.signed > 0 && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen s) { s.onClose(); for (KeyMapping k : j.held) k.setDown(true); j.signed = 0; }
 		j.turnStart = System.nanoTime(); j.start = start;
 		synchronized (lock) {

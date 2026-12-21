@@ -1030,6 +1030,10 @@ public final class Workflow {
 	}
 
 	private static void stepRecovery(Minecraft mc) {
+		if (s.sub.equals("gear")) { // fetching what was dropped; then home again, from wherever that ended
+			if (!mc.player.isAlive() || !mc.player.onGround() || mc.gui.screen() != null || LostGear.before(mc)) return;
+			s.sub = "wait_respawn"; save(); return;
+		}
 		if (s.sub.equals("wait_respawn") || s.sub.isEmpty()) {
 			if (mc.player == null || !mc.player.isAlive()) return;
 			if (mc.gui.screen() != null) { try { if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) mc.player.closeContainer(); else mc.gui.setScreen(null); } catch (Throwable ignored) {} return; }
@@ -1039,6 +1043,7 @@ public final class Workflow {
 			if (!cmdFail.isEmpty()) { String f = cmdFail; cmdFail = ""; fail("recovery /home " + s.homeName + " failed: " + f); return; }
 			// if already home and command ignored/timed out? home_go checks dist; continue when cmd done
 			if (!cmdTag.isEmpty()) return;
+			if (LostGear.before(mc)) { s.sub = "gear"; return; }
 			SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, s.referenceY);
 			if (!r.ok()) { fail("recovery site check: " + r.why()); return; }
 			Phase p = s.resumePhase.isEmpty() ? Phase.PRECHECK : Phase.valueOf(s.resumePhase); s.resumePhase = ""; s.sub = ""; setPhase(p); return;
