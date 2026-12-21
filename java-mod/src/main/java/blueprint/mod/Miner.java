@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.*;
 import blueprint.mod.core.run.Urgency.Danger;
 import java.util.*;
@@ -57,32 +58,45 @@ final class Miner {
     }
 
     String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ home = j.home = j.feet(); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
-        String end; boolean relog = false; Mind.Run timed = Mind.begin("mine", Recall.id(target.drop), j.age);
-		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Relog r) { end = r.getMessage(); relog = true; } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
-		if (back && !relog && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
-		on = false; timed.end(got(target) > 0, got(target), 0, j.age); return summary() + ": " + end;
+        String end; boolean relog = false, there = false; Mind.Run timed = null;
+		try { handling = true; try { ready(); } finally { handling = false; } /* nothing is mined yet: Fight and Perils look after it as everywhere on the surface */ count0(); /* what was fetched, put away or used for the kit is not what it mines */ timed = Mind.begin("mine", Recall.id(target.drop), j.age); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Relog r) { end = r.getMessage(); relog = true; } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
+		if (back && !relog && !j.dead) { homing = true; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
+		on = false; if (timed != null) timed.end(got(target) > 0, got(target), 0, j.age); String told = summary() + ": " + end; if (there) putAway(); return told;
 	}
+	/** From here on it counts what it mines, and which rock is its own. */
+	private void count0() { since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); }
+	/** Only at home, where the marked chests are, never from below: what it dug up on the way and nobody needs stays in the nearest one. What the trip was for stays in the bag. */
+	private void putAway() { if (j.supply.dropOff(24, Set.of(target.drop)) && !j.feet().equals(home)) j.reach(home); }
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
 	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
 	String summary() { StringBuilder b = new StringBuilder("Mined"); boolean any = false; for (Ore o : Ore.values()) if (got(o) > 0) { b.append(any ? ", " : " ").append(got(o)).append(' ').append(new ItemStack(o.drop).getHoverName().getString().toLowerCase(Locale.ROOT)); any = true; } return any ? b.toString() : "Nothing found"; }
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
-		int pass = 0;
-		while (!j.dead) {
+		if (!Ready.off) {
+			j.survival.tendIfDue(); Map<String, Integer> along = new HashMap<>(); // what a new pickaxe is made of down there, and the trapdoor for the crawled tunnels, are not left in a chest
+			for (ItemStack t : j.bag()) if (t.is(net.minecraft.tags.ItemTags.PLANKS) || t.is(Items.STICK) || t.is(Items.CRAFTING_TABLE)) along.merge(BlueprintAccounting.id(t.getItem()), Math.min(8, t.getCount()), Math::max);
+			int door = trapdoor(); if (door >= 0) along.put(BlueprintAccounting.id(j.bag().get(door).getItem()), 1);
+			Mind.reserve.hold("mine", along);
+			try { j.survival.prepareOnce(Loadout.Trip.UNDERGROUND, Rations.Work.MINE, Ready.seconds(Ready.Trip.UNDERGROUND, target), Ready.WAY); } finally { Mind.reserve.drop("mine"); }
+		}
+		String before = ""; int stuck = 0;
+		for (int pass = 0; !j.dead; pass++) {
 			if (free() < 4) empty();
 			if (pick.tool(ore) < 0) newPick();
-			j.eat(); j.armour();
-			if (j.mc.player.getHealth() < 16) { j.say("recover", "health low before mining: waiting to heal"); j.ticks(10); }
+			j.eat(); if (j.piece() != null) j.armour();
+			if (j.mc.player.getHealth() < 16) { j.say("recover", "health low before mining: waiting to heal"); j.until(() -> j.mc.player.getHealth() >= 16, 200); }
 			List<String> miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false);
 			if (miss.isEmpty()) { if (pick.tool(ore) < 0) return; return; }
 			recoverReady(miss);
 			miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false);
 			if (miss.isEmpty() && pick.tool(ore) >= 0) return;
-			if (++pass % 4 == 0) { j.say("recover", "assembling mining kit, missing: " + String.join(", ", miss)); Ready.tell(j, "Still missing: " + String.join(", ", miss)); }
+			String now = String.join(", ", miss); stuck = now.equals(before) ? stuck + 1 : 0; before = now; j.say("recover", "assembling mining kit, missing: " + now);
+			if (stuck == 1) Ready.tell(j, "Still missing: " + now);
+			if (stuck >= 4 || pass >= 40) throw new Home("not ready to go mining, still missing: " + now); // nothing it can do here brings it any further
 			j.ticks(10);
 		}
 	}
@@ -95,7 +109,7 @@ final class Miner {
 			if (all.contains("armour")) { j.armour(); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()) j.survival.supply(Items.IRON_HELMET, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()) j.survival.supply(Items.IRON_CHESTPLATE, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).isEmpty()) j.survival.supply(Items.IRON_LEGGINGS, 1); if (j.mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).isEmpty()) j.survival.supply(Items.IRON_BOOTS, 1); j.armour(); }
 			if (all.contains("pickaxe") || pick.tool(ore) < 0) { j.survival.supply(Items.IRON_PICKAXE, 1); if (pick.tool(ore) < 0) j.survival.supply(Items.STONE_PICKAXE, 1); }
 			if (all.contains("free slots")) { empty(); }
-		} catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("recoverReady", t); }
+		} catch (Printer.Stopped | Printer.Halt | Alarm | Hot | Falling stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("recoverReady", t); }
 		finally { j.survival.active = was; }
 	}
 
@@ -109,20 +123,44 @@ final class Miner {
 	void chores() {
 		if (busy) return; busy = true; try {
 			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
-			String turn = turnBack(); if (turn != null) throw new Home(turn);
-			if (!perils.before(Danger.LOW_HEALTH) && p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
-			if (!perils.before(Danger.HUNGER) && p.getFoodData().getFoodLevel() <= 6) { j.say("recover", "hungry: looking for food"); boolean was = j.survival.active; j.survival.active = true; try { if (!j.survival.huntFood()) j.survival.supply(Items.BREAD, 6); } catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("food recovery", t); } finally { j.survival.active = was; } }
 			if (free() < 2 && !empty() && free()==0) throw new Home("inventory full after consolidation");
-			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 && !newPick()) { j.say("recover", "pickaxe worn: making another"); recoverPick(); }
-			if (ore != null && pick.tool(ore) < 0 && !newPick()) { j.say("recover", "pickaxe gone: making another"); recoverPick(); }
+			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 || ore != null && pick.tool(ore) < 0) newPick(); // from the bag, before it is asked whether the tools still do
+			String turn = turnBack(); if (turn != null) throw new Home(turn); // hungry with nothing left to eat goes home too: there is no hunting down here
+			if (!j.unhealed() && !perils.before(Danger.LOW_HEALTH) && p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
+			if (j.unhealed()) throw new Home("health " + (int) Math.ceil(p.getHealth()) + " and it does not come back");
+			if (ore != null && pick.tool(ore) < 0) { j.say("recover", "pickaxe gone: making another"); recoverPick(); if (pick.tool(ore) < 0) throw new Home("no pickaxe left for " + target.key()); }
 		} finally { busy = false; }
 	}
-	/** Reason to go home before something runs out, or null. To be connected at the merge: return Ready.turnBack(j, home); */
-	private String turnBack() { return null; }
+	/** Reason to go home before something runs out, or null. */
+	private String turnBack() {
+		if (Ready.off || home == null) return null;
+		if (j.age - wayAt > 200 || wayFrom.distManhattan(j.feet()) > 16) measureWay();
+		return Ready.turnBack(j, waySeconds, wayDig, wayDig / 16, 10, Rations.Work.MINE);
+	}
+	private long wayAt = -9999; private BlockPos wayFrom = BlockPos.ZERO; /** The way home as it was last measured: seconds, and blocks to break on it. */ double waySeconds; int wayDig;
+	/**
+	 * The way home as back() goes it: along the trail, from each place to the earliest one that lies close by, on foot or through the rock, whichever is quicker. Only a tunnel it crawled through has to be dug.
+	 * The trail is sorted into boxes of 8 blocks, so that a long one costs no more than one look at each cell.
+	 */
+	private void measureWay() {
+		wayAt = j.age; wayFrom = j.feet(); int dig = 0, rock = Math.min(200, shaft.rock(wayFrom.getY())); double ticks = 0; Map<BlockPos, Integer> first = new HashMap<>();
+		for (int i = 0; i < trail.size(); i++) { BlockPos t = trail.get(i); first.putIfAbsent(new BlockPos(t.getX() >> 3, t.getY() >> 3, t.getZ() >> 3), i); }
+		int at = trail.size() - 1; BlockPos here = j.feet();
+		while (at > 0) {
+			BlockPos b = new BlockPos(here.getX() >> 3, here.getY() >> 3, here.getZ() >> 3); int to = at - 1;
+			for (BlockPos q : BlockPos.betweenClosed(b.offset(-1, -1, -1), b.offset(1, 1, 1))) to = Math.min(to, first.getOrDefault(q, to));
+			BlockPos t = trail.get(to); int far = here.distManhattan(t), along = at - to;
+			int low = 0; for (int k = to; k < at; k += 4) if (!shaft.open(trail.get(k).above())) low += Math.min(4, at - k); // too low to stand in: every fourth cell is looked at
+			low = Math.min(low, 2 * far); dig += low; ticks += Math.min(Math.max(far, along) * Shaft.WALK + low * rock, far * (Shaft.WALK + 2 * rock));
+			at = to; here = t;
+		}
+		int rest = here.distManhattan(home); if (rest > 1) { dig += 2 * rest; ticks += rest * (Shaft.WALK + 2 * rock); } // the oldest part of a very long trail is forgotten
+		wayDig = dig; waySeconds = ticks / 20;
+	}
 	private void recoverPick() {
 		boolean was = j.survival.active; j.survival.active = true;
 		try { if (pick.tool(ore) < 0) { j.survival.supply(Items.IRON_PICKAXE, 1); if (pick.tool(ore) < 0) j.survival.supply(Items.STONE_PICKAXE, 1); } }
-		catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("pick recovery", t); }
+		catch (Printer.Stopped | Printer.Halt | Alarm | Hot | Falling stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("pick recovery", t); }
 		finally { j.survival.active = was; }
 	}
 	/** Rock that piles up in the bag while it digs. */

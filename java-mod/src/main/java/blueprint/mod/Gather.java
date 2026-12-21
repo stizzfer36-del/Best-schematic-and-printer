@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.*;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -178,8 +179,43 @@ final class Gather {
 		String id=Recall.id(was);Mind.events.fire(Events.Type.BLOCK_BROKEN,j.age,id,Recall.at(p),1);Recall.took(j,p,was);
 		var o=new com.google.gson.JsonObject();var me=j.mc.player;o.addProperty("broke",Recall.at(p));o.addProperty("id",id);o.addProperty("x",me.getX());o.addProperty("y",me.getY());o.addProperty("z",me.getZ());o.addProperty("yaw",me.getYRot());o.addProperty("pitch",me.getXRot());j.chose(o);
 	}
-	/** Reason to go home before something runs out, or null. To be connected at the merge: return Ready.turnBack(j, home); */
-	private String turnBack(BlockPos home){return null;}
+	/** So near it is at home. */ private static final int HOME=12;
+	/** It came home because something ran out, and still lacks it. */ private String lacks;private long lackedAt=-9999;private boolean settling;
+	/** Reason to go home before something runs out, or null. need: what it is out for (food may be got close by also when there is none left); next: seconds until this is asked again. At home there is nothing to turn back from, but it does not go out again for as long as it lacks what it came back for. */
+	private String turnBack(BlockPos home,Item need,double next){
+		if(home==null||settling||Ready.off)return null;
+		int far=j.feet().distManhattan(home);
+		if(need!=null&&far<=48&&(need==Items.WHEAT||Care.plain(new ItemStack(need))))return null;
+		if(far>HOME)return Ready.turnBack(j,home,next,Rations.Work.GATHER);
+		if(lacks!=null)lacks=Ready.turnBack(j,10,0,0,next,Rations.Work.GATHER);
+		return lacks;
+	}
+	/** Goes home and sees to what runs out, as far as that can be done there: puts away what nobody needs, waits for the light, gets food. True: it may go out again. */
+	private boolean settle(BlockPos home,Item need,String why){
+		if(settling)return false;
+		j.say("turn back",why);
+		if(j.feet().distManhattan(home)>HOME&&!(trail!=null&&trail.home().equals(Recall.cell(home))&&backHome())&&!j.reach(home))return false;
+		if(lacks!=null&&j.age-lackedAt<1200)return false; // tried a moment ago
+		lacks=why;settling=true;
+		try{
+			if(j.bag().stream().noneMatch(ItemStack::isEmpty)&&j.supply.dropOff(24))j.reach(home);
+			daylight();
+			j.survival.packFood(Rations.Work.GATHER,180,30,true);
+			if(j.feet().distManhattan(home)>HOME)j.reach(home);
+		}finally{settling=false;}
+		lackedAt=j.age;
+		return turnBack(home,need,15)==null;
+	}
+	/** Until it is light enough to go out: under a roof or behind walls when that can be had, else where it stands. */
+	private void daylight(){
+		boolean tried=false;
+		for(int n=0;n<14000&&!Daylight.go(j.survival.time(),j.survival.sky(),60);n++){
+			if(n==0){j.releaseAll();j.say("wait","for the light");}
+			if(night()&&!tried){tried=true;shelter();}
+			j.tick();
+			if(n%200==199){j.eat();j.releaseAll();}
+		}
+	}
 
 	/** After a fight, a meal or another interruption: the same block again, from the old place if need be, with the same tool, the crosshair on it. False: gone, changed or not safe any more, so it is planned anew. */
 	boolean resume(BlockPos p,BlockState was,Item tool,BlockPos stood){return resume(p,was,tool,stood,this::safe,(to,f)->walk(to,f),this::aim);}
@@ -298,7 +334,7 @@ final class Gather {
   java.util.function.BiConsumer<BlockPos,BlockState> gone=(p,was)->{todo.remove(p);pendingDrops.add(p);count[0]++;broke(p,was);};
   try{
    while(!todo.isEmpty()&&(quarry||!enough(need,amount))){
-    if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty)||home()!=null&&turnBack(home())!=null)break;
+    if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty)||!quarry&&turnBack(home(),need,10)!=null)break; // the marked box has its own rules (clear)
     var nearby=new ArrayList<>(todo);
     if(quarry){
      nearby.removeIf(p->!exposed(p)); // what is still shut in on all sides cannot be reached yet
@@ -575,7 +611,8 @@ final class Gather {
 	/** Something the build needs is in no chest and not in the bag. In survival it is got by itself, when the character is ready for the trip; otherwise it says what is missing and stops. */
 	boolean fetch(){
 		if(busy||j.shortOf==null||j.mc.player.getAbilities().instabuild||!j.pr().gathers()){j.say("fetch","no: busy "+busy+", short "+(j.shortOf==null?"none":j.shortOf)+", creative "+j.mc.player.getAbilities().instabuild+", gathers "+j.pr().gathers());return false;}
-		Ore ore=Ore.of(j.shortOf);Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);var miss=Ready.missing(j,trip,ore,j.shortOf,ore==null); // an ore means a mining trip, and mining needs no totem
+		Ore ore=Ore.of(j.shortOf);if(j.deck!=null){j.decked.remove(j.deck);j.comeDown();}else if(j.aloft)j.downFromHere("to get material"); // nobody sets out from the top of a pillar
+		Ready.Trip trip=ore!=null?Ready.Trip.UNDERGROUND:Ready.trip(j.shortOf,j);prepare(trip,ore);var miss=Ready.missing(j,trip,ore,j.shortOf,ore==null); // an ore means a mining trip, and mining needs no totem
 		if(!miss.isEmpty()){Ready.tell(j,"Needs "+Math.max(1,j.shortBy)+" more "+new ItemStack(j.shortOf).getHoverName().getString()+". To get it "+(trip==Ready.Trip.SURFACE?"near home":"under ground")+" it is missing: "+String.join(", ",miss));return false;}
 		if(ore!=null)return mine(ore);
 		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;roam=true;
@@ -584,7 +621,14 @@ final class Gather {
 			if(trail!=null&&flat(j.feet(),Recall.pos(trail.home()))>32)backHome(); // a trip to a known place ends where the build is
 			if(ok){j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));}
 			return ok;
-		}finally{busy=false;Planner.seen=seen;roam=false;}
+		}finally{busy=false;if(!j.dead)Planner.seen=seen;roam=false;}
+	}
+	/** From the chests, before it is asked what is missing: always for under ground, near home only when something is missing or the bag is full. */
+	private void prepare(Ready.Trip trip,Ore ore){
+		if(Ready.off)return;
+		boolean near=trip==Ready.Trip.SURFACE;
+		if(near&&j.supply.free()>=4&&Ready.missing(j,trip,ore,j.shortOf,false).isEmpty())return;
+		j.survival.prepareOnce(near?Loadout.Trip.SURFACE:Loadout.Trip.UNDERGROUND,ore==null?Rations.Work.GATHER:Rations.Work.MINE,Ready.seconds(trip,ore),near?60:Ready.WAY);
 	}
 	private boolean fetchHere(int minimum){
 		if(j.survival.active){
@@ -599,8 +643,9 @@ final class Gather {
 	private boolean mine(Ore ore){
 		busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
 		try{int need=Math.max(1,j.shortBy)-j.count(j.shortOf);Miner.target=ore;Miner.amount=Math.max(need,1);Miner.back=true;j.say("go mining",ore.key()+" for the build");String end=j.miner.run();j.say("back from mining",end);
-			if(j.count(j.shortOf)<Math.max(1,j.shortBy))return false;j.shortOf=null;j.shortBy=0;return true;}
-		finally{busy=false;j.home=home;Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
+			if(j.count(j.shortOf)<Math.max(1,j.shortBy))return j.supply.knows(j.shortOf)&&j.supply.fetch(); // what there was of it before may lie in a chest since the trip began
+			j.shortOf=null;j.shortBy=0;return true;}
+		finally{busy=false;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
 	}
 	// ---- over ground nobody has checked ----
 	/** What Sight knows about one place to step on. */
@@ -636,14 +681,16 @@ final class Gather {
 	private static double flat(BlockPos a,BlockPos b){return Math.hypot(a.getX()-b.getX(),a.getZ()-b.getZ());}
 	/** To a place further than it can see, in stretches over ground it has seen, each checked before a foot is set on it. Never further from home than health, food and daylight allow. "": there. Otherwise why not. */
 	String journey(BlockPos goal,int near){
-		var seen=Planner.seen;Planner.seen=j.sight::knows;var start=j.feet();var home=j.home==null?start:j.home;
+		var home=j.home==null?j.feet():j.home;double way=2*flat(j.feet(),goal)/pace();
+		if(way>20&&j.feet().distManhattan(home)<=2*HOME&&!settling&&!Ready.off)j.survival.prepareOnce(Loadout.Trip.SURFACE,Rations.Work.GATHER,way+120,way); // a real trip, and the chests are here
+		var seen=Planner.seen;Planner.seen=j.sight::knows;var start=j.feet();
 		if(trail==null||!trail.home().equals(Recall.cell(home)))trail=new Explore.Trail(Recall.cell(home));
 		var timed=Mind.begin("explore","",j.age);boolean there=false;Set<BlockPos> been=new HashSet<>(),bad=new HashSet<>();
 		try{
 			for(int hop=0,stuck=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=6){there=true;return "";}
-				String stop=turnBack(home);if(stop!=null){backHome();return stop;}
+				String stop=turnBack(home,null,15);if(stop!=null){backHome();return stop;}
 				if(night()&&!shelter())return "it is dark outside and there is no shelter";
 				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
@@ -666,7 +713,7 @@ final class Gather {
 				if(flat(j.feet(),goal)<flat(me,goal)-3)stuck=0;
 			}
 			return "too far";
-		}finally{Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}
+		}finally{if(!j.dead)Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}
 	}
 	/** Home by the way it came, bends cut short. */
 	boolean backHome(){
@@ -682,7 +729,7 @@ final class Gather {
 				trail.lost(next);
 			}
 			return false;
-		}finally{Planner.seen=seen;}
+		}finally{if(!j.dead)Planner.seen=seen;}
 	}
 	/** Night in the open: to a lit place under a roof near by, or walls round itself, until it is light. False: neither was possible. */
 	boolean shelter(){
@@ -747,13 +794,13 @@ final class Gather {
 		var trip=TripPlan.plan(a,b,places,Recall.cell(start),Recall.cell(home),pace(),k->Mind.meter.seconds(skill(items.get(k)),k,1,3),Math.min(600,Math.max(60,Recall.daylight(j))),6);
 		if(!trip.stops().isEmpty())j.say("one trip",trip.stops().size()+" stops, about "+Math.round(trip.seconds())+" s: "+trip.stops().stream().map(t->t.at()+" "+t.take()).toList());
 		for(var stop:trip.stops()){
-			if(j.bag().stream().noneMatch(ItemStack::isEmpty)||turnBack(home)!=null)break;
+			if(j.bag().stream().noneMatch(ItemStack::isEmpty)||turnBack(home,null,30)!=null)break;
 			String no=journey(Recall.pos(stop.at()),8);if(!no.isEmpty()){j.say("stop left out",stop.at()+": "+no);continue;}
 			lookAround();
 			for(var e:stop.take().entrySet()){Item i=items.get(e.getKey());int want=j.count(i)+Math.min(64,e.getValue());var l=candidates(i,false);if(!l.isEmpty())runGroups(l,i,want,false);}
 		}
 		Map<Item,Integer> left=new LinkedHashMap<>();
-		must.forEach((i,n)->{if(j.count(i)<n&&turnBack(home)==null)obtain(i,n,0);if(j.count(i)<n)left.put(i,n-j.count(i));});
+		must.forEach((i,n)->{if(j.count(i)<n)obtain(i,n,0);if(j.count(i)<n)left.put(i,n-j.count(i));});
 		return left;
 	}
 	/** Blocks the blueprint also lacks and that are dug or chopped as they are, one stack of each at most: worth taking along. */
@@ -777,7 +824,7 @@ final class Gather {
 			for(BlockPos p:cells){
 				if(!j.level.hasChunkAt(p)||j.level.getBlockState(p).isAir())continue;
 				if(ready()?!insideMarked(p):made(p)||j.level.getBlockState(p).is(BlockTags.LOGS)&&!j.survival.tree(p))break;
-				if(!safe(p)||turnBack(home()==null?j.feet():home())!=null)break;
+				if(!safe(p)||turnBack(home(),null,10)!=null)break;
 				var stand=Patterns.stand(pattern,Recall.cell(p),way.getStepX(),way.getStepZ()); // where he stood for it, when it is a good place here too
 				if(stand!=null&&Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())==null){BlockPos s=Recall.pos(stand);var f=Planner.flood(j.level,j.feet(),j.feet(),12,null,1,j::breathe);if(f.contains(s))walk(s,f);}
 				if(!dig(p,ready())&&!(approach(p)&&dig(p,ready())))break;
@@ -796,6 +843,8 @@ final class Gather {
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(int pass=0;pass<4;pass++){
+			String why=turnBack(j.home,need,15);
+			if(why!=null&&!settle(j.home,need,why)){j.say("not gathered",BuiltInRegistries.ITEM.getKey(need).getPath()+": "+why);break;} // what the bag holds may still be made into it
 			int before=j.count(need);
 			var targets=candidates(need,false);
 			if(targets.isEmpty()&&lookAround(need,false))targets=candidates(need,false);
@@ -804,6 +853,7 @@ final class Gather {
 			runGroups(targets,need,amount,false);
    if(j.count(need)>=amount)return true;
    for(BlockPos p:targets){
+				if(turnBack(j.home,need,10)!=null)break;
 				var was=j.level.getBlockState(p);
 				if(dig(p,false)||approach(p)&&dig(p,false))replant(p,was);
 				else{
@@ -815,6 +865,7 @@ final class Gather {
 			}
 			if(!targets.isEmpty()){landed(j.mc.player.getBoundingBox().inflate(16),8);sweep(need);}
 			if(j.count(need)>=amount)return true;
+			if(turnBack(j.home,need,10)!=null)continue; // home first
 			if(before==j.count(need)){
 				if(j.survival.active&&j.survival.exploreFor(need))continue;
 				break;
