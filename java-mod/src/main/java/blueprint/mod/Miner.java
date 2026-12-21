@@ -229,8 +229,8 @@ final class Miner {
 
 	// ---- ores ----
 	/** How many ticks one ore of this kind is worth: about what it takes to find the next one. */
-	int worth(Ore o) { int w = worth0(o); return start && w < (o == target ? 1500 : 400) ? (o == target ? 1500 : 400) : w; }
-	int worth0(Ore o) { if (o == target) return plan == null ? 800 : plan.followTicks(); if (o == Ore.COAL && j.count(Items.COAL) < 16 && j.count(Items.STICK) > 0) return 200; if (!others) return 0; return switch (o) { case DIAMOND -> 1500; case EMERALD -> 600; case GOLD, LAPIS -> 160; case IRON -> 140; case REDSTONE -> 100; case COAL -> 60; case COPPER -> 40; }; }
+	int worth(Ore o) { int w = worth0(o); if (w <= 0) return 0; return start && w < (o == target ? 1500 : 400) ? (o == target ? 1500 : 400) : w; }
+	int worth0(Ore o) { if (o == target) return plan == null ? 800 : plan.followTicks(); if (!others) return 0; if (o == Ore.COAL && j.count(Items.COAL) < 16 && j.count(Items.STICK) > 0) return 200; return switch (o) { case DIAMOND -> 1500; case EMERALD -> 600; case GOLD, LAPIS -> 160; case IRON -> 140; case REDSTONE -> 100; case COAL -> 60; case COPPER -> 40; }; }
 	/** From this cell the block can be got at, and its drop lands within reach. */
 	private static boolean beside(BlockPos c, BlockPos p) { int side = Math.abs(c.getX() - p.getX()) + Math.abs(c.getZ() - p.getZ()), y = p.getY() - c.getY(); return side == 1 && y >= -1 && y <= 2; }
 	/** Takes every ore that was seen and is worth the way, also what shows up behind it, round corners too. */
@@ -317,11 +317,15 @@ final class Miner {
 
 	int rows, length;
 	/** True while it takes the ore it can already see where it was started. */ private boolean start; /** The middle of the chunk chosen for this trip, at the plan's level; null: where it stands. */ BlockPos aim;
-	/** Started next to ore: a look all round, then every ore in sight within 24 blocks is taken before it goes down. */
+	/** Ore already seen within 24 blocks at the start is taken first; no look-around spin at the surface. */
 	private void startOres() {
-		if (homing) return; start = true; try { BlockPos h = j.feet().above(); float yaw = j.mc.player.getYRot(); for (int i = 0; i < 4; i++) { j.turn(yaw + 90 * i, 10, 40, 3); j.ticks(2); }
-			long n = s.ores.keySet().stream().filter(p -> p.distManhattan(h) <= 24).count(); if (n > 0) { j.say("ore in sight", n + " blocks within 24, taken first"); veins(); }
-		} finally { start = false; }
+		if (homing) return;
+		BlockPos h = j.feet().above();
+		long n = s.ores.entrySet().stream().filter(e -> e.getKey().distManhattan(h) <= 24).map(e -> Ore.of(e.getValue())).filter(o -> o != null && worth(o) > 0).count();
+		if (n == 0) return;
+		start = true;
+		try { j.say("ore in sight", n + " blocks within 24, taken first"); veins(); }
+		finally { start = false; }
 	}
 	/** Of the 4 chunks it can walk to (its own and the three nearest), the one that suits this trip best: ore of the kind asked for already seen there counts most,
 	 *  other ore that is worth taking next, lava near the tunnel level and chunks finished before count against, and so does the way there. Every score is logged. */
