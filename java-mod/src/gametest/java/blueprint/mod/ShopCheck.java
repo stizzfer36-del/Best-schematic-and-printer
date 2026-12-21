@@ -117,7 +117,11 @@ public final class ShopCheck {
 		var acts = new LinkedHashMap<String, Runnable>(); acts.put("stop_key", () -> ctx.getInput().pressKey(BlueprintMod.stopKey)); acts.put("other_key", () -> ctx.getInput().pressKey(InputConstants.KEY_ESCAPE)); acts.put("mouse_click", () -> ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT)); acts.put("focus_loss", () -> me.focus(false));
 		acts.put("permission_removed", () -> ctx.runOnClient(c -> BlueprintMod.permission.set(false))); acts.put("switched_off", () -> ctx.runOnClient(c -> shop.on(false))); acts.put("killed", () -> w.getServer().runCommand("kill @a"));
 		for (var e : acts.entrySet()) {
-			fresh(p, p.limit()); ctx.runOnClient(c -> shop.find()); int n = 0; while (!(screen() instanceof ContainerScreen) && n++ < 400) ctx.waitTick(); boolean was = pr.on() && screen() instanceof ContainerScreen; e.getValue().run(); ctx.waitTicks(3); int clicks = p.clicks, commands = p.commands, in = pr.inputs; String how = pr.status; boolean shut = !(screen() instanceof ContainerScreen); ctx.waitTicks(60);
+			fresh(p, p.limit()); ctx.runOnClient(c -> shop.find()); int n = 0; while (!(screen() instanceof ContainerScreen) && n++ < 400) ctx.waitTick(); boolean was = pr.on() && screen() instanceof ContainerScreen; e.getValue().run(); ctx.waitTicks(3);
+			if (e.getKey().equals("focus_loss")) { // another window in front: it goes on, that is meant so
+				check.that("goes_on_without_focus", was && (pr.on() || pr.status.startsWith("prices found")), pr.status + (was ? "" : ", was not running")); me.focus(true); run(12000); ctx.waitTicks(3); menuBack(); check.that("focus_back_finds_prices", pr.status.startsWith("prices found") && p.spent == 0, pr.status + " " + answer()); ctx.setScreen(() -> null); ctx.waitTicks(5); continue;
+			}
+			int clicks = p.clicks, commands = p.commands, in = pr.inputs; String how = pr.status; boolean shut = !(screen() instanceof ContainerScreen); ctx.waitTicks(60);
 			check.that("stops_" + e.getKey(), was && !pr.on() && shut && p.clicks == clicks && p.commands == commands && pr.inputs == in, how + (shut ? "" : ", still open") + (was ? "" : ", was not running")); me.focus(true); ctx.waitTicks(2); ctx.runOnClient(c -> BlueprintMod.permission.set(true)); if (e.getKey().equals("killed")) { ctx.runOnClient(c -> c.player.respawn()); ctx.waitTicks(20); } ctx.setScreen(() -> null); ctx.waitTicks(5);
 		}
 		shut();

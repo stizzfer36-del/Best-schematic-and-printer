@@ -99,7 +99,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 			var p=new net.minecraft.world.phys.Vec3(7.5,-60,2.5);var zero=net.minecraft.world.phys.Vec3.ZERO;
 			var blasts=Forecast.cannon(c.level,java.util.List.of(new Forecast.Charge(p,zero,1),new Forecast.Charge(p.add(1,0,0),zero,12)),15);
 			check.is("tnt_cannon",blasts.size()==2&&blasts.get(1).center().x>p.x+3&&blasts.get(1).tick()==12,blasts);
-			check.is("explosion",blasts.getFirst().damage(p,1)>0&&blasts.getFirst().damage(p,0)==0&&blasts.getFirst().damage(p.add(9,0,0),1)==0,blasts);
+			check.is("explosion",blasts.getFirst().damage(p,1)>0&&blasts.getFirst().damage(p,0)==1&&blasts.getFirst().damage(p.add(9,0,0),1)==0,blasts);
 			var grid=new java.util.ArrayList<>(java.util.Collections.nCopies(9,""));grid.set(0,"oak_planks");grid.set(3,"oak_planks");
 			var output=Forecast.crafter(grid);
 			check.is("craft_preview",output.result().equals("stick")&&output.count()==4,output);

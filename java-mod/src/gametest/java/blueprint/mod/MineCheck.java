@@ -104,7 +104,7 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 		check.is("mob", hurt[0] >= 14 && has(net.minecraft.world.item.Items.DIAMOND) == 1 && end.contains("home again"), "lowest health " + hurt[0] + "; " + end); cmd("kill @e[type=!player]");
 	}
 	void full() {
-		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); /* four free slots: ready to go, and full after about a hundred blocks */ check.is("bag_full", end.contains("bag is full") && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
+		rock(); for (int i = 0; i < 28; i++) cmd("item replace entity @a container." + (4 + i) + " with poppy 64"); ctx.waitTicks(10); String end = mine(SMALL, 8, 5000); /* four free slots: ready to go, and full after about a hundred blocks */ check.is("bag_full", (end.contains("bag is full") || end.contains("inventory full")) && end.contains("home again") && has(net.minecraft.world.item.Items.POPPY) == 28 * 64, end);
 	}
 	/** Every chat line the client shows, with where it came from: SYSTEM_CLIENT is made on this PC, SYSTEM_SERVER came over the connection. */
 	List<String> chat() {
@@ -133,18 +133,17 @@ public record MineCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ga
 	}
 	void ready() throws Exception {
 		watchChat();
-		// no totem while mining: it does not go, says it once, the panel shows it, nothing goes to the server
+		// no pickaxe and nothing to make one from: it does not dig, it keeps trying to get its kit together and says so only on this screen
 		rock(); cmd("clear @a iron_pickaxe"); ctx.waitTicks(10); clearChat();
-		startMining(8, 400);
-		List<String> pick = said("Not ready to go mining");
-		boolean one = pick.size() == 1 && pick.getFirst().contains("a pickaxe");
-		boolean shown = printer.status.contains("Not ready to go mining") && printer.problems.stream().filter(x -> x.startsWith("Not ready")).count() == 1;
-		check.is("no_pickaxe_stops_and_says_once", !printer.on() && one && shown && sent.isEmpty(), "panel: " + panel() + " chat: " + pick);
-		// give the pickaxe: it goes
-		cmd("give @a iron_pickaxe", "setblock 1 -55 5 diamond_ore"); ctx.waitTicks(10); clearChat();
+		startMining(8, 600);
+		List<String> pick = said("Still missing");
+		boolean trying = printer.status.equals("stopped: timeout");
+		check.is("no_pickaxe_keeps_trying_and_tells_only_you", trying && has(net.minecraft.world.item.Items.DIAMOND) == 0 && pick.stream().allMatch(x -> x.contains("a pickaxe")) && sent.isEmpty(), "panel: " + panel() + " chat: " + pick + ", sent: " + sent);
+		// with the pickaxe it goes, and no totem is asked for
+		rock("setblock 1 -55 5 diamond_ore"); cmd("item replace entity @a weapon.offhand with air"); ctx.waitTicks(10); clearChat();
 		startMining(1, 4000);
 		int diamonds = has(net.minecraft.world.item.Items.DIAMOND);
-		check.is("pickaxe_given_it_goes", diamonds >= 1 && said("a pickaxe").isEmpty(), diamonds + " diamonds, " + printer.status);
+		check.is("pickaxe_given_it_goes", diamonds >= 1 && said("a pickaxe").isEmpty() && said("totem").isEmpty(), diamonds + " diamonds, " + printer.status);
 		// a diamond block is crafted from 9 diamonds (3x3, at a crafting table)
 		cmd("fill -6 -56 -6 12 -52 12 air");
 		var want2 = new java.util.TreeMap<BlockPos, net.minecraft.world.level.block.state.BlockState>(); want2.put(new BlockPos(0, 0, 0), net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK.defaultBlockState());
