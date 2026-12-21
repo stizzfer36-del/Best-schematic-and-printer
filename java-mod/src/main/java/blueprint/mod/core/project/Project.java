@@ -66,7 +66,7 @@ public final class Project {
 	}
 	static final String NEEDS = "needs ";
 	/** Jobs that only look; what they say is the result the player waits for. */
-	private static final Set<String> LOOKS = Set.of("COMMISSION", "PARTS", "CHECK");
+	private static final Set<String> LOOKS = Set.of("COMMISSION", "PARTS", "CHECK", "FINISH");
 	/** What the last of them found out, or nothing. */
 	public String found() {
 		String s = "";

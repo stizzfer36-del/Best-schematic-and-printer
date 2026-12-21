@@ -55,7 +55,7 @@ final class Projects {
   if(file==null)return;
   Saved s=new Saved();
   for(Task t:queue)s.queue.add(t.saved());
-  s.home=text(home);s.radius=radius;s.free=free;s.depth=depth;s.gap=gap;s.tools=tools;s.speed=speed.name();s.night=night.name();s.tryOut=tryOut;
+  s.home=text(home);s.radius=radius;s.free=free;s.depth=depth;s.gap=gap;s.tools=tools;s.speed=speed.name();s.night=night.name();s.tryOut=tryOut;s.takeStations=takeStations;
   try{s.write(file);}
   catch(java.io.IOException e){BlueprintMod.LOG.warn("task queue not saved: {}",e.getMessage());}
  }
@@ -69,7 +69,7 @@ final class Projects {
   for(var e:s.queue)
    try{queue.add(Task.of(e));}
    catch(RuntimeException x){lost++;BlueprintMod.LOG.warn("task left out: {}",x.getMessage());}
-  home=pos(s.home);radius=Math.max(0,s.radius);free=Math.clamp(s.free,0,35);depth=s.depth;gap=Math.max(0,s.gap);tools=Math.clamp(s.tools,0,4);tryOut=s.tryOut;
+  home=pos(s.home);radius=Math.max(0,s.radius);free=Math.clamp(s.free,0,35);depth=s.depth;gap=Math.max(0,s.gap);tools=Math.clamp(s.tools,0,4);tryOut=s.tryOut;takeStations=s.takeStations;
   try{if(!s.speed.isEmpty())speed=Feel.Profile.valueOf(s.speed);if(!s.night.isEmpty())night=Chooser.Night.valueOf(s.night);}
   catch(IllegalArgumentException e){BlueprintMod.LOG.warn("task queue: {}",e.getMessage());}
   if(!queue.isEmpty())status="Queue from last time. Press Run to go on"+(lost>0?" ("+lost+" could not be read)":"");
@@ -388,6 +388,8 @@ final class Projects {
    case HARVEST -> harvest(j,t);
    case CHECK -> check(j,t);
    case COMMISSION,PARTS -> tryOut(j,t);
+   case FINISH -> Handover.look(j,t);
+   case CLEAN -> Handover.clean(j,t);
    default -> "Not a job: "+t.kind;
   };
  }
@@ -509,7 +511,7 @@ final class Projects {
   return rest;
  }
  /** Something in the bag breaks it so that it drops. */
- private static boolean digs(Printer.Job j,BlockState s){
+ static boolean digs(Printer.Job j,BlockState s){
   return !s.requiresCorrectToolForDrops()||j.bag().stream().anyMatch(x->!x.isEmpty()&&x.isCorrectToolForDrops(s)&&!Care.worn(x));
  }
  /** What this blueprint still takes, by item. Where nothing of it stands yet that is its material; a damaged or half finished one is compared block by block, with what has to be taken out and put in anew. */
@@ -698,7 +700,7 @@ final class Projects {
   return t.note;
  }
  /** Blocks from here to the box round a blueprint, height left out. */
- private static double far(Placement pl,BlockPos p){
+ static double far(Placement pl,BlockPos p){
   int x0=Integer.MAX_VALUE,x1=Integer.MIN_VALUE,z0=x0,z1=x1;
   for(BlockPos q:pl.visible.keySet()){x0=Math.min(x0,q.getX());x1=Math.max(x1,q.getX());z0=Math.min(z0,q.getZ());z1=Math.max(z1,q.getZ());}
   return Math.hypot(Math.max(0,Math.max(x0-p.getX(),p.getX()-x1)),Math.max(0,Math.max(z0-p.getZ(),p.getZ()-z1)));
@@ -803,6 +805,7 @@ final class Projects {
 
  // ---- ready-made projects ----
  enum Preset {
+  DELIVER("Finished build","Tools, food and supplies, then the loaded blueprint where it stands now, a try when it is a farm, and a last look: complete, cleared up, a safe way in"),
   WORKSITE("Worksite","Tools, food, the way to the loaded blueprint, chest and table there, and its supplies"),
   SUPPLIES("Supplies","Gets everything together for the queued builds, or for the loaded blueprint"),
   FARM("Wheat, then build","Plants the box between dig points 1 and 2, builds the queued builds while it grows, and harvests"),
@@ -826,7 +829,7 @@ final class Projects {
    case FARM -> box?null:"Mark the field with dig points 1 and 2 first";
    case REBUILD -> !box?"Mark the box with dig points 1 and 2 first":shape?null:"Load and position a blueprint first";
    case FUND -> BlueprintMod.shop.why()==null?null:"Selling needs the shop: "+BlueprintMod.shop.why();
-   case RESTORE,TRYOUT -> shape?null:"Load and position the blueprint first";
+   case RESTORE,TRYOUT,DELIVER -> shape?null:"Load and position the blueprint first";
    case MODULE -> {
     if(!shape)yield "Load the blueprint where the farm stands first";
     var a=Commission.scale(pl,"",Double.NaN,Commission.AWAY);
@@ -852,6 +855,7 @@ final class Projects {
   try{
    switch(x){
     case WORKSITE -> p=Templates.worksite(id(),facts,text(site),spot);
+    case DELIVER -> p=Templates.deliver(id(),facts,text(site),spot,ask.budget);
     case RESTORE -> p=Templates.restore(id(),spot,ask.extras);
     case TRYOUT -> {
      String kind=Commission.kind(pl,()->{});
@@ -901,7 +905,7 @@ final class Projects {
   return null;
  }
  /** Four blocks beside a blueprint, on the level of its lowest layer. */
- private static BlockPos beside(Placement pl){
+ static BlockPos beside(Placement pl){
   int x=Integer.MAX_VALUE,z0=Integer.MAX_VALUE,z1=Integer.MIN_VALUE;
   for(BlockPos p:pl.visible.keySet()){x=Math.min(x,p.getX());z0=Math.min(z0,p.getZ());z1=Math.max(z1,p.getZ());}
   return new BlockPos(x-4,pl.minY,Math.floorDiv(z0+z1,2));

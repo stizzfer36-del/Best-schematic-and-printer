@@ -40,6 +40,16 @@ public final class Templates {
 		return p;
 	}
 
+	/** All of it: the way there with tools and food, a chest and a table, the supplies within the budget, and the build. What it is worth is looked at afterwards: see Finish. */
+	public static Project deliver(String id, Facts f, String site, Spot build, double budget) {
+		Project p = worksite(id, f, site, build);
+		p.template = "DELIVER";
+		p.name = "Finished " + build;
+		p.budget = Math.max(0, budget);
+		build(p, 0, "stage0");
+		return p;
+	}
+
 	/** Plants the field first; while the wheat grows, the builds are supplied and built. field: the area of the beds. beds: how many. */
 	public static Project farm(String id, Facts f, Spot field, String area, int beds, List<Spot> builds, double growSeconds) {
 		Project p = new Project(id, "FARM", "Wheat field" + (builds.isEmpty() ? "" : ", then " + builds.size() + (builds.size() == 1 ? " build" : " builds")));
@@ -107,7 +117,7 @@ public final class Templates {
 		p.works.add(tryOut("try0", 0, build, kind));
 		return p;
 	}
-	private static Work tryOut(String id, int spot, Spot build, String kind) {
+	static Work tryOut(String id, int spot, Spot build, String kind) {
 		return new Work(id, kind, "" + spot, 0).label((kind.equals("PARTS") ? "See whether every part moves in " : "See what comes out of ") + build).at(build.origin).seconds(kind.equals("PARTS") ? 180 : 400).outside().most(2);
 	}
 	/** After this build of a farm or a machine: does it work? Once for each build; nothing waits for the answer. */
