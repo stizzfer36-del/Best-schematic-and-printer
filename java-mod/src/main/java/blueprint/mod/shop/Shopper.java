@@ -63,6 +63,8 @@ public final class Shopper {
 		if (cmd == null) for (String c : new TreeSet<>(h.commands().keySet())) if (Text.has(c, BALANCE) && Danger.command(c, k).safe()) { cmd = c; break; } if (cmd == null) return null;
 		shut(); int n = h.heard(); String c = cmd; act(() -> h.command(c)); if (h.look().open()) { shut(); return null; } double top = 0; for (String l : h.heard(n)) for (Text.Num x : Text.numbers(l, k.comma())) { if (Text.comma(List.of(l)) != null && k.comma() == null) k.comma(Text.comma(List.of(l))); double q = Page.money(x, null, k) + 2; if (q > top) { top = q; s = new Sum(x.value(), x.step(), "cmd " + c); } } if (s != null) k.learn("balance", s.from, .6); return s;
 	}
+	/** For the local command inbox: ask the balance with the same learned sources the shop uses. */
+	public Double readBalance() { shut(); Sum b = ask(); balance = b == null ? null : b.value(); return balance; }
 	void shut() { if (h.look().open()) { View v = h.look(); h.close(); settle(v, h.heard(), 10); } }
 
 	// ---- steps that must not cost anything ----

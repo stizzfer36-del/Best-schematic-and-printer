@@ -1,24 +1,39 @@
 package blueprint.mod;
 
+import blueprint.mod.shop.Shopper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Instant;
+import java.util.*;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
- * Local command inbox. While a world or server is loaded, complete lines appended to
- * config/blueprintmod/commands.txt are sent through the player's own connection:
- *   /command ...  -> slash command (without the leading /)
- *   chat text...  -> public chat
- * Empty lines and lines starting with # are ignored. Server replies are written to config/blueprintmod/replies.log.
+ * Local command inbox and mod controls. While a world or server is loaded, complete lines appended to
+ * config/blueprintmod/commands.txt are handled:
+ *   /command ...                       -> slash command through the player's own connection
+ *   chat text...                       -> public chat
+ *   @shop balance                      -> check balance with the mod's Shopper code
+ *   @shop find <item_id> <count> [cap] -> look up prices with the mod's Shop/Shopper code
+ *   @shop buy <item_id> <count> [cap]  -> look up and buy with the mod's Shop/Shopper code
+ *   @shop status / @status             -> write current mod state into replies.log
+ *   @screen / @close                   -> describe or close the open screen
+ *   @printer stop                      -> stop the Printer
+ * Empty lines and lines starting with # are ignored. Replies are written to config/blueprintmod/replies.log.
  * Only local files are used; there is no network listener. Server permissions still apply.
  */
 public final class CommandInbox {
 	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
-	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
+	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
 	private CommandInbox() {}
@@ -53,7 +68,7 @@ public final class CommandInbox {
 				int end = i; if (end > from && all[end - 1] == '\r') end--;
 				String line = new String(all, from, end - from, StandardCharsets.UTF_8).trim();
 				from = i + 1; sent++;
-				if (!line.isEmpty() && !line.startsWith("#")) send(mc, line);
+				if (!line.isEmpty() && !line.startsWith("#")) { if (line.startsWith("@")) action(mc, line); else send(mc, line); }
 			}
 			offset = from;
 		} catch (IOException e) { if (errors++ % 200 == 0) BlueprintMod.LOG.warn("command inbox: {}", e.getMessage()); }
@@ -68,7 +83,64 @@ public final class CommandInbox {
 			} else if (line.startsWith("chat ")) {
 				String c = line.substring(5).trim(); if (c.isEmpty()) return;
 				reply("> chat " + c); mc.getConnection().sendChat(c);
-			} else reply("! ignored (start with / or chat ): " + line);
+			} else reply("! ignored (start with /, chat or @): " + line);
 		} catch (RuntimeException e) { reply("! failed: " + e.getMessage()); }
+	}
+
+	private static void action(Minecraft mc, String line) {
+		String[] a = line.substring(1).trim().split("\\s+");
+		String cmd = a.length == 0 ? "" : a[0].toLowerCase(Locale.ROOT);
+		try {
+			switch (cmd) {
+				case "status" -> reply(status(mc));
+				case "screen" -> reply(screen(mc));
+				case "close" -> {
+					Screen s = mc.gui.screen();
+					if (s != null) { if (s instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer(); else mc.gui.setScreen(null); }
+					reply("screen closed");
+				}
+				case "balance" -> { boolean ok = BlueprintMod.shop.remoteBalance(); reply(ok ? "shop balance started" : "shop balance failed: " + status(mc)); }
+				case "shop" -> shop(mc, a);
+				case "printer" -> {
+					if (a.length > 1 && a[1].equalsIgnoreCase("stop")) { BlueprintMod.printer.stop("remote stop"); reply("printer stopped: " + BlueprintMod.printer.status); }
+					else reply("printer=" + BlueprintMod.printer.status);
+				}
+				default -> reply("! unknown @ action: " + cmd);
+			}
+		} catch (Throwable t) { reply("! @ action failed: " + t); }
+	}
+
+	private static void shop(Minecraft mc, String[] a) {
+		String what = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
+		if (what.equals("status")) { reply(status(mc)); return; }
+		if (what.equals("balance")) { boolean ok = BlueprintMod.shop.remoteBalance(); reply(ok ? "shop balance started" : "shop balance failed: " + status(mc)); return; }
+		if (!what.equals("find") && !what.equals("buy")) { reply("! usage @shop find|buy <item_id> <count> [cap] | @shop balance | @shop status"); return; }
+		if (a.length < 4) { reply("! usage @shop " + what + " <item_id> <count> [cap]"); return; }
+		String raw = a[2].toLowerCase(Locale.ROOT), id = raw.contains(":") ? raw : "minecraft:" + raw;
+		Identifier key = Identifier.tryParse(id); Item item = key == null ? null : BuiltInRegistries.ITEM.getValue(key);
+		if (item == null || item == Items.AIR || !BuiltInRegistries.ITEM.containsKey(key)) { reply("! unknown item: " + a[2]); return; }
+		int need; try { need = Integer.parseInt(a[3]); if (need <= 0) throw new NumberFormatException(); } catch (NumberFormatException e) { reply("! count must be a positive whole number"); return; }
+		double cap; try { cap = a.length > 4 ? Double.parseDouble(a[4]) : 10_000; } catch (NumberFormatException e) { reply("! cap must be a number"); return; }
+		if (cap <= 0 || Double.isNaN(cap) || Double.isInfinite(cap)) { reply("! cap must be a positive finite number"); return; }
+		String name = new ItemStack(item).getHoverName().getString();
+		List<Shopper.Wish> wishes = List.of(new Shopper.Wish(BuiltInRegistries.ITEM.getKey(item).toString(), name, need));
+		boolean ok = BlueprintMod.shop.remote(wishes, what.equals("buy"), cap);
+		reply(ok ? ("shop " + what + " started: " + name + " x" + need + ", cap " + Shopper.money(cap)) : ("shop " + what + " failed: " + status(mc)));
+	}
+
+	private static String screen(Minecraft mc) {
+		Screen s = mc.gui.screen(); if (s == null) return "screen: none";
+		StringBuilder b = new StringBuilder("screen: ").append(s.getClass().getSimpleName()).append(" \"").append(s.getTitle().getString()).append("\"");
+		if (s instanceof AbstractContainerScreen<?> c) {
+			int n = 0;
+			for (var sl : c.getMenu().slots) { if (sl.getItem().isEmpty()) continue; b.append(" | ").append(sl.index).append(": ").append(sl.getItem().getHoverName().getString()).append(" x").append(sl.getItem().getCount()); if (++n >= 24) break; }
+		}
+		return b.toString();
+	}
+
+	private static String status(Minecraft mc) {
+		var here = BlueprintMod.permission.here(); Shop sh = BlueprintMod.shop;
+		String ans = sh == null ? "" : String.join(" / ", sh.answer), list = sh == null ? "[]" : sh.list().toString();
+		return "player=" + (mc.player == null ? "none" : mc.player.getName().getString()) + " place=" + (here == null ? "unknown" : here.id()) + " pos=" + (mc.player == null ? "-" : mc.player.blockPosition().toShortString()) + " | printer=" + BlueprintMod.printer.status + " | screen=" + screen(mc) + " | shop.answer=" + (ans.isEmpty() ? "(none)" : ans) + " | shop.list=" + list;
 	}
 }

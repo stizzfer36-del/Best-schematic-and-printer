@@ -101,6 +101,47 @@ public final class Shop {
 		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
 		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
 	}
+	/** For the local command inbox: check the balance using the same Shopper code the shop uses, without needing a blueprint. */
+	public boolean remoteBalance() {
+		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
+		answer = List.of();
+		boolean ok = printer.errand(null, j -> {
+			begin(j);
+			try {
+				Shopper s = new Shopper(hands, known, new Purse(0, 0)); shopper = s; s.gate = this::why;
+				Double b = s.readBalance(); answer = List.of(b == null ? "Balance not seen" : "Balance: " + Shopper.money(b)); write("balance", answer.getFirst()); return answer.getFirst();
+			} catch (Shopper.Halt e) { hands.leave(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); }
+			finally { end(); }
+		});
+		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
+	}
+	/** For the local command inbox: run the mod's own price lookup and buying for these wishes, independent of a blueprint, within cap. */
+	public boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap) {
+		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
+		if (wishes.isEmpty()) { answer = List.of("No item to look for"); return false; }
+		answer = List.of(); list = List.of();
+		boolean ok = printer.errand(null, j -> {
+			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0);
+			try {
+				Shopper s = new Shopper(hands, known, p); shopper = s; s.highest = Double.NaN; s.gate = this::why; s.ordering = false;
+				List<Shopper.Line> priced = s.list(wishes); list = priced; listed = System.currentTimeMillis(); shopperFor = "remote:" + server;
+				l.add((s.balance == null ? "Balance not seen" : "Balance: " + Shopper.money(s.balance)) + ", order cap " + Shopper.money(cap) + ": cap covers " + s.fitTotal + " / " + s.needTotal + " items for about " + Shopper.money(s.fitCost));
+				for (Shopper.Line x : priced) l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest())));
+				if (buy) {
+					Map<String, Integer> left = s.buy(wishes);
+					l.add("Bought for " + Shopper.money(p.spent()) + ", " + Shopper.money(Math.max(0, cap - p.spent())) + " of the cap left");
+					s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
+					left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing"));
+					s.problems.forEach(pb -> l.add("! " + pb));
+					if (s.before != null) l.add("Balance: " + Shopper.money(s.before) + " before" + (s.after != null ? ", " + Shopper.money(s.after) + " after" : ""));
+					write("remote buy", String.join(" | ", l));
+				}
+				answer = List.copyOf(l); return buy ? l.getFirst().toLowerCase(Locale.ROOT) : "prices found";
+			} catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); answer = List.copyOf(l); return "shop: " + e.getMessage(); }
+			finally { end(); }
+		});
+		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
+	}
 	/** While building: something ran out. Only inside the same limit. True when some came. */
 	boolean fetch(Printer.Job j) {
 		Item i = j.shortOf; if (i == null) return false; if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; String id = BuiltInRegistries.ITEM.getKey(i).toString(); int had = j.count(i); j.settleSent(); j.releaseAll(); boolean cared = j.caring; begin(j); j.caring = j.shopping = true;
