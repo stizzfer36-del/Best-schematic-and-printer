@@ -43,7 +43,7 @@ final class ApiRun implements RunActions, RunControl {
 	private final List<Runnable> post = new ArrayList<>();
 	private void tell(Listener me, Consumer<EventView> to, EventView e) {
 		try { to.accept(e); }
-		catch (RuntimeException x) { me.off(); BlueprintMod.LOG.warn("{}: a listener failed at {} and is taken off", c.owner(), e.type(), x); }
+		catch (Throwable x) { me.off(); BlueprintMod.LOG.warn("{}: a listener failed at {} and is taken off", c.owner(), e.type(), x); }
 	}
 	/** Once a tick, on the game's thread. */
 	void deliver() {

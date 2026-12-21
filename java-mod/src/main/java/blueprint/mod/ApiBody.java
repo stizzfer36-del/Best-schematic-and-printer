@@ -51,13 +51,13 @@ final class ApiBody implements BodyApi {
 		Printer.Job j = c.act();
 		j.home = j.feet();
 		Moves m = j.moves();
-		m.mayPlace = true;
+		m.mayPlace = j.spans = true;
 		try {
 			boolean ok = m.go(ApiKit.at(to));
 			way = ok ? m.took : m.why;
 			return ok;
 		} finally {
-			m.mayPlace = false;
+			m.mayPlace = j.spans = false;
 			if (!j.dead) j.raised = 0; // it may stay up here; climbDown finds the pillar again by the blocks that are written down
 		}
 	}

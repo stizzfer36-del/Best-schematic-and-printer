@@ -542,7 +542,8 @@ public final class Printer {
 		/** Nothing to stand on one step away, and a real drop below it. */
 		boolean edge(BlockPos c) { for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) { BlockPos n = c.relative(d); boolean open = true; for (int i = 0; i < 3 && open; i++) open = level.getBlockState(n.below(i)).getCollisionShape(level, n.below(i)).isEmpty(); if (open) return true; } return false; }
 
-		private Moves moves; Moves moves() { if (moves == null) moves = new Moves(this, track.model(mc)); moves.mayPlace = maySpan && goal != null; moves.careful = feel().gait() == 0; return moves; }
+		/** An errand asked for a way that may be built with dirt. */ boolean spans;
+		private Moves moves; Moves moves() { if (moves == null) moves = new Moves(this, track.model(mc)); moves.mayPlace = spans || maySpan && goal != null; moves.careful = feel().gait() == 0; return moves; }
 		/** Anywhere the character can get to: by plain walking when that is enough, otherwise by jumps, ladders, water and so on. */
 		boolean reach(BlockPos to) { for (int i = 0; ; i++) { boolean ok = reach1(to); if (!track.knocked || i > 4) return ok && !track.knocked; knocked(); } } // pushed in the last moment: go again
 		private boolean reach1(BlockPos to) {
