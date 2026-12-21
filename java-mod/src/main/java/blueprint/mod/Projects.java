@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.machine.*;
+import blueprint.mod.core.market.Capital;
 import blueprint.mod.core.market.Ledger;
 import blueprint.mod.core.plan.Restore;
 import blueprint.mod.core.plan.Salvage;
@@ -751,10 +752,12 @@ final class Projects {
   w.phase=0; // whatever happens now, the next step reads the balance first and settles this purchase
   Map<String,Integer> lack=lacks(mc,p,w.gives);
   if(lack.isEmpty())return "! it is all here already";
-  double cap=Math.floor(Math.min(p.room(),balance-Economy.RESERVE));
+  double cap=Math.floor(Capital.room(balance,Economy.RESERVE,p.room()));
   if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, balance "+Shopper.money(balance);
   List<Shopper.Wish> wishes=new ArrayList<>();
-  lack.forEach((k,v)->wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),v)));
+  List<Capital.Want> wants=new ArrayList<>(); // the shopper buys in this order until the money is gone
+  lack.forEach((k,v)->{double each=price(k);wants.add(Capital.Want.must(k,each>0?each*v:Double.NaN,p.behind(k)));});
+  for(String k:Capital.order(wants,cap))wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),lack.get(k)));
   p.paying(cap,balance);saveNow(); // written down before anything can be paid
   t.paid=true;
   if(BlueprintMod.shop.remote(wishes,true,cap))return null;

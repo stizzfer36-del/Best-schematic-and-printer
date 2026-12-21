@@ -23,6 +23,14 @@ final class ApiFarm implements FarmApi {
 		return new ScaleView(a.next().name(), Scale.more(a), a.text(), a.hoursUntilFull(), a.payback());
 	}
 
+	@Override public PaybackView payback(String item, double cost, double hoursAway) {
+		c.check();
+		String id = item == null || item.isBlank() ? "" : ApiKit.id(ApiKit.item(item));
+		if (!Double.isNaN(cost)) ApiKit.in(cost, 0, 1e15, "cost");
+		var r = Commission.payback(BlueprintMod.placement, id, cost, ApiKit.in(hoursAway, 0, 8760, "hoursAway"));
+		return new PaybackView(r.known(), r.hours(), r.least(), r.most(), r.perHour(), r.text());
+	}
+
 	/** Null: go on. */
 	private Result none(Printer.Job j) {
 		if (BlueprintMod.placement == null) return ApiKit.no("no blueprint is loaded");
