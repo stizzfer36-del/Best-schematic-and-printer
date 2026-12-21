@@ -254,7 +254,7 @@ final class Gather {
   }
   j.ticks(5);
   if(!j.level.getBlockState(p).isAir())return false;
-		if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}
+		if(!collect(p)){j.ticks(5);if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}}
 		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
 			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
 		}
@@ -352,8 +352,8 @@ final class Gather {
  boolean lookAround(Item need,boolean wood){
 		var at=j.feet();if(at.equals(looked)&&j.age-lookedAt<1200)return false;
 		looked=at;lookedAt=j.age;j.say("look around",at.toShortString());j.releaseAll();float yaw=j.mc.player.getYRot();
-		for(int pitch:wood?new int[]{-24,28}:new int[]{30,-27})for(int i=1;i<=4;i++){
-   j.turn(yaw+90*i,pitch,60,2);j.tick();
+		for(int pitch:wood?new int[]{28,0,-24}:new int[]{30,-27})for(int i=1;i<=4;i++){
+   j.turn(yaw+90*i,pitch,60,2);j.ticks(2);
    if((wood||need!=null)&&!candidates(need,wood).isEmpty())return true;
   }
 		return true;

@@ -178,7 +178,19 @@ final class Survival {
 		j.ticks(10);return open1(p,type); // once more after a busy moment
 	}
 	boolean open1(BlockPos p,Class<?> type){
-		if(p==null||!g.aim(p)||j.mc.player.isCrouching())return false;
+		if(p==null)return false;
+		// first walk close enough: the station may be far after other work
+		if(!g.aim(p)){
+			var f=Planner.flood(j.level,j.feet(),p,24,null,1,j::breathe);BlockPos best=null;double near=1e9;
+			for(var c:f.prev.keySet()){
+				if(!Planner.standable(j.level,c))continue;
+				var eye=Planner.eye(j.level,c,0);
+				if(Planner.line(j.level,j.mc.player,p,c,eye)==null)continue;
+				double d=c.distSqr(p);if(d<near){near=d;best=c;}
+			}
+			if(best==null||!g.travel(best,f,p))return false;
+		}
+		if(!g.aim(p)||j.mc.player.isCrouching())return false;
 		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
 		for(int t=0;t<40&&!owns(j.mc.gui.screen());t++)j.tick();
 		if(!owns(j.mc.gui.screen())){opening=null;return false;}
@@ -267,12 +279,19 @@ final class Survival {
 			furnace=station(Blocks.FURNACE);
 		}
 		int need=n-j.count(result);
-		if(furnace==null||!supply(raw,need))return false;
+		if(furnace==null){j.say("smelt","no furnace");return false;}if(!supply(raw,need)){j.say("smelt","no "+raw);return false;}
 		Item fuel=Items.COAL;int pieces=(need+7)/8;
 		if(j.count(fuel)<pieces&&!g.obtain(fuel,pieces,0)){
-			pieces=(need*2+2)/3;if(!logs(pieces))return false;fuel=wood;
+			pieces=(need*2+2)/3;
+			if(!logs(pieces)){
+				// already in the bag: planks burn 1.5 each, like logs
+				var stack=j.bag().stream().filter(x->x.is(ItemTags.PLANKS)).findFirst().orElse(null);
+				if(stack==null){j.say("smelt","no coal, no wood, no planks");return false;}
+				fuel=stack.getItem();
+				if(j.count(fuel)<pieces){j.say("smelt","not enough planks");return false;}
+			}else fuel=wood;
 		}
-		if(!open(furnace,FurnaceMenu.class))return false;
+		if(!open(furnace,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+furnace.toShortString());return false;}
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=0;i<3;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
@@ -287,6 +306,7 @@ final class Survival {
 		}finally{close();}
 		return j.count(result)>=n;
 	}
+	private final Set<Item> making=new HashSet<>();
 	boolean supply(Item it,int n){
 		if(j.count(it)>=n)return true;
 		if(it==Items.IRON_INGOT)return smelt(n);
@@ -299,16 +319,21 @@ final class Survival {
 		}
 		if(it==Items.STICK)return sticks(n);
 		Item[] book=book(it);
-		if(book!=null){
-			if(!bench())return false;
-			int attempts=0;
-			while(j.count(it)<n&&attempts++<16){
-				Map<Item,Integer> need=new LinkedHashMap<>();
-				for(Item in:book)if(in!=null)need.merge(in,1,Integer::sum);
-				for(var e:need.entrySet())if(!supply(e.getKey(),e.getValue()))return false;
-				if(!recipe(it,book))return false;
+		// a recipe can lead back to itself (iron ingot from a block, the block from 9 ingots): one try per item, then gather instead
+		if(book!=null&&making.add(it)){
+			try{
+			if(bench()){
+				int attempts=0;
+				while(j.count(it)<n&&attempts++<16){
+					Map<Item,Integer> need=new LinkedHashMap<>();
+					for(Item in:book)if(in!=null)need.merge(in,1,Integer::sum);
+					boolean got=true;
+					for(var e:need.entrySet())if(!supply(e.getKey(),e.getValue())){got=false;break;}
+					if(!got||!recipe(it,book))break;
+				}
+				if(j.count(it)>=n)return true;
 			}
-			return j.count(it)>=n;
+			}finally{making.remove(it);}
 		}
 		return g.obtain(it,n,0);
 	}
