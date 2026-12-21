@@ -603,8 +603,8 @@ public final class Printer {
 				if (at + 1 < path.size() && !(route != null && route.keep().contains(at)) && mc.player.onGround() && Math.abs(Planner.floorY(level, path.get(at)) - mc.player.getY()) > .3 && Math.abs(Planner.floorY(level, path.get(at + 1)) - mc.player.getY()) < .1 && Math.hypot(path.get(at + 1).getX() + .5 - mc.player.getX(), path.get(at + 1).getZ() + .5 - mc.player.getZ()) < 1.3) { at++; spent = 0; } // landed on the next step already: not back down
 				BlockPos cell = path.get(at); boolean last = at == path.size() - 1; var p = mc.player; Vec3 v = p.getDeltaMovement();
 				double floor = Planner.floorY(level, cell), dx = cell.getX() + .5 - p.getX(), dz = cell.getZ() + .5 - p.getZ(), d = Math.hypot(dx, dz), dy = floor - p.getY(), slide = p.onGround() ? SLIDE : 3;
-				Model.State lies = model.now().rest(0, p.getYRot(), 14); double rx = guess ? v.x * slide : lies.x() - p.getX(), rz = guess ? v.z * slide : lies.z() - p.getZ(), ex = dx - rx, ez = dz - rz; boolean ground = p.onGround() && Math.abs(dy) < .6;
-				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { ok = true; break; }
+				Model.State lies = model.now().rest(0, p.getYRot(), 14); double known = guess || !p.onGround() ? 1 : track.longer(mc, "stop", lies.x() - p.getX(), lies.z() - p.getZ()), rx = guess ? v.x * slide : (lies.x() - p.getX()) * known, rz = guess ? v.z * slide : (lies.z() - p.getZ()) * known, ex = dx - rx, ez = dz - rz; boolean ground = p.onGround() && Math.abs(dy) < .6;
+				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { track.slides(mc, 0); ok = true; break; }
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
 				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; sprintFrom = rhythm.sprintFrom(age); nearest = 99; hop = feel().gait() > 1 && d > 8 && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
@@ -627,10 +627,11 @@ public final class Printer {
       double wrong = Math.abs(Mth.wrapDegrees(a - toYaw)); if (!aiming || wrong > 12 || wrong > 1.5 && d * Math.sin(Math.toRadians(wrong)) > .12 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
 				boolean past = rx * ux + rz * uz >= d - .05, brake = last && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
+				if (brake) track.slides(mc, 0);
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && d > sprintFrom);
 				boolean up = dy > .6 && (guess || !p.onGround() || d < .8 || p.horizontalCollision && d < 1.2 || lands(model, floor, cell)), jump = up || hop && d > 2 && rel < 14 && (p.onGround() ? touch-- <= 0 && along > .12 && (guess ? d > 6.5 : d - leapt(model, ux, uz) > .4) : mc.options.keyJump.isDown() && d > 6.5); set(mc.options.keyJump, jump); if (jump && p.onGround()) touch = rhythm.touches(age);
 				if (last && d < .5 && Math.abs(dy) < .1 && (work == null || edge(stance))) hold(mc.options.keyShift);
-				if (brake && !told && p.onGround() && along > .05) { told = true; track.promise(mc, "stop", Model.keys(mc)); track.promise("stop, fixed number", 10, new Model.State(p.getX() + v.x * slide, p.getY(), p.getZ() + v.z * slide, 0, 0, 0, true, false, false, false, false, false, 0)); } if (jump && p.onGround()) track.promise(mc, "jump", Model.keys(mc));
+				if (brake && !told && p.onGround() && along > .05) { told = true; track.promise(mc, "stop", Model.keys(mc)); track.promise("stop, fixed number", 10, new Model.State(p.getX() + v.x * slide, p.getY(), p.getZ() + v.z * slide, 0, 0, 0, true, false, false, false, false, false, 0)); } if (jump && p.onGround()) { track.promise(mc, "jump", Model.keys(mc)); track.leaps(mc, up ? "up" : "hop", Model.keys(mc), 99); }
 				if (brake) say("brake", "the model says how far it slides"); else if (up) say("jump", "one block up"); else if (jump) say("sprint and jump", "long clear stretch"); else if (rel > 68) say("strafe", shot != null ? "keeps the work in view" : "no need to turn first"); else if (mc.options.keySprint.isDown()) say("sprint", last ? "to the next spot" : "to the corner at " + cell.getX() + " " + cell.getZ()); else say("walk", rest < 2.5 ? "short step" : "close to the spot");
 				if (shot == null) meal.step(rest - (work == null ? 0 : ahead + 1), path, at);
 				if (shot != null && onTarget()) fire(); else half();
@@ -649,9 +650,9 @@ public final class Printer {
 			mark(stance); return true;
 		}
 		/** Jumping now, with the keys that are down: does it come down on top of the next cell? */
-		boolean lands(Model m, double floor, BlockPos cell) { m.now(); int k = Model.keys(mc); float y = mc.player.getYRot(); Model.State s = m.step(k | Model.JUMP, y); for (int i = 0; i < 14 && !s.ground(); i++) s = m.step(k, y); return s.ground() && Math.abs(s.y() - floor) < .1 && Math.abs(s.x() - cell.getX() - .5) < .8 && Math.abs(s.z() - cell.getZ() - .5) < .8; }
+		boolean lands(Model m, double floor, BlockPos cell) { m.now(); int k = Model.keys(mc); float y = mc.player.getYRot(); Model.State s = m.step(k | Model.JUMP, y); for (int i = 0; i < 14 && !s.ground(); i++) s = m.step(k, y); double x = mc.player.getX(), z = mc.player.getZ(), f = track.longer(mc, "up", s.x() - x, s.z() - z); return s.ground() && Math.abs(s.y() - floor) < .1 && Math.abs(x + (s.x() - x) * f - cell.getX() - .5) < .8 && Math.abs(z + (s.z() - z) * f - cell.getZ() - .5) < .8; }
 		/** How far a jump right now and the stop after it would carry. */
-		double leapt(Model m, double ux, double uz) { m.now(); int k = Model.keys(mc); float y = mc.player.getYRot(); Model.State s = m.step(k | Model.JUMP, y); for (int i = 0; i < 16 && !s.ground(); i++) s = m.step(k, y); s = m.rest(0, y, 12); return (s.x() - mc.player.getX()) * ux + (s.z() - mc.player.getZ()) * uz; }
+		double leapt(Model m, double ux, double uz) { m.now(); int k = Model.keys(mc); float y = mc.player.getYRot(); Model.State s = m.step(k | Model.JUMP, y); for (int i = 0; i < 16 && !s.ground(); i++) s = m.step(k, y); s = m.rest(0, y, 12); double dx = s.x() - mc.player.getX(), dz = s.z() - mc.player.getZ(); return (dx * ux + dz * uz) * track.longer(mc, "hop", dx, dz); }
 		/** Head room for a jump along the straight line: measured rise 1.25, or 1.2 under a ceiling three blocks up, at the same speed. */
 		boolean roomToHop(BlockPos to) {
 			double x = mc.player.getX(), z = mc.player.getZ(), dx = to.getX() + .5 - x, dz = to.getZ() + .5 - z, d = Math.hypot(dx, dz); int y = to.getY();

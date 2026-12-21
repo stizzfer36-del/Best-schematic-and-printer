@@ -46,13 +46,15 @@ final class Moves {
 
 	// ---- which keys, from a state, to get from a to g ----
 	boolean careful; private double ux, uz, d;
+	/** The real character is under way, not a plan: what was learned about slides and jumps counts. Plans go by the model alone. */
+	private boolean live;
 	/** stop: come to rest on g. Used for trying out and for doing. */
 	int keys(Model.State s, Node a, Node g, boolean stop, boolean run, float yaw) {
 		double dx = g.x() - s.x(), dz = g.z() - s.z(), dy = g.y - s.y(); if (dy < -.3 && s.ground() && level.getBlockState(a.cell.below()).getBlock() instanceof LadderBlock) { Direction o = level.getBlockState(a.cell.below()).getValue(LadderBlock.FACING); dx += o.getStepX() * .15; dz += o.getStepZ() * .15; } /* in the middle of its cell the character still stands on the ladder's upper edge */ d = Math.hypot(dx, dz); ux = d < .01 ? 0 : dx / d; uz = d < .01 ? 0 : dz / d;
 		boolean column = a.cell.getX() == g.cell.getX() && a.cell.getZ() == g.cell.getZ(), scaffold = level.getBlockState(BlockPos.containing(s.x(), s.y() - .01, s.z())).is(Blocks.SCAFFOLDING) || level.getBlockState(BlockPos.containing(s.x(), s.y() + .01, s.z())).is(Blocks.SCAFFOLDING); int k = 0;
 		if (column) { if (d > (s.ground() && dy < -.3 ? .02 : .2)) k = Model.toward(dx, dz, yaw, false); return k | (dy > .01 ? Model.JUMP : scaffold || g.kind == 'w' ? Model.SNEAK : 0); }
 		double along = s.vx() * ux + s.vz() * uz, sx = s.vx() - along * ux, sz = s.vz() - along * uz; boolean low = a.low || g.low || careful && s.ground() && (cliff(g) || cliff(a));
-		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, 14) : s; boolean over = stop && (r.x() - s.x()) * ux + (r.z() - s.z()) * uz >= d - .03;
+		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, 14) : s; double factor = live && stop && s.ground() ? j.pr().track.longer(j.mc, "stop", r.x() - s.x(), r.z() - s.z()) : 1; boolean over = stop && ((r.x() - s.x()) * ux + (r.z() - s.z()) * uz) * factor >= d - .03;
 		if (!over && d > .03) k = Model.toward(ux * .25 - sx, uz * .25 - sz, yaw, run && !low && (!stop || d > 1.2));
 		if (dy > .01 && (s.climb() || s.water()) || dy > .6 && s.ground() && d < 1.5 || g.kind == 'w' && s.water() && dy > -.35) k |= Model.JUMP;
 		return k | (low && (k & Model.JUMP) == 0 ? Model.SNEAK : 0);
@@ -63,7 +65,7 @@ final class Moves {
 	}
 	/** Ticks from standing still on a to g, or -1. */
 	private int tryOut(Node a, Node g, boolean run) {
-		sims++; model.at(a.at(), Vec3.ZERO, a.kind == 'f'); float yaw = (float) Printer.Job.yaw(g.x() - a.x(), g.z() - a.z()); Model.State s = model.state();
+		live = false; sims++; model.at(a.at(), Vec3.ZERO, a.kind == 'f'); float yaw = (float) Printer.Job.yaw(g.x() - a.x(), g.z() - a.z()); Model.State s = model.state();
 		for (int n = 1; n <= 70; n++) { s = model.step(keys(s, a, g, true, run, yaw), yaw, 20); if (arrived(s, g, .3)) return n; if (s.y() < Math.min(a.y, g.y) - 1.2) return -1; } return -1;
 	}
 	/** What lies around the way: the same blocks give the same answer, wherever they are. */
@@ -74,17 +76,19 @@ final class Moves {
 	// ---- jumping over gaps ----
 	/** From the rollout's present place: jump this very tick, hold forward for some ticks, let go. {how far from missing the landing on g is (negative: misses), ticks in the air, ticks to hold}, for the best time to let go. */
 	double[] land(Node g, float yaw, boolean sprint, double ax, double az) {
-		int go = Model.F | (sprint ? Model.SPRINT : 0); if (model.step(go | Model.JUMP, yaw, 15).ground()) return new double[]{-9, 0, 0}; model.mark2(); double[] best = {-9, 0, 0};
-		for (int lo = 0, hi = 15; lo <= hi; ) { int h = (lo + hi) / 2; double[] t = fall(g, yaw, go, ax, az, h); if (t[0] > best[0]) best = new double[]{t[0], t[2], h}; if (t[1] < 0) lo = h + 1; else hi = h - 1; } return best;
+		Model.State from = model.state(); double start = (from.x() - g.x()) * ax + (from.z() - g.z()) * az; int go = Model.F | (sprint ? Model.SPRINT : 0); if (model.step(go | Model.JUMP, yaw, 15).ground()) return new double[]{-9, 0, 0}; model.mark2(); double[] best = {-9, 0, 0};
+		for (int lo = 0, hi = 15; lo <= hi; ) { int h = (lo + hi) / 2; double[] t = fall(g, yaw, go, ax, az, h, start); if (t[0] > best[0]) best = new double[]{t[0], t[2], h}; if (t[1] < 0) lo = h + 1; else hi = h - 1; } return best;
 	}
 	/** {margin, where it ends along the way, seen from the middle of g, ticks in the air} */
-	private double[] fall(Node g, float yaw, int go, double ax, double az, int hold) {
+	private double[] fall(Node g, float yaw, int go, double ax, double az, int hold, double start) {
 		model.back2(); Model.State s = model.state(); int n = 0; for (; n < 40 && !s.ground() && s.y() > g.y - 1.5; n++) s = model.step(n < hold ? go : 0, yaw, 15); double at = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; if (!s.ground() || Math.abs(s.y() - g.y) > .06) return new double[]{-9, at, n};
-		for (int i = 0; i < 14 && s.speed() > .003; i++) s = model.step(0, yaw, 15); double end = (s.x() - g.x()) * ax + (s.z() - g.z()) * az; return new double[]{s.y() < g.y - .05 ? -9 : .8 - Math.max(Math.abs(at), Math.abs(end)), end, n};
+		for (int i = 0; i < 14 && s.speed() > .003; i++) s = model.step(0, yaw, 15); double end = (s.x() - g.x()) * ax + (s.z() - g.z()) * az, margin = .8 - Math.max(Math.abs(at), Math.abs(end));
+		if (live && margin >= SAFE / 2) { double more = (at - start) * (j.pr().track.longer(j.mc, "gap", (at - start) * ax, (at - start) * az) - 1); at += more; end += more; margin = .8 - Math.max(Math.abs(at), Math.abs(end)); } // experience aims better, it never allows what the model alone does not
+		return new double[]{s.y() < g.y - .05 ? -9 : margin, end, n};
 	}
 	/** The run-up that lands safest, or null when none is safe. */
 	Jump jump(Node a, Node g, Direction dir, double safe) {
-		int room = 0; for (Node b = a; room < 4 && b != null; ) { b = spot(a.cell.relative(dir.getOpposite(), room + 1)); if (b == null || b.kind != 'f' || b.y != a.y || b.low) break; room++; }
+		live = false; int room = 0; for (Node b = a; room < 4 && b != null; ) { b = spot(a.cell.relative(dir.getOpposite(), room + 1)); if (b == null || b.kind != 'f' || b.y != a.y || b.low) break; room++; }
 		List<Object> key = key(a, g, room, room); if (known.containsKey(key)) return known.get(key) instanceof Jump q && q.margin >= safe ? q : null;
 		float yaw = dir.toYRot(); double ax = dir.getStepX(), az = dir.getStepZ(); Jump best = null;
 		for (int back = 0; back <= room && (best == null || best.margin < .45); back++) for (boolean sprint : new boolean[]{false, true}) {
@@ -166,9 +170,9 @@ final class Moves {
 		for (int t = 0, max = (int) (k.ticks * 4) + 60; t < max; t++) {
 			if (j.pr().track.knocked) return false; j.atStart(); Model.State s = real(); double near = n == null ? .2 : stop ? .25 : .45;
 			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { int last = g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0; apply(last); if (last == Model.SNEAK) j.crouched(true, 2); else j.stopped(2); } return true; }
-			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) j.look(Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()), 18); int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
+			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) j.look(Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()), 18); live = true; int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
 			j.say(g.kind == 'w' || k.from.kind == 'w' ? "swim" : len == 0 ? "climb" : (q & 15) == 0 ? "brake" : (q & Model.JUMP) != 0 ? "jump" : (q & Model.SNEAK) != 0 ? "crouch along" : (q & Model.SPRINT) != 0 ? "sprint" : "walk", (q & 15) == 0 && len > 0 ? "the model says it slides the rest" : "to " + g.cell.toShortString());
-			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if ((q & Model.JUMP) != 0 && s.ground()) j.pr().track.promise(j.mc, "jump", q);
+			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if (q == 0 || q == Model.SNEAK) j.pr().track.slides(j.mc, q); if ((q & Model.JUMP) != 0 && s.ground()) { j.pr().track.promise(j.mc, "jump", q); j.pr().track.leaps(j.mc, "up", q, 99); }
 			j.tick();
 		}
 		return false;
@@ -180,8 +184,8 @@ final class Moves {
 		j.turn(yaw, 15, 40, .3); int go = Model.F | (k.jump.sprint ? Model.SPRINT : 0); yaw = j.mc.player.getYRot();
 		for (int t = 0; t < 40; t++) {
 			if (track.knocked) return false; j.atStart(); Model.State s = real(); double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; double[] now = {-9}, next = {-9}; boolean off = false, stays = true;
-			if (left < .8) { model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }
-			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); j.tick(); return fly(g, yaw, go, (int) now[2], ax, az); }
+			if (left < .8) { live = true; model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }
+			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); track.leaps(j.mc, "gap", go, (int) now[2]); j.tick(); return fly(g, yaw, go, (int) now[2], ax, az); }
 			if (off || !stays && next[0] < SAFE / 2) { apply(Model.SNEAK); why = "no safe take-off"; j.crouched(true, 2); j.stopped(4); return false; }
 			apply(go); j.say("run up", k.jump.sprint ? "sprinting" : "walking"); j.tick();
 		}
