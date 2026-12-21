@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.run.Latency;
 import blueprint.mod.shop.*;
 import blueprint.mod.shop.View.Field;
 import java.util.*;
@@ -67,8 +68,8 @@ final class ShopHands implements Hands {
 	/** Opens something outside, or puts text where the player did not ask for it. */
 	private static boolean leaves(ClickEvent e) { return !(e instanceof ClickEvent.RunCommand || e instanceof ClickEvent.Custom || e instanceof ClickEvent.ShowDialog || e instanceof ClickEvent.ChangePage); }
 	/** A click into a chest is first shown as the game itself would do it: the thing hangs on the mouse until the server answers. That is no news. Until then, or until enough time passed for an answer, it looks as it was before the click. */
-	private View before, guess; private List<View.Stack> bagBefore; private long until;
-	private boolean guessing() { if (guess == null) return false; if (j == null || j.age > until || !guess.same(now()) || !guess.slots().equals(now().slots())) { guess = null; return false; } return true; }
+	private View before, guess; private List<View.Stack> bagBefore; private long until; /** The wait for the answer to a click just ran out: what shows then is no answer. */ private boolean ranOut;
+	private boolean guessing() { if (guess == null) return false; if (j != null && j.age > until) ranOut = true; if (j == null || j.age > until || !guess.same(now()) || !guess.slots().equals(now().slots())) { guess = null; return false; } return true; }
 	@Override public View look() { return guessing() ? before : now(); }
 	private View now() {
 		Screen s = mc.gui.screen(); String kind = View.NONE, title = ""; List<View.Slot> slots = new ArrayList<>(); View.Stack cursor = null; List<View.Trade> trades = List.of(); List<String> text = new ArrayList<>(); List<Field> fields = new ArrayList<>();
@@ -126,8 +127,10 @@ final class ShopHands implements Hands {
 		Minecraft mc = Minecraft.getInstance(); if (!(mc.gui.screen() instanceof ConfirmScreen c) || c == from) return; Component m = (Component) field(c, ConfirmScreen.class, "message"); AbstractWidget yes = (AbstractWidget) field(c, ConfirmScreen.class, "yesButton");
 		if (m.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().equals("multiplayer.confirm_command.parse_errors") && yes != null && yes.active) mouse(yes, yes.getWidth() / 2.0); else mc.gui.setScreen(from);
 	}
-	private void run(Runnable r) { j.input(); Screen s = mc.gui.screen(); j.later(() -> { if (mc.gui.screen() == s) r.run(); }); j.half(); }
+	private void run(Runnable r) { ranOut = false; j.input(); Screen s = mc.gui.screen(); j.later(() -> { if (mc.gui.screen() == s) r.run(); }); j.half(); }
 	@Override public void rest(int n) { j.ticks(n); }
+	@Override public int patience(int most) { return Mind.patience(Latency.Kind.SHOP, most); }
+	@Override public void answered(int ticks) { if (!ranOut) Mind.timing.get().answered(Latency.Kind.SHOP, ticks); }
 	@Override public void aim() { j.ticks(j.rhythm.ticks(Math.max(3, j.pr().feel.bag()), 3, j.age)); }
 	@Override public boolean once(BooleanSupplier still, Runnable act) { j.input(); if (!still.getAsBoolean()) return false; act.run(); return true; }
 	@Override public Map<String, List<String>> commands() {
@@ -139,7 +142,7 @@ final class ShopHands implements Hands {
 			Screen s = mc.gui.screen(); if (at >= View.CHAT) { if (at - View.CHAT < links.size()) Game.click(links.get(at - View.CHAT).does, s); }
 			else if (s instanceof BookViewScreen b) { if (at == 900) mouse((AbstractWidget) field(b, BookViewScreen.class, "forwardButton"), 3); else { var a = (BookViewScreen.BookAccess) field(b, BookViewScreen.class, "bookAccess"); var l = spans(a.getPage((int) field(b, BookViewScreen.class, "currentPage"))); if (at < l.size()) Game.click(l.get(at).does, s); } }
 			else if (s instanceof DialogScreen<?> d) { var l = buttons(d); if (at < l.size()) { mouse(l.get(at), l.get(at).getWidth() / 2.0); asked(s); } }
-			else if (s instanceof AbstractContainerScreen<?> c && mc.player.containerMenu == c.getMenu() && at < c.getMenu().slots.size()) { View was = now(); bagBefore = carried(); mc.gameMode.handleContainerInput(c.getMenu().containerId, at, button, ContainerInput.PICKUP, mc.player); View is = now(); if (!is.same(was) || !is.slots().equals(was.slots())) { before = was; guess = is; var me = mc.getConnection().getPlayerInfo(mc.player.getUUID()); until = j.age + 20 + (me == null ? 0 : Math.clamp(me.getLatency() / 25, 0, 40)); } }
+			else if (s instanceof AbstractContainerScreen<?> c && mc.player.containerMenu == c.getMenu() && at < c.getMenu().slots.size()) { View was = now(); bagBefore = carried(); mc.gameMode.handleContainerInput(c.getMenu().containerId, at, button, ContainerInput.PICKUP, mc.player); View is = now(); if (!is.same(was) || !is.slots().equals(was.slots())) { before = was; guess = is; var me = mc.getConnection().getPlayerInfo(mc.player.getUUID()); until = j.age + Math.max(patience(20), 20 + (me == null ? 0 : Math.clamp(me.getLatency() / 25, 0, 40))); } }
 		}); confirm(from);
 	}
 	/** Reaches the protected way in which every screen of the game handles a link. */
@@ -155,7 +158,7 @@ final class ShopHands implements Hands {
 	}
 	@Override public void trade(int at) {
 		if (!(mc.gui.screen() instanceof MerchantScreen m)) return; // choose the trade, look whether the result is what it said, take it with a shift-click
-		run(() -> { McShop.trade(m, at); }); ItemStack want = m.getMenu().getOffers().get(at).getResult(); j.until(() -> { ItemStack r = m.getMenu().getSlot(2).getItem(); return ItemStack.isSameItemSameComponents(want, r) && r.getCount() == want.getCount(); }, 10); ItemStack is = m.getMenu().getSlot(2).getItem(); if (!ItemStack.isSameItemSameComponents(want, is) || is.getCount() != want.getCount()) return;
+		run(() -> { McShop.trade(m, at); }); ItemStack want = m.getMenu().getOffers().get(at).getResult(); j.until(() -> { ItemStack r = m.getMenu().getSlot(2).getItem(); return ItemStack.isSameItemSameComponents(want, r) && r.getCount() == want.getCount(); }, patience(10)); ItemStack is = m.getMenu().getSlot(2).getItem(); if (!ItemStack.isSameItemSameComponents(want, is) || is.getCount() != want.getCount()) return;
 		run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); j.until(() -> !m.getMenu().getCarried().isEmpty(), 4); int free = -1; for (Slot s : m.getMenu().slots) if (s.container instanceof Inventory && (s.getItem().isEmpty() && free < 0 || ItemStack.isSameItemSameComponents(s.getItem(), m.getMenu().getCarried()) && s.getItem().getCount() + m.getMenu().getCarried().getCount() <= s.getItem().getMaxStackSize())) free = s.index; int to = free; if (to >= 0) run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, to, 0, ContainerInput.PICKUP, mc.player)); j.until(() -> to < 0 || m.getMenu().getCarried().isEmpty(), 4);
 		for (int k = 0; k < 2; k++) if (m.getMenu().getSlot(k).hasItem()) { int from = k; run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, from, 0, ContainerInput.QUICK_MOVE, mc.player)); j.until(() -> !m.getMenu().getSlot(from).hasItem(), 2); } // what was too much goes back
 	}

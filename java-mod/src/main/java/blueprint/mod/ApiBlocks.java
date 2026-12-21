@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.api.BlocksApi;
 import blueprint.mod.api.PluginValues.*;
 import blueprint.mod.api.WorkflowActions.Position;
+import blueprint.mod.core.run.Latency;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.tags.BlockTags;
@@ -291,7 +292,7 @@ final class ApiBlocks implements BlocksApi {
 		if (!ready(j, p)) return ApiKit.no("cannot reach it");
 		j.pr().clicks++;
 		j.click(j.mc.options.keyUse);
-		boolean ok = j.until(() -> j.level.getBlockState(p) != s && !j.pending(p), 10);
+		boolean ok = j.until(() -> j.level.getBlockState(p) != s && !j.pending(p), Mind.patience(Latency.Kind.PLACE, 10));
 		j.sight.touch(p);
 		return ok ? ApiKit.ok(1, ApiKit.state(j.level.getBlockState(p))) : ApiKit.no("nothing changed");
 	}
