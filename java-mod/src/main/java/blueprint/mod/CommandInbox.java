@@ -278,8 +278,10 @@ public final class CommandInbox {
 		if (cap <= 0 || Double.isNaN(cap) || Double.isInfinite(cap)) { reply("! cap must be a positive finite number"); return; }
 		String name = new ItemStack(item).getHoverName().getString();
 		List<Shopper.Wish> wishes = List.of(new Shopper.Wish(BuiltInRegistries.ITEM.getKey(item).toString(), name, need));
-		boolean ok = BlueprintMod.shop.remote(wishes, what.equals("buy"), cap);
-		reply(ok ? ("shop " + what + " started: " + name + " x" + need + ", cap " + Shopper.money(cap)) : ("shop " + what + " failed: " + status(mc)));
+		// what the loaded build needs counts on its limit; while it is still being counted it is taken to need it
+		var missing = BlueprintMod.placement == null ? Map.<String, Integer>of() : ApiBlueprint.need(mc); boolean build = missing == null || missing.containsKey(wishes.getFirst().id());
+		boolean ok = BlueprintMod.shop.remote(wishes, what.equals("buy"), cap, build);
+		reply(ok ? ("shop " + what + " started: " + name + " x" + need + ", cap " + Shopper.money(cap) + (build && what.equals("buy") ? ", counted on the limit of this build" : "")) : ("shop " + what + " failed: " + status(mc)));
 	}
 
 	private static void click(Minecraft mc, String[] a, ContainerInput mode) {

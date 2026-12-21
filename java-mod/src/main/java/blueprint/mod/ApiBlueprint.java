@@ -35,20 +35,25 @@ final class ApiBlueprint implements BlueprintApi {
 		Placement p = plan();
 		if (p == null) return Map.of();
 		if (c.j != null) return Collections.unmodifiableMap(Tally.of(c.j, p));
-		var had = need(c.mc);
-		if (had == null) { // the first time it is asked for a large one there is nothing to go by yet
-			var t = new Tally(c.mc.level, List.of(new Tally.Part("", p, null, null)));
-			while (!t.step(1_000_000_000L)) { }
-			need.put(name(c.mc, p), t.result());
-			had = t.result().getOrDefault("", Map.of());
-		}
-		return Collections.unmodifiableMap(had);
+		return Collections.unmodifiableMap(needed(c.mc));
 	}
+	/** Never null: when there is nothing to go by yet, or only an old count, it is counted at once. */
+	static Map<String, Integer> needed(net.minecraft.client.Minecraft mc) {
+		Placement p = plan();
+		var had = need(mc);
+		if (had != null && (p == null || mc.level == null || p.visible.size() <= Tasks.SMALL || need.age() <= 4 * every(p) + 200)) return had;
+		var t = new Tally(mc.level, List.of(new Tally.Part("", p, null, null)));
+		while (!t.step(1_000_000_000L)) { }
+		need.put(name(mc, p), t.result());
+		return t.result().getOrDefault("", Map.of());
+	}
+	/** Blocks were placed or broken: the count is no good any more. */
+	static void changed() { need.forget(); }
 	private static final Tally.Kept need = new Tally.Kept();
 	private static long needAsked = -9999;
-	private static String name(net.minecraft.client.Minecraft mc, Placement p) { return System.identityHashCode(mc.level) + "/" + System.identityHashCode(p) + "/" + p.version; }
+	static String name(net.minecraft.client.Minecraft mc, Placement p) { return System.identityHashCode(mc.level) + "/" + System.identityHashCode(p) + "/" + p.version; }
 	/** Ticks after which it is looked at anew: once a second, less often when it is large. */
-	private static long every(Placement p) { return Math.max(20, p.visible.size() / 1000); }
+	static long every(Placement p) { return Math.max(20, p.visible.size() / 1000); }
 	/** What the loaded blueprint still needs, on the game's thread. Null: a large one that is being counted (see count). */
 	static Map<String, Integer> need(net.minecraft.client.Minecraft mc) {
 		Placement p = plan();
@@ -226,9 +231,7 @@ final class ApiBlueprint implements BlueprintApi {
 			try { end = j.survival.run(); }
 			finally { j.survival.active = alive; if (!j.dead) Planner.seen = seen; }
 		} else {
-			j.home = j.feet();
-			j.sortOut();
-			end = j.build();
+			end = j.construct(); // walks there first, and keeps the stairs and the way out of a build that was begun
 		}
 		j.releaseAll();
 		return new Result(end.startsWith("complete") || end.startsWith("Planted "), j.pr().placed - before, end);

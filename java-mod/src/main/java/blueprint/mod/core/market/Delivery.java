@@ -20,7 +20,7 @@ public final class Delivery {
 	public enum Verdict {
 		/** All of it is there. */ ARRIVED,
 		/** Some is there, and no more was paid than for that. */ PARTLY,
-		/** No money went: it may be tried again. */ NOT_PAID,
+		/** Surely no money went: it may be tried again. */ NOT_PAID,
 		/** Money went and goods are missing. */ PAID_MISSING,
 		/** Neither the goods nor the money say anything. */ UNSURE
 	}
@@ -50,8 +50,10 @@ public final class Delivery {
 		}
 		if (went) return new Result(Verdict.PAID_MISSING, 0, paid, String.format(Locale.ROOT, "%.0f went and nothing came", paid));
 		if (p.receipt) return new Result(Verdict.PAID_MISSING, 0, paid, "the server says it was bought, but nothing came");
-		if (exact) return new Result(Verdict.NOT_PAID, 0, 0, "the balance did not fall and nothing came");
-		return new Result(Verdict.UNSURE, 0, 0, rose ? "money came in meanwhile, so the balance does not show it" : told ? "the balance is told too roughly to see it" : "the balance cannot be seen");
+		// only a balance that stands just where it was says that nothing went: one that moved a little may hide the price behind money that came in meanwhile
+		boolean still = exact && Math.abs(o.balance - p.balance) < 1e-6 + 8 * Math.ulp(o.balance);
+		if (still) return new Result(Verdict.NOT_PAID, 0, 0, "the balance did not move and nothing came");
+		return new Result(Verdict.UNSURE, 0, 0, rose || exact ? "money came in or went meanwhile, so the balance does not show it" : told ? "the balance is told too roughly to see it" : "the balance cannot be seen");
 	}
 
 	/** What to do about it. */

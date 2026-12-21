@@ -41,7 +41,7 @@ public final class Workflow {
 	private static Map<String, Integer> lastDeficits = new LinkedHashMap<>();
 	private static List<Economy.Task> lastPlan = new ArrayList<>();
 	private static WorkflowStorage.Layout layout;
-	private static String actionItem = ""; private static int actionNeed; private static double sellBalanceBefore; private static String sellMsgs = "";
+	private static String actionItem = ""; private static int actionNeed; private static double sellBalanceBefore, sellStepBefore; private static int sellLeft; private static String sellMsgs = "";
 	/** What was for sale at the last look; looked: there was one since the workflow was started. */
 	private static final Map<String, Quote> quotes = new HashMap<>(); private static boolean looked;
 	/** All that was seen of it is bought; there may be more by now. */
@@ -67,6 +67,8 @@ public final class Workflow {
 		Tries tries = new Tries();
 		/** A purchase that is not settled yet; stoppedAt: the workflow had to stop over it, and the player started again. */
 		Delivery.Open open; boolean stoppedAt;
+		/** The same of other servers, and what went wrong with buying there. */
+		Unsettled elsewhere = new Unsettled();
 		double balanceStep; int seq; String blocker = ""; // blocker: what the Printer last stopped for
 		/** Only read from files of older versions. */
 		Set<String> sellFailed = new LinkedHashSet<>(), rescanned = new LinkedHashSet<>();
@@ -111,10 +113,12 @@ public final class Workflow {
 			BlockPos f = feet(mc); s.anchorFeetX = f.getX(); s.anchorFeetY = f.getY(); s.anchorFeetZ = f.getZ();
 			BlockPos fl = f.below(); s.anchorFloorX = fl.getX(); s.anchorFloorY = fl.getY(); s.anchorFloorZ = fl.getZ();
 			homePos = f.immutable(); anchorFloor = fl.immutable();
-			// a purchase whose end is not known outlives everything else: it is settled before anything is bought
-			if (loaded != null && loaded.open != null && !here().isEmpty() && here().equals(loaded.open.place)) { s.open = loaded.open; s.stoppedAt = loaded.stoppedAt; }
+			// a purchase whose end is not known outlives everything else: it is settled before anything is bought there again
+			if (loaded != null) { s.elsewhere = loaded.elsewhere; s.elsewhere.leave(loaded.key.substring(0, Math.max(0, loaded.key.indexOf('|'))), loaded.open, loaded.stoppedAt, loaded.tries, Phase.DONE.name().equals(loaded.phase)); }
+			Unsettled.Place was = s.elsewhere.enter(here());
+			if (was != null) { s.open = was.open; s.stoppedAt = was.stoppedAt; if (was.lost != null) s.tries.lost.addAll(was.lost); if (was.blocked != null) s.tries.blocked.addAll(was.blocked); }
 		}
-		looked = false; thinking = null; quotes.clear(); Market.past(here());
+		looked = false; thinking = null; recount = true; quotes.clear(); Market.past(here());
 		restoreRuntime();
 		active = true; jobPending = false; jobFinished = false; cmdTag = ""; statusText = "workflow started"; save(); return true;
 	}
@@ -126,7 +130,7 @@ public final class Workflow {
 
 	/** Stop key / Stop button / world change: stop the active workflow but keep the saved phase for the next Start print. */
 	public static void stop(String why) {
-		if (!active && s.phase.isEmpty()) return;
+		if (!active) return; // what it knows may be older than the file
 		active = false; if (s.sub.isEmpty() || s.phase.equals(Phase.DONE.name()) == false) s.lastError = why == null ? "" : why;
 		statusText = "workflow paused: " + why; save();
 	}
@@ -137,8 +141,8 @@ public final class Workflow {
 	private static State load() {
 		try {
 			State l = Files.exists(FILE) ? GSON.fromJson(Files.readString(FILE, StandardCharsets.UTF_8), State.class) : null; if (l == null) return null;
-			if (l.tries == null) l.tries = new Tries(); l.tries.unsold.addAll(l.sellFailed); l.tries.cannot.addAll(l.rescanned); l.sellFailed.clear(); l.rescanned.clear(); return l;
-		} catch (Exception e) { BlueprintMod.LOG.warn("workflow state unreadable: {}", e.getMessage()); }
+			if (l.tries == null) l.tries = new Tries(); if (l.elsewhere == null || l.elsewhere.places == null) l.elsewhere = new Unsettled(); if (l.key == null) l.key = ""; l.tries.unsold.addAll(l.sellFailed); l.tries.cannot.addAll(l.rescanned); l.sellFailed.clear(); l.rescanned.clear(); return l;
+		} catch (Exception e) { BlueprintMod.LOG.warn("workflow state unreadable, kept as workflow.json.broken: {}", e.getMessage()); try { Files.copy(FILE, FILE.resolveSibling("workflow.json.broken"), StandardCopyOption.REPLACE_EXISTING); } catch (IOException x) { BlueprintMod.LOG.warn("copy", x); } }
 		return null;
 	}
 	private static boolean save() {
@@ -219,7 +223,7 @@ public final class Workflow {
 
 	private static void startPrinter(Minecraft mc, Placement p, String kind) {
 		if (!BlueprintMod.printer.start(p)) { fail("Printer did not start: " + BlueprintMod.printer.status); return; }
-		jobPending = true; jobFinished = false; jobTicks = 0; lastJobStatus = ""; s.sub = kind; log("start printer " + kind + " blocks=" + p.visible.size() + " file=" + p.file.getFileName()); save();
+		recount = true; jobPending = true; jobFinished = false; jobTicks = 0; lastJobStatus = ""; s.sub = kind; log("start printer " + kind + " blocks=" + p.visible.size() + " file=" + p.file.getFileName()); save();
 	}
 
 	private static void startErrand(Minecraft mc, String kind, java.util.function.Function<Job, String> body) {
@@ -444,8 +448,21 @@ public final class Workflow {
 		}
 	}
 
+	/** What a large blueprint still needs, counted a slice a tick. recount: blocks were placed since. */
+	private static final Tally.Kept counted = new Tally.Kept(); private static boolean recount;
+	/** Asked before every decision. False: the blueprint is still being counted, ask again in the next tick. What follows in the same decision uses that count. */
+	private static boolean ready(Minecraft mc) {
+		Placement p = BlueprintMod.placement; if (p.visible.size() <= Tasks.SMALL) return true; // counted on the spot
+		String what = ApiBlueprint.name(mc, p); long old = ApiBlueprint.every(p);
+		if (!recount && counted.get(what) != null && counted.age() < old) return true;
+		counted.work(what, recount ? 0 : old, () -> new Tally(mc.level, List.of(new Tally.Part("", p, null, null))), 3_000_000);
+		if (counted.get(what) == null || counted.age() > 0) return false;
+		recount = false; return true;
+	}
 	private static Map<String, Integer> currentNeed(Minecraft mc) {
-		Map<String, Integer> need = BlueprintAccounting.need(mc, BlueprintMod.placement);
+		Placement p = BlueprintMod.placement; var had = p == null || mc.level == null ? null : counted.get(ApiBlueprint.name(mc, p));
+		Map<String, Integer> need = had == null ? BlueprintAccounting.need(mc, p) : new LinkedHashMap<>(had.getOrDefault("", Map.of()));
+		need.remove("minecraft:water_bucket"); // the number of fills, not of buckets: one bucket is asked for below
 		addExtraNeeds(mc, need);
 		return need;
 	}
@@ -552,11 +569,12 @@ public final class Workflow {
             if(!jobFinished)return;
             jobFinished=false;
             if(!"storage checked".equals(jobResult)){fail("storage scan stopped: "+jobResult);return;}
-            s.sub="";
+            s.sub="count";
         }
         if (s.sub.startsWith("settle")) { stepSettle(mc); return; }
-        if (s.sub.isEmpty()) {
+        if (s.sub.isEmpty() || s.sub.equals("count")) {
 			if (s.open != null) { s.sub = "settle"; save(); return; } // first of all: did the last purchase arrive?
+			if (!ready(mc)) { s.sub = "count"; return; }
 			lastDeficits = currentDeficits(mc);
 			if (lastDeficits.isEmpty()) { finishScanNoDeficits(); return; }
 			Set<String> want = new LinkedHashSet<>(lastDeficits.keySet()); want.add(PICK);
@@ -619,6 +637,7 @@ public final class Workflow {
 			if (s.open != null) { s.sub = "settle"; save(); return; } // nothing is decided, let alone bought, while a purchase is open
 			if (!s.platformBuilt && helperDirt(mc) >= DIRT_HELP && WorkflowStorage.missingItems(mc, currentLayout(mc), s.stored).isEmpty()) { setPhase(Phase.PLATFORM); return; }
 			if (!looked) { setPhase(Phase.SCAN); return; } // after a restart the prices and recipes are gone
+			if (!ready(mc)) return;
 			Map<String, Integer> deficits = currentDeficits(mc);
 			lastDeficits = deficits;
 			if (deficits.isEmpty()) { setPhase(s.platformBuilt ? Phase.BUILD : Phase.PLATFORM); return; }
@@ -663,7 +682,7 @@ public final class Workflow {
 	private static void doSell(Minecraft mc, Economy.Task t) {
 		// something else may keep some of it since the plan was made
 		actionNeed = Math.min(actionNeed, pureSurplus(mc).getOrDefault(actionItem, 0)); if (actionNeed <= 0) { log("sell: " + actionItem + " is needed by now"); s.sub = ""; save(); return; }
-		sellPhase = "open"; transferred = 0; sellBalanceBefore = s.rawBalance; sellMsgs = ""; save();
+		sellPhase = "open"; transferred = 0; sellBalanceBefore = s.rawBalance; sellStepBefore = s.balanceStep; sellMsgs = ""; save();
 	}
 
 	private static void stepSell(Minecraft mc) {
@@ -728,7 +747,7 @@ public final class Workflow {
 				if (sellPhase.equals("confirm")) {
 					if (waitTicks > 0) { waitTicks--; return; }
 					if(!menu.getCarried().isEmpty() || transferred<=0 || transferred>actionNeed || menu.getSlot(53).getItem().isEmpty()){fail("invalid sale confirmation");return;}
-                    sellStartMsg = msgCount();
+                    sellStartMsg = msgCount(); sellLeft = inBag(mc, actionItem);
 					ScreenControl.clickSlot(mc, 53, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 					sellPhase = "confirm_wait"; waitTicks = 12; save(); return;
 				}
@@ -744,8 +763,13 @@ public final class Workflow {
 		if (s.sub.equals("sell_balance")) {
 			if (!cmdFail.isEmpty()) { String f = cmdFail; cmdFail = ""; fail("balance after sell failed: " + f); return; }
 			if (!cmdTag.isEmpty()) return;
-			double after = s.rawBalance, before = sellBalanceBefore, proceeds = after - before - Listings.lately(Mind.ledger.all());
-			if (transferred <= 0 || proceeds <= 0) {
+			double after = s.rawBalance, before = sellBalanceBefore, proceeds = Takings.seen(before, after, Listings.lately(Mind.ledger.all()), Math.max(sellStepBefore, s.balanceStep));
+			if (transferred > 0 && Double.isNaN(proceeds) && inBag(mc, actionItem) - sellLeft >= transferred) { // it was given back
+				s.tries.sold(actionItem, false); log("sell: " + actionItem + " was not taken, msgs=" + sellMsgs);
+			} else if (transferred > 0 && Double.isNaN(proceeds)) {
+				s.tries.soldUnseen(actionItem); book(Ledger.Kind.NOTE, actionItem, -transferred, 0, "", taken(), "sold for nobody knows what: the balance is told too roughly to see it");
+				log("sold " + transferred + " " + actionItem + ", but balance " + before + " -> " + after + " is too rough to see for how much; msgs=" + sellMsgs);
+			} else if (transferred <= 0 || proceeds <= 0) {
 				s.tries.sold(actionItem, false); if (transferred > 0) book(Ledger.Kind.LOSS, actionItem, -transferred, 0, "", taken(), "went into /sell and brought nothing");
 				log("sell produced nothing: item=" + actionItem + " transferred=" + transferred + " balance " + before + " -> " + after + " msgs=" + sellMsgs);
 			} else {
@@ -1001,6 +1025,7 @@ public final class Workflow {
 
 	private static void stepBuild(Minecraft mc) {
 		if (s.sub.isEmpty()) {
+			if (!ready(mc)) return;
 			Map<String, Integer> deficits = currentDeficits(mc);
 			if (!deficits.isEmpty()) { lastDeficits = deficits; setPhase(Phase.SCAN); return; }
 			SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, s.referenceY);

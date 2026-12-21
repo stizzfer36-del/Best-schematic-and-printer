@@ -318,13 +318,18 @@ public final class Acquire {
 		b.gather.merge(FUEL.getFirst(), need, Integer::sum);
 		Quote q = s.quotes.get(FUEL.getFirst());
 		if (rule.money && q != null && !s.blocked.contains(FUEL.getFirst())) {
-			double c = q.depth(need).cost(need);
-			if (Double.isFinite(c) && c < s.times.work(FUEL.getFirst(), need) * rule.rate) {
+			// on top of the coal that is bought already; the first piece of it is a purchase of its own
+			int had = b.buy.getOrDefault(FUEL.getFirst(), 0);
+			Depth d = q.depth(Math.min(Depth.MOST, had + need));
+			double c = d.cost(had + need) - d.cost(had), deal = had == 0 ? s.times.buy(1) : 0;
+			double way = b.gather.size() == 1 && b.gather.get(FUEL.getFirst()) == need ? s.times.ways(need) : 0; // going out for nothing but coal
+			if (Double.isFinite(c) && c + deal * rule.rate < (s.times.work(FUEL.getFirst(), need) + way) * rule.rate) {
 				b = b.copy();
 				b.gather.merge(FUEL.getFirst(), -need, Integer::sum);
 				b.gather.remove(FUEL.getFirst(), 0);
 				b.seconds -= s.times.work(FUEL.getFirst(), need);
 				b.buy.merge(FUEL.getFirst(), need, Integer::sum);
+				if (had == 0) b.deals++;
 				b.coins += c;
 			}
 		}

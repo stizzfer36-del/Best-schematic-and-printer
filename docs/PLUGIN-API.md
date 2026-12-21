@@ -159,12 +159,12 @@ The methods straight on `WorkflowActions` (`supply`, `obtain`, `mine`, `smelt`, 
 | `proceeds(since)` | The balance before the first listing since then against the latest one, less what else is in the books. Null until the balance was read before and after: `askBalance()`. |
 | `market().buyForBuild(item)` | In an errand: what the blueprint lacks of it, when buying while building is on. |
 | `trade().busy()` `askBalance()` `quote(items)` | Between errands. |
-| `trade().buy(items, cap)` | Never above the cap, the limit or the reserve. The whole cap counts until the true cost was seen. Refused when the player set a highest price per piece. |
+| `trade().buy(items, cap)` | Never above the cap, the limit, the reserve or the highest price per piece that the player set. Every purchase counts against the limit before it is clicked. |
 | `trade().order(item, n, each)` | A purchase order, where the player allows orders. Its full price stays counted against the limit, also when it did not go through. |
 | `trade().list(item, price)` | One spare ordinary stack in the auction house. |
 | `trade().sellSurplus(item)` | A stack out of `surplus()`, just below the listings that were seen; `""` takes what brings most. Same gates as `list`. |
 
-After a purchase with `trade()`, a build of the same blueprint is only started while buying during the build is off: that buying does not see the plugin's part of the limit.
+After an order with `trade()`, a build of the same blueprint is only started while buying during the build is off: that buying does not see what the order took of the limit.
 
 ## blueprint()
 

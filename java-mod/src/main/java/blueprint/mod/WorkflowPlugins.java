@@ -122,7 +122,6 @@ public final class WorkflowPlugins {
 	}
 
 	public static void tick(Minecraft mc) {
-		ApiMarket.settle();
 		ApiBlueprint.count(mc);
 		WorkflowPlugin p = active;
 		if (p == null) return;
@@ -243,6 +242,7 @@ public final class WorkflowPlugins {
 			if (!MarketActions.busy()) trade = false;
 			if (!Tasks.running && !Tasks.waiting) queue = false;
 			if (!BlueprintMod.printer.on()) {
+				if (ownsJob) ApiBlueprint.changed(); // it may have placed blocks
 				ownsJob = false;
 				if (errandOn && lastResult.isEmpty()) lastResult = "stopped: " + BlueprintMod.printer.status; // by a safety rule, the player or an error
 				errandOn = false;
@@ -268,10 +268,10 @@ public final class WorkflowPlugins {
 		@Override public String printerStatus() { return BlueprintMod.printer.status; }
 		@Override public boolean startPrinter() { Minecraft mc = Minecraft.getInstance(); if(!live() || printerOn() || MarketActions.busy() || mc.player==null || BlueprintMod.placement==null || twice())return false; return ownsJob=BlueprintMod.printer.start(BlueprintMod.placement); }
 		private boolean toldTwice;
-		/** The build's own buying does not know what the plugin has bought from the same limit. */
+		/** The build's own buying does not know what the plugin has paid for orders from the same limit. */
 		private boolean twice() {
 			if (!BlueprintMod.shop.restock() || BlueprintMod.shop.why() != null || !ApiMarket.usedLimit()) return false;
-			if (!toldTwice) log("the build is not started: plugin purchases have used part of its limit, and buying while building would spend that part again. Switch buying while building off.");
+			if (!toldTwice) log("the build is not started: orders of plugins have used part of its limit, and buying while building would spend that part again. Switch buying while building off.");
 			toldTwice = true;
 			return true;
 		}
@@ -280,7 +280,7 @@ public final class WorkflowPlugins {
 		@Override public boolean runBuildErrand(String kind, int maxTicks, WorkflowErrand body) {
 			ApiKit.in(maxTicks, 20, 1_728_000, "maxTicks");
 			if (BlueprintMod.placement == null) { lastResult = "not started: no blueprint is loaded"; return false; }
-			if (twice()) { lastResult = "not started: plugin purchases have used part of the limit of this build"; return false; }
+			if (twice()) { lastResult = "not started: orders of plugins have used part of the limit of this build"; return false; }
 			return errand(BlueprintMod.placement, kind, maxTicks, body);
 		}
 		private boolean errand(Placement plan, String kind, int maxTicks, WorkflowErrand body) {
@@ -346,7 +346,11 @@ public final class WorkflowPlugins {
 		@Override public int messageCount() { synchronized (MSGS) { return discarded+MSGS.size(); } }
 		@Override public List<String> messagesSince(int count) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(count-discarded, 0, MSGS.size()), MSGS.size())); } }
 		@Override public Map<String, Integer> bag() { return BlueprintAccounting.bag(Minecraft.getInstance()); }
-		@Override public Map<String, Integer> blueprintNeed() { return BlueprintAccounting.need(Minecraft.getInstance(), BlueprintMod.placement); }
+		@Override public Map<String, Integer> blueprintNeed() {
+			Minecraft mc = Minecraft.getInstance(); Placement p = BlueprintMod.placement;
+			if (p == null || p.visible.size() <= Tasks.SMALL || !mc.isSameThread()) return BlueprintAccounting.need(mc, p);
+			Map<String, Integer> m = new LinkedHashMap<>(ApiBlueprint.needed(mc)); m.remove("minecraft:water_bucket"); return m;
+		}
 		@Override public int count(String itemId) {
 			try { Item it = BlueprintAccounting.item(itemId); return it == null || it == Items.AIR ? 0 : BlueprintAccounting.count(Minecraft.getInstance(), it); }
 			catch (Exception e) { return 0; }
