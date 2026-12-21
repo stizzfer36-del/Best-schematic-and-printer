@@ -149,6 +149,7 @@ final class Survival {
 				var s=j.sight.get(q);if(s!=null&&(woodSearch?s.is(BlockTags.LOGS):s.is(Blocks.SHORT_GRASS)))score+=40;
 			}
 			score-=f.cost.get(p)*.18;
+			if(score>0)score=Math.max(0,score-4*j.miner.perils.feared(p)); // rather not where it was attacked again and again
 			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
 		}
 		if(goal==null)return false;

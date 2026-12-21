@@ -1,11 +1,13 @@
 package blueprint.mod;
 
+import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.*;
 import blueprint.mod.core.run.Urgency.Danger;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.world.item.Items;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.*;
 import net.minecraft.world.phys.*;
 
 /**
@@ -172,6 +174,84 @@ final class Perils {
 		BlockPos f = j.feet(), best = null;
 		for (BlockPos q : BlockPos.betweenClosed(f.offset(-r, -3, -r), f.offset(r, 3, r))) if (j.level.hasChunkAt(q) && (best == null || q.distSqr(f) < best.distSqr(f)) && ok.test(q)) best = q.immutable();
 		return best;
+	}
+
+	// ---- where it was attacked before ----
+	private static final Mind.Local<Ambush> met = new Mind.Local<>("ambush.json", Ambush::load, Ambush::save);
+	private List<Ambush.Spot> spots = List.of();
+	private long spotsAt = -999;
+	private BlockPos foughtAt;
+	private boolean foughtOpen;
+	private int foughtTime;
+	/** The spots where it was attacked again and again at this time of day. */
+	List<Ambush.Spot> ambushes() {
+		if (j.age - spotsAt < 100) return spots;
+		spotsAt = j.age;
+		return spots = met.get().spots(world(), (int) j.survival.time(), System.currentTimeMillis());
+	}
+	/** A fight begins: remembered as it is now, for afterwards the character may be elsewhere, or dead. */
+	void fightBegins() {
+		foughtAt = j.feet().immutable();
+		foughtOpen = j.level.canSeeSky(foughtAt);
+		foughtTime = (int) j.survival.time();
+	}
+	/** who: the mobs, "2 zombie, 1 skeleton". lost: health it cost. */
+	void fought(String who, double lost) {
+		if (foughtAt == null || who.isEmpty()) return;
+		met.get().met(world(), Recall.cell(foughtAt), who, foughtTime, foughtOpen, lost, System.currentTimeMillis());
+		foughtAt = null;
+		spotsAt = -999;
+	}
+	/** Health it costs on average to be about this place at this time of day. 0: nothing is known against it. */
+	double feared(BlockPos p) {
+		Ambush.Spot s = Ambush.in(ambushes(), Recall.cell(p));
+		return s == null ? 0 : s.loss();
+	}
+	/** Remembered spots a way from here to there can keep away from. */
+	List<Ambush.Spot> avoidable(BlockPos from, BlockPos to) { return Ambush.between(ambushes(), Recall.cell(from), Recall.cell(to)); }
+	double lostBefore(List<Ambush.Spot> l, List<BlockPos> path) { return l.isEmpty() ? 0 : Ambush.along(l, path.stream().map(Ways::point).toList()); }
+
+	private long toldAt = -9999, weighedAt = -999, worthAt = -9999;
+	private String told;
+	private double worth;
+	/** Reason to go home because more is at stake here than going home costs, or null. Without a known danger always null. */
+	String tooRisky(double homeSeconds) {
+		if (homeSeconds <= 12 || j.home == null) { told = null; return null; } // at home already
+		if (j.age - toldAt < 600) return told; // whoever asks next on the way out gets the same answer
+		if (j.age - toldAt < 6000 || j.age - weighedAt < 20) return null; // it came back all the same: not to and fro
+		weighedAt = j.age;
+		var p = j.mc.player;
+		var t = j.fight.threats();
+		Ambush.Spot s = Ambush.in(ambushes(), Recall.cell(j.feet()));
+		if (t.isEmpty() && s == null) return null;
+		int meter = j.fight.meter;
+		double here = t.isEmpty() ? 0 : !BlueprintMod.care.fight() ? Stake.dies(p.getHealth(), Hazards.at(t, p.getX(), p.getY(), p.getZ()) * 100)
+			: meter <= blueprint.mod.Danger.CALM ? 0 : 1 - Math.pow(1 - Math.min(meter, 100) / 100.0, .25); // the other way round of Danger.Result.danger(), on the careful side
+		int ways = 0;
+		for (Direction d : Direction.Plane.HORIZONTAL) if (Planner.step(j.level, j.feet(), j.feet().relative(d), null, 1) != null) ways++;
+		boolean heals = p.getFoodData().getFoodLevel() >= 18 || Rations.carried(j.survival.foods()) > 1;
+		var v = Stake.weigh(new Stake.State(p.getHealth(), p.getMaxHealth(), heals, here, s == null ? 0 : s.chance(), s == null ? 0 : s.harm(), ways, worth(), homeSeconds, Ambush.line(ambushes(), Recall.cell(j.feet()), Recall.cell(j.home))));
+		if (!v.back()) return null;
+		toldAt = j.age;
+		told = String.format(Locale.ROOT, "too dangerous here (%s): %.0f%% to die with things on it that take %.0f minutes to replace", s == null ? "mobs near" : s.kind() + ", met here " + s.times() + " times", v.die() * 100, worth() / 60);
+		return told;
+	}
+	/** Seconds it takes to replace what the character carries. What lies in a shulker box is not counted. */
+	private double worth() {
+		if (j.age - worthAt < 400) return worth;
+		worthAt = j.age;
+		var p = j.mc.player;
+		List<ItemStack> l = new ArrayList<>(j.bag());
+		l.add(p.getOffhandItem());
+		for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) l.add(p.getItemBySlot(s));
+		List<Stake.Thing> all = new ArrayList<>();
+		for (ItemStack s : l) {
+			if (s.isEmpty()) continue;
+			int levels = 0;
+			for (var e : s.getEnchantments().entrySet()) levels += e.getIntValue();
+			all.add(new Stake.Thing(Recall.id(s.getItem()), s.getCount(), s.isDamageableItem() ? 1 - s.getDamageValue() / (double) s.getMaxDamage() : 1, levels));
+		}
+		return worth = Stake.worth(all, Stake.prices(Mind.ledger.since(System.currentTimeMillis() - 30L * 86_400_000), 0));
 	}
 
 	// ---- mobs and the way ----

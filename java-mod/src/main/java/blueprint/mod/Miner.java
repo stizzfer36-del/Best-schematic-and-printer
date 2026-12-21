@@ -466,7 +466,7 @@ final class Miner {
 			BlockPos mid = new BlockPos(c[0] * 16 + 8, y, c[1] * 16 + 8); double v = 0; int want = 0, lava = 0;
 			for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); if (chunk(p.getX()) != c[0] || chunk(p.getZ()) != c[1]) continue; Ore o = Ore.of(e.getValue()); if (o == null) continue; if (o == target) { want++; v += 400 - 4 * Math.abs(p.getY() - y); } else v += worth0(o) / 4.0; }
 			for (BlockPos q : BlockPos.betweenClosed(c[0] * 16, y - 2, c[1] * 16, c[0] * 16 + 15, y + 3, c[1] * 16 + 15)) if (s.lava(q)) lava++;
-			v -= 60 * lava; if (finished(new BlockPos(c[0] * 16, y, c[1] * 16))) v -= 1e9; v -= 2 * (Math.abs(mid.getX() - me.getX()) + Math.abs(mid.getZ() - me.getZ())); // the way across
+			v -= 60 * lava + 40 * perils.feared(mid); if (finished(new BlockPos(c[0] * 16, y, c[1] * 16))) v -= 1e9; v -= 2 * (Math.abs(mid.getX() - me.getX()) + Math.abs(mid.getZ() - me.getZ())); // the way across
 			log.append(String.format(Locale.ROOT, " [%d,%d] %s %.0f (%d %s seen, %d lava)", c[0], c[1], finished(new BlockPos(c[0] * 16, y, c[1] * 16)) ? "done" : "", v, want, target.key(), lava));
 			if (v > top) { top = v; best = mid; }
 		}
