@@ -158,6 +158,15 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		check.is("starts_in_the_water",dry&&ctx.computeOnClient(c->Tasks.queue.isEmpty()),Tasks.status+", "+printer.status+", dry "+dry);
 		ctx.runOnClient(c->{Tasks.reset();if(printer.on())printer.stop("timeout");});
 		cmd("tp @a 0.5 -60 0.5 0 0");cmd("fill -24 -62 -20 40 -62 20 dirt");cmd("fill -24 -61 -20 40 -61 20 grass_block");
+		// a trunk of 12 logs with leaves on top only: the upper ones are above reach from the ground
+		cmd("clear @a");cmd("give @a wooden_axe");cmd("give @a dirt 16");cmd("fill -1 -60 4 1 -47 6 air");cmd("fill -1 -49 4 1 -48 6 oak_leaves[distance=1]");cmd("fill 0 -60 5 0 -49 5 oak_log");
+		for(int i=0;i<30;i++)ctx.waitTick();
+		ctx.runOnClient(c->{Gather.reset();Tasks.reset();Tasks.add(new Tasks.Task(Tasks.Kind.GATHER,"oak_log",12,0,1,null));Tasks.running=true;});
+		for(int i=0;i<4000&&ctx.computeOnClient(c->Tasks.running||printer.on());i++)ctx.waitTick();
+		int logs=ctx.computeOnClient(c->c.player.getInventory().getNonEquipmentItems().stream().filter(t->t.is(Items.OAK_LOG)).mapToInt(t->t.getCount()).sum());
+		boolean clean=ctx.computeOnClient(c->BlockPos.betweenClosedStream(new BlockPos(-3,-60,2),new BlockPos(3,-47,8)).noneMatch(q->c.level.getBlockState(q).is(net.minecraft.world.level.block.Blocks.DIRT)));
+		check.is("top_of_a_tall_tree",logs>=12&&clean,logs+" logs, pillar gone "+clean+", "+Tasks.status+", "+printer.status);
+		ctx.runOnClient(c->{Tasks.reset();if(printer.on())printer.stop("timeout");});
 	}
 }
 

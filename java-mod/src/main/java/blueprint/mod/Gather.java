@@ -246,6 +246,7 @@ final class Gather {
 	boolean aim(BlockPos p){
 		var c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		if(c==null){
+			if(j.raised>0)return false; // on a pillar: no step off it
 			int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
 			var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
 			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
@@ -288,6 +289,7 @@ final class Gather {
 		}
 		return false;
 	}
+	private boolean dirt(int n,int depth){int was=looks;looks=0;try{return obtain(Items.DIRT,n,depth+1);}finally{looks=was;}}
 	/** The rest of a tall tree, above reach from the ground: up beside the trunk on dirt, what can be reached from there comes off, and down again. */
 	private boolean climb(BlockPos p,List<BlockPos> all,int depth){
 		if(j.raised!=0||p.getY()-j.feet().getY()<5||!j.survival.tree(p)||!j.mc.player.onGround())return false;
@@ -298,7 +300,7 @@ final class Gather {
 			boolean free=true;for(int k=0;k<=h+1&&free;k++)free=j.level.getBlockState(q.above(k)).isAir();
 			if(free){at=q;up=h;}
 		}
-		if(at==null||j.count(Items.DIRT)<up&&!obtain(Items.DIRT,up,depth+1))return false;
+		if(at==null||j.count(Items.DIRT)<up&&!dirt(up,depth))return false;
 		if(!j.feet().equals(at)&&!walk(at,Planner.flood(j.level,j.feet(),j.feet(),32,null,1,j::breathe)))return false;
 		j.releaseAll();j.stopped(5);
 		try{
@@ -511,6 +513,7 @@ final class Gather {
   }
   dropped(p,5);
   if(!j.level.getBlockState(p).isAir())return false;
+		if(j.raised>0)return true; // picked up when it is down again
 		if(!collect(p)){landed(new AABB(p).expandTowards(0,-5,0).inflate(2),5);if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}}
 		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
 			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
@@ -1125,7 +1128,7 @@ final class Gather {
 				if(turnBack(j.home,need,10)!=null)break;
 				var was=j.level.getBlockState(p);
 				if(dig(p,false)||approach(p)&&dig(p,false))replant(p,was);
-				else if(was.is(BlockTags.LOGS)&&climb(p,targets,depth))j.say("tree top",p.toShortString());
+				else if(was.is(BlockTags.LOGS)&&climb(p,targets,depth)){j.say("tree top",p.toShortString());landed(j.mc.player.getBoundingBox().inflate(16),8);sweep(need);}
 				else{
 
 					failed.add(p);
