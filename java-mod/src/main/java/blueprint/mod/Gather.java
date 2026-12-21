@@ -825,6 +825,8 @@ final class Gather {
 	/** Out of the water: to the nearest shore it has seen, and while there is none in view straight on in one direction. True: it stands on ground. */
 	boolean ashore(){
 		if(!j.mc.player.isInWater())return true;
+		boolean was=busy;busy=true; // only then does it look about, and Perils watches the breath
+		if(j.home==null)j.home=j.feet();
 		var seen=Planner.seen;Planner.seen=j.sight::knows;BlockPos from=j.feet();double turn=j.mc.player.getYRot()*Math.PI/180;
 		BlockPos far=from.offset((int)Math.round(-Math.sin(turn)*2000),0,(int)Math.round(Math.cos(turn)*2000));int turns=0;
 		try{
@@ -853,7 +855,7 @@ final class Gather {
 				}
 			}
 			return !j.mc.player.isInWater();
-		}finally{if(!j.dead)Planner.seen=seen;}
+		}finally{busy=was;if(!j.dead)Planner.seen=seen;}
 	}
 	/** There by any move there is, a long swim too. */
 	private boolean over(BlockPos to){

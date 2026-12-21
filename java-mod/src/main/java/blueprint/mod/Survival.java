@@ -1340,7 +1340,7 @@ final class Survival {
 	}
 	String run(){
 		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
-		if(j.want.isEmpty())g.ashore();
+		if(j.mc.player.isInWater()&&!nearWant(j.feet())){g.ashore();j.home=j.feet();}
 		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
 		vitals();
 		int needs=0,missing=0;

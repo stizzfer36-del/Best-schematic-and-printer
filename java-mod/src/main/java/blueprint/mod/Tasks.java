@@ -494,7 +494,7 @@ final class Tasks {
  static String run(Printer.Job j,Task t){
   boolean job=!t.project.plain;
   j.shopping=j.caring=false;
-  if(!job&&radius==0&&t.kind!=Kind.BUILD&&t.kind!=Kind.EXCAVATE)j.gather.ashore();
+  if(!job&&radius==0&&!Set.of(Kind.BUILD,Kind.EXCAVATE,Kind.HOME,Kind.DEPOSIT).contains(t.kind))j.gather.ashore();
   j.home=j.feet();
   if(!job&&radius==0&&t.kind!=Kind.HOME&&t.kind!=Kind.DEPOSIT)j.survival.tendIfDue(); // the field may lie outside a travel limit, and a full bag is emptied first
   if(!Set.of(Kind.EXCAVATE,Kind.DEPOSIT,Kind.HOME,Kind.STAGE,Kind.STORE,Kind.CHECK,Kind.COMMISSION,Kind.PARTS,Kind.FINISH,Kind.CLEAN).contains(t.kind))Planner.seen=j.sight::knows;
