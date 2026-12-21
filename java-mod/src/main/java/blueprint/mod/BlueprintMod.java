@@ -41,7 +41,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		demoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.demo", InputConstants.KEY_F9, cat));
   repeatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.repeat", InputConstants.KEY_F10, cat));
   stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.blueprintmod.stop", InputConstants.KEY_N, cat));
-		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market"));
+		Supply.listen(printer); ghost.register(); Market.register(FabricLoader.getInstance().getConfigDir().resolve("blueprint-market")); CommandInbox.register();
 		shop = printer.shop = new Shop(FabricLoader.getInstance().getConfigDir().resolve("blueprint-shop"), dir.resolve("logs").resolve("decisions.jsonl"), printer); shop.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> printer.stop("disconnected"));
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> printer.stop("joined a server"));
@@ -59,7 +59,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			Tasks.tick(mc); Heard.answered(); printer.tick(mc, true);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); });
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Market.tick(mc); CommandInbox.tick(mc); });
 		Mc.hud("blueprintmod", "status", g -> {
 			Minecraft mc = Minecraft.getInstance(); Heard.frame(); printer.frame(mc); panel.draw(g, mc);
 		});
