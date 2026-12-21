@@ -1,6 +1,6 @@
 # Versions
 
-## 0.9.1 (2026-12-21) for Minecraft 26.4.1
+## 0.9.4 (2026-12-21) for Minecraft 26.4.1
 
 From what went wrong in the owner's first session with 0.9.0.
 - Wood is wood: "Gather" with any log, and all tools, sticks and tables, take the tree that stands nearest, whatever kind. Only a blueprint still gets the kind it shows.
@@ -10,6 +10,17 @@ From what went wrong in the owner's first session with 0.9.0.
 - Talk: open https://mod.local on a phone in the same Wi-Fi, hold Space while the mod works and speak. Voice, pictures, keys and decisions are kept in config/blueprintmod/voice. Nothing leaves the PC. A file named "off" in that folder switches it off.
 
 What was run in the game: WoodCheck and TalkCheck (test "wood").
+
+## 0.9.3 (2026-12-21) for Minecraft 26.4.1
+
+- On an island or a ledge it swims, climbs or jumps on towards where it is going, instead of walking to and fro and giving up.
+- Started in the water, it swims to the nearest shore first. Survive, Gather, Mine and Food also start there instead of waiting for ground.
+- Mining with empty hands makes a pickaxe first and then goes. Armour, cobblestone and a full lunch bag are tried for once and are no longer a reason to stay at home.
+- Explore looks for food when hungry and goes on over water.
+- Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.
+- A blocked connector no longer ends a mining trip. Hunting is no longer remembered as an attack at that place.
+- With many materials the backpack is opened less often. The market page no longer builds its buttons twice.
+- Tests brought in line with 0.9.0: the two low-health stops, the hunt without a blueprint near by.
 
 ## 0.9.0 (2026-12-21) for Minecraft 26.4.1
 

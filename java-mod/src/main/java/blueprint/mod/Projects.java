@@ -806,7 +806,8 @@ final class Projects {
   for(String k:Capital.order(wants,cap))wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),lack.get(k)));
   p.paying(cap,balance);saveNow(); // written down before anything can be paid
   t.paid=true;
-  if(BlueprintMod.shop.remote(wishes,true,cap,build,Exposed.project()))return null;
+  boolean ordered=wants.stream().allMatch(x->Double.isFinite(x.cost())); // then the most urgent comes first; without prices all get the same share
+  if(BlueprintMod.shop.remote(wishes,true,cap,build,ordered?null:Exposed.project()))return null;
   p.pending=0;
   return "! "+String.join(" ",BlueprintMod.shop.answer);
  }

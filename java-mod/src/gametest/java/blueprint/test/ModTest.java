@@ -32,7 +32,7 @@ public class ModTest implements FabricClientGameTest {
 		Mc.hud("blueprinttest", "frames", g -> { Motion.frames++; Look.frame(); Recorder.frame(net.minecraft.client.Minecraft.getInstance()); }); ctx = c; run = Path.of(System.getenv("BP_RUN_DIR")); fixtures = Path.of(System.getenv("BP_FIXTURES"));
 		ctx.runOnClient(Speed::start); long wall = System.nanoTime();
 		try {
-			Files.createDirectories(run);
+			Files.createDirectories(run); forgetWorlds();
 			try (var s = Files.list(fixtures)) { for (Path f : s.toList()) if (Formats.READ.stream().anyMatch(e -> f.toString().endsWith(e))) Files.copy(f, BlueprintMod.dir.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING); }
 			if (TEST.equals("wildfarm") || TEST.equals("minewild")) {
 				try(TestSingleplayerContext w=ctx.worldBuilder().adjustSettings(s->{
@@ -77,6 +77,12 @@ public class ModTest implements FabricClientGameTest {
 	}
 
 	// ---- helpers ----
+	/** What the mod remembers of the worlds of earlier runs: a new world can get the name of an old one, and then it would look for that one's chests and ores. Only in the test's own folder. */
+	private static void forgetWorlds() throws java.io.IOException {
+		Path mind = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().toAbsolutePath().resolve("blueprintmod").resolve("mind"); if (!mind.toString().contains("clientGameTest") || !Files.isDirectory(mind)) return;
+		List<Path> old; try (var s = Files.walk(mind)) { old = s.filter(p -> mind.relativize(p).toString().startsWith("world_")).sorted(Comparator.reverseOrder()).toList(); }
+		for (Path p : old) Files.deleteIfExists(p);
+	}
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
@@ -365,11 +371,12 @@ public class ModTest implements FabricClientGameTest {
 			w.getServer().runCommand("item replace entity @a weapon.offhand with minecraft:air"); w.getServer().runCommand("tp @a ~60 ~ ~60"); ctx.waitTicks(20); for (int i = 0; i < 1; i++) { c.eat(false); c.rest(false); c.totem(false); c.armour(false); c.sort(false); }
 			w.getServer().runCommand("item replace entity @a armor.head with minecraft:air"); w.getServer().runCommand("give @a minecraft:iron_helmet"); importIt("staircase.schem", false); give(w, 0); hunger(w, 6, 0); player(w, p -> { p.setHealth(7); return 0; }); menu(); press("Start Printer"); waitPrinter(6000);
 			check("switches_off", pr.status.equals("complete") && pr.eaten == 0 && player(w, p -> on(p, OFF).isEmpty() && on(p, HEAD).isEmpty() && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 1), pr.status + ", eaten " + pr.eaten);
-			// No food and nothing to heal with: it does not build on, and it does not give up either. As soon as health is back it goes on.
-			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); ctx.waitTicks(20); int held = pr.placed; ctx.waitTicks(500);
-			check("waits_when_health_does_not_come_back", pr.on() && pr.placed <= held + 1 && player(w, p -> p.isAlive()), pr.status + ", doing " + pr.doing + ", placed " + held + " -> " + pr.placed); player(w, p -> { p.setHealth(20); return 0; }); hunger(w, 20, 5); waitPrinter(6000); check("goes_on_when_health_is_back", pr.status.equals("complete"), pr.status + ", placed " + pr.placed);
-			for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(9); return 0; }); for (int i = 0; i < 5 && pr.on(); i++) { w.getServer().runCommand("damage @p 1 minecraft:generic"); ctx.waitTicks(25); }
-			check("steps_back_when_health_keeps_falling", pr.on() && player(w, p -> p.isAlive()), pr.status + ", doing " + pr.doing + ", health " + player(w, p -> p.getHealth())); player(w, p -> { p.setHealth(20); return 0; }); waitPrinter(6000); check("goes_on_after_the_falling", pr.status.equals("complete"), pr.status + ", placed " + pr.placed);
+			// No food and nothing to heal with: it rests, looks for food, and then says so and stops, instead of building on until the character dies.
+			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); ctx.waitTicks(20); int held = pr.placed; waitPrinter(1200);
+			check("stops_when_health_does_not_come_back", pr.status.startsWith("stopped: health is") && pr.placed <= held + 1 && idle(), pr.status + ", placed " + held + " -> " + pr.placed);
+			// Rests at once, and is hurt again and again there: it stops before it is dead. On a fresh site, for the rest of the old one is built in a few seconds.
+			for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 20, 0); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(8); return 0; }); ctx.waitTicks(10); for (int i = 0; i < 12 && pr.on(); i++) { w.getServer().runCommand("damage @p 2 minecraft:generic"); ctx.waitTicks(25); }
+			check("stops_when_health_keeps_falling", pr.status.startsWith("stopped: health is down") && player(w, p -> p.isAlive()), pr.status + ", health " + player(w, p -> p.getHealth()));
 		}
 	}
 

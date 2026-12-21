@@ -1046,8 +1046,8 @@ public final class Printer {
 			// while the bag is open anyway: the food for the next hunger, and the tool for the ground that is dug next
 			var f = mc.player.getFoodData(); if (c.eat() && f.getFoodLevel() <= 14) { ItemStack s = Care.food(l, f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null) first.add(s.getItem()); }
 			if (digFirst && things != null && dugOut.size() < things.order.size()) { int t = miner.pick.tool(Blocks.STONE.defaultBlockState()); if (t >= 9) first.add(l.get(t).getItem()); }
-			// not before it is needed: while the quick slots serve the next 64 blocks, the bag stays shut for this
-			Hotbar.Plan plan = barFor(coming, first); int blocks = plan.reach() >= first.size() + 64 ? 0 : plan.swaps().size(), junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
+			// not before it is needed: while the quick slots serve the next 64 blocks, or half of what they could serve at best (many materials), the bag stays shut for this
+			Hotbar.Plan plan = barFor(coming, first); int blocks = plan.reach() >= Math.min(first.size() + 64, plan.covered() / 2) ? 0 : plan.swaps().size(), junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
 			if (blocks < 2 && junk == 0 && halves < 3 || !junkAway(junk) || !openBag("order for the coming layer")) return; laidOut = age;
 			for (int i = 0; i < l.size(); i++) if (c.isJunk(l.get(i))) bagClick(place(i), 1, ContainerInput.THROW);
 			for (int i = l.size() - 1; i > 0; i--) { for (int j = 0; j < i; j++) { ItemStack s = l.get(i), t = l.get(j); if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) break; if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue; bagClick(place(i), 0, ContainerInput.PICKUP); bagClick(place(j), 0, ContainerInput.PICKUP); if (!mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(i), 0, ContainerInput.PICKUP); } }

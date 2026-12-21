@@ -28,7 +28,7 @@ final class Survival {
 	boolean active;
 	private BlockPos table,furnace;
 	private Class<?> opening;
-	private long lastSurvey=-100;
+	private long lastSurvey=-100,lastDark=-600;
 	private Item wood;
 	Survival(Printer.Job j){this.j=j;g=j.gather;}
 	boolean owns(Screen s){
@@ -45,7 +45,7 @@ final class Survival {
 			if(near&&!moment)j.say("recover","hostile nearby: fighting back");
 			if(near||moment&&j.fight.busy())BlueprintMod.care.fightNow(200); // a fight that has begun is brought to its end
 		}
-		if(darkUnsafe()) j.say("recover","dark outside: looking for light");
+		if(j.age-lastDark>=600&&darkUnsafe()){lastDark=j.age;j.say("recover","dark outside: looking for light");}
 		if(j.age-lastField>=200)field();
 	}
 	private boolean darkUnsafe(){
@@ -1174,6 +1174,7 @@ final class Survival {
 	/** Packs food for a trip: what is in the bag, then what the chests hold, then what can be cooked or baked from the bag, and when hunt is set what lives or grows near. What is taken along is held as "food". True when it is enough. */
 	boolean packFood(Rations.Work work,double seconds,double travel,boolean hunt){
 		double need=foodFor(work,seconds,travel);
+		if(hunt&&work==Rations.Work.BUILD&&foods().isEmpty())need=Math.max(need,1); // who lives by itself does not set out with nothing at all to eat, however full it is now
 		Rations.Pack pack=Rations.pack(need,foods());
 		if(!pack.enough()){
 			Mind.Run run=Mind.begin("food","",j.age);
@@ -1256,6 +1257,7 @@ final class Survival {
 			String i=id(e.getKey());
 			bag.add(new Loadout.Thing(i,e.getValue(),j.bag().stream().filter(x->x.is(e.getKey())&&!Care.worn(x)).mapToInt(ItemStack::getCount).sum(),new ItemStack(e.getKey()).getMaxStackSize()));
 			keep.merge(i,byOthers(BUILD,i)+(trip==Loadout.Trip.BUILD?building.getOrDefault(i,0):0),Integer::sum); // the build's material may wait in a chest while something else is done
+			if(j.pl!=null&&!active)keep.merge(i,j.supply.brought(e.getKey()),Integer::sum); // in an ordinary build the player's own things stay in the bag, as everywhere in Supply
 		}
 		if(j.supply.any())for(Item it:j.supply.known())stored.add(new Loadout.Thing(id(it),Care.use(new ItemStack(it)),j.supply.stock(it),new ItemStack(it).getMaxStackSize()));
 		Loadout.Pack p=Loadout.choose(trip,bag,stored,keep,empty);
@@ -1381,6 +1383,7 @@ final class Survival {
 	}
 	String run(){
 		if(j.mc.player.getAbilities().instabuild)return "Survival mode required";
+		if(j.mc.player.isInWater()&&!nearWant(j.feet())){g.ashore();j.home=j.feet();}
 		if((Gather.a!=null||Gather.b!=null)&&!Gather.ready())return "Check both gathering corners";
 		vitals();
 		int needs=0,missing=0;

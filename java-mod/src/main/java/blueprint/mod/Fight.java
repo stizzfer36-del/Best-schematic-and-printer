@@ -75,6 +75,9 @@ final class Fight {
 	int times;
 	/** Somebody is after the character and near. */
 	boolean close() { return busy || j.age - lastFoe < 20; }
+	/** The same, but it is the character who began: an animal for food is no danger. */
+	private boolean hunting;
+	boolean attacked() { return !hunting && close(); }
 	/** Mobs that would come after the character, as far as it sees them or was hit by them: for choosing a way. Also asked with fighting switched off; nothing is pressed for it. */
 	List<Hazards.Threat> threats() {
 		var p = mc.player; List<Hazards.Threat> l = new ArrayList<>();
@@ -101,7 +104,7 @@ final class Fight {
 				if (back(at)) break; j.say("back to work", at.toShortString()); boolean there = follow(at, Planner.flood(j.level, j.feet(), at, (int) Math.max(28, flat(at) + 8), null, 2, j::breathe), List.of(), 400, true); j.releaseAll(); if (!foes().isEmpty()) continue;
 				if (!there && !back(at)) { Planner.Flood way = Planner.flood(j.level, j.feet(), at, 32, null, 2, j::breathe); if (way.contains(at)) j.walk(at, way); j.releaseAll(); } break;
 			}
-			if (j.pl == null && away) j.home = j.feet();
+			if (j.pl == null && away && !j.gather.busy && !j.miner.on) j.home = j.feet(); // who gathers or mines still wants to get back to the chests
 			if (!had.isEmpty() && !ItemStack.isSameItem(p.getInventory().getItem(slot), had)) { int i = bag(s -> ItemStack.isSameItemSameComponents(s, had)); if (i >= 9 && j.openBag("the things for the work")) { j.bagClick(i, slot, ContainerInput.SWAP); j.closeBag(); } }
 			if (p.getInventory().getSelectedSlot() != slot) j.click(mc.options.keyHotbarSlots[slot]); if (keys.contains(mc.options.keyShift)) j.hold(mc.options.keyShift); j.turn(yaw, pitch, 40, .1); timed.end(!away, Math.max(1, all.size()), 0, j.age);
 		} finally { busy = false; j.done(before); j.caring = cared; Planner.travel = travel; }
@@ -326,7 +329,7 @@ final class Fight {
 		float yaw = mc.player.getYRot(), pitch = mc.player.getXRot(), toYaw = j.toYaw, toPitch = j.toPitch;
 		boolean aiming = j.aiming;
 		Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held);
-		busy = true;
+		busy = hunting = true;
 		Inputs.Claim before = j.take("hunt", Inputs.FIGHT);
 		try {
 			j.releaseAll();
@@ -337,7 +340,7 @@ final class Fight {
 				beat(plan, List.of(Combat.foe(mc.player, target)));
 			return !target.isAlive();
 		} finally {
-			drop(); j.halt(); busy = false; j.done(before);
+			drop(); j.halt(); busy = hunting = false; j.done(before);
 			if (!j.dead) {
 				if (!had.isEmpty() && !ItemStack.isSameItemSameComponents(mc.player.getInventory().getItem(oldSlot), had)) {
 					int i = bag(s -> ItemStack.isSameItemSameComponents(s, had));

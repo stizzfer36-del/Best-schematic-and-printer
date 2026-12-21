@@ -137,6 +137,27 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 		int survivalDrops=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-10,-66,-10,10,-55,10)).stream().mapToInt(e->e.getItem().getCount()).sum());
 		String dropsLeft=ctx.computeOnClient(c->c.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(-10,-66,-10,10,-55,10)).stream().map(e->e.getItem()+" at "+e.blockPosition().toShortString()).toList().toString());
 		check.is("survival_drops_recovered",survivalDrops==0,survivalDrops+" item drops remain "+dropsLeft);
+		water();
+	}
+	/** A small island in open water, and a start in the middle of the water. */
+	void water(){
+		cmd("time set 1000");cmd("clear @a");cmd("kill @e[type=item]");cmd("give @a bread 8");cmd("give @a cobblestone 16");cmd("give @a wooden_axe");
+		cmd("tp @a 0.5 -60 0.5 -90 0");cmd("fill -24 -60 -20 47 -52 20 air");cmd("fill -24 -62 -20 40 -61 20 water");cmd("fill -1 -62 -1 1 -61 1 dirt");
+		for(int i=0;i<40;i++)ctx.waitTick();
+		ctx.runOnClient(c->{Gather.reset();printer.errand(null,j->{
+			j.home=j.feet();j.survival.active=true;j.gather.busy=true;
+			String no=j.gather.journey(new BlockPos(46,-60,0),4);
+			return "island: "+(no.isEmpty()?"over":no)+" at "+j.feet().toShortString();});});
+		for(int i=0;i<4000&&printer.on();i++)ctx.waitTick();
+		if(printer.on())ctx.runOnClient(c->printer.stop("timeout"));
+		check.is("off_an_island",printer.status.startsWith("island: over"),printer.status);
+		cmd("tp @a 10.5 -61 0.5 -90 0");for(int i=0;i<20;i++)ctx.waitTick();
+		ctx.runOnClient(c->{Gather.reset();Tasks.reset();Tasks.add(new Tasks.Task(Tasks.Kind.EXPLORE,"",30,0,1,null));Tasks.running=true;});
+		for(int i=0;i<4000&&ctx.computeOnClient(c->Tasks.running||printer.on());i++)ctx.waitTick();
+		boolean dry=ctx.computeOnClient(c->!c.player.isInWater());
+		check.is("starts_in_the_water",dry&&ctx.computeOnClient(c->Tasks.queue.isEmpty()),Tasks.status+", "+printer.status+", dry "+dry);
+		ctx.runOnClient(c->{Tasks.reset();if(printer.on())printer.stop("timeout");});
+		cmd("tp @a 0.5 -60 0.5 0 0");cmd("fill -24 -62 -20 40 -62 20 dirt");cmd("fill -24 -61 -20 40 -61 20 grass_block");
 	}
 }
 

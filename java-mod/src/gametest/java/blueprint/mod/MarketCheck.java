@@ -47,7 +47,7 @@ public final class MarketCheck {
 		check.that("expired_is_not_sold", bone.expired == 1 && bone.gone == 0, bone.expired + " " + bone.gone); check.that("filled_order_left_out", g.order == 150 && g.margin() == -50, g.order + " " + g.margin()); check.that("price_change", Math.abs(g.before - 150) < 1e-9 && g.jump() > .3, g.before + " -> " + g.median);
 		check.that("half_a_look_is_not_gone", MarketStats.of(scans.subList(0, 4), here).rows.get("minecraft:gunpowder").gone == 0, "only page 1 seen the second time"); check.that("other_server_kept_apart", MarketStats.of(scans, "server:x").rows.isEmpty(), "");
 		check.that("csv_formula_safe", MarketStats.cell("=1+1\"").equals("\"'=1+1\"\"\""), MarketStats.cell("=1+1\""));
-		ctx.runOnClient(c -> { MarketScreen m = new MarketScreen(); c.gui.setScreen(m); m.export(); }); ctx.waitTicks(3); ctx.takeScreenshot("market");
+		ctx.runOnClient(c -> { MarketScreen m = new MarketScreen(); c.gui.setScreen(m); m.export(); }); ctx.waitTicks(20); ctx.takeScreenshot("market");
 		check.that("csv_written", Files.readAllLines(Market.dir.resolve("summary.csv")).size() == s.rows.size() + 1 && Files.size(Market.dir.resolve("listings.csv")) > 200, MarketScreen.note); Market.everywhere = false;
 	}
 }

@@ -45,7 +45,7 @@ public final class MarketScreen extends Screen {
 			MarketStats s = null; String no = "";
 			try { s = MarketStats.of(Market.load(), id); } catch (java.io.IOException | RuntimeException e) { BlueprintMod.LOG.warn("market", e); no = "Could not read the saved pages: " + e.getMessage(); }
 			all = s; trouble = no; allFor = as;
-		}).whenComplete((v, e) -> mc.execute(() -> { asking = ""; if (mc.gui.screen() instanceof MarketScreen m && allFor.equals(as)) m.anew(); }));
+		}).whenCompleteAsync((v, e) -> mc.execute(() -> { asking = ""; if (mc.gui.screen() instanceof MarketScreen m && allFor.equals(as)) m.anew(); }));
 	}
 	private void load() {
 		try {
