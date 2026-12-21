@@ -18,6 +18,7 @@ public final class CorridorTest {
 		same(1, p.gates().size(), "one gap for one room"); Corridor.Gate g = p.gates().getFirst(); same(List.of(new Cell(0, 64, 5), new Cell(0, 65, 5)), g.cells(), "one wide, two high, on the side of home, straight ahead"); same(81, g.room().size(), "the whole room behind it");
 		same(Set.copyOf(g.cells()), p.waits().keySet(), "both blocks wait"); same(Set.of(machine, other), Set.copyOf(p.waits().get(g.cells().getFirst())), "for the work inside");
 		same(0, plan(shut, Set.of()).waits().size(), "nothing to do inside: nothing waits"); same(0, plan(shut, Set.of(new Cell(-1, 64, 5))).waits().size(), "work outside is no reason");
+		same(Set.of(machine), Set.copyOf(plan(shut, Set.of(machine, new Cell(0, 66, 5))).waits().get(new Cell(0, 64, 5))), "what stands on the gap cannot be waited for"); same(Set.of(machine), Set.copyOf(plan(shut, Set.of(machine, new Cell(5, 67, 5))).waits().get(new Cell(0, 64, 5))), "nor the ceiling");
 		World door = new World(); door.room(0, 0, 10, 10, 64, 3); door.solid.remove(new Cell(10, 64, 4)); door.solid.remove(new Cell(10, 65, 4)); same(0, plan(door, Set.of(machine)).gates().size(), "it has a way in of its own");
 		World roofless = new World(); for (int i = 0; i <= 6; i++) { for (int k : new int[]{0, 6}) { roofless.solid.add(new Cell(i, 64, k)); roofless.solid.add(new Cell(k, 64, i)); } } same(0, plan(roofless, Set.of(new Cell(3, 64, 3))).waits().size(), "over a wall one block high it can hop");
 		// a side that may not wait: another one is taken

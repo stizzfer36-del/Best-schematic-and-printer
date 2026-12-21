@@ -9,8 +9,8 @@ import java.util.*;
  * Works on the ground seen from above (one height per column), so caves and overhangs below the top are not known to it.
  */
 public final class Origins {
-	/** What the top of a column is. MADE: somebody built there. */
-	public enum Kind { UNKNOWN, GROUND, WATER, LAVA, MADE }
+	/** What the top of a column is. MADE: somebody built there. OWN: ground with a part of this very build on it, up to top. */
+	public enum Kind { UNKNOWN, GROUND, WATER, LAVA, MADE, OWN }
 	private static final Kind[] KINDS = Kind.values();
 	/** The land round the player. Every column starts as UNKNOWN. */
 	public static final class Terrain {
@@ -89,7 +89,7 @@ public final class Origins {
 		for (Column c : s.all) {
 			int i = t.at(x + c.x, z + c.z); Kind k = i < 0 ? Kind.UNKNOWN : KINDS[t.kind[i]]; if (k == Kind.UNKNOWN) { unknown++; continue; }
 			int g = t.ground[i], lo = y + c.low, hi = y + c.high; boolean foot = c.base != NONE && c.base <= s.foot + 1;
-			if (k == Kind.MADE) { if (g >= lo) { made++; continue; } } else if (k == Kind.GROUND) { if (g >= lo) dig += Math.min(g, hi) - lo + 1; }
+			if (k == Kind.MADE) { if (g >= lo) { made++; continue; } } else if (k == Kind.GROUND || k == Kind.OWN) { if (k == Kind.OWN && !present && t.top[i] >= lo) { made++; continue; } if (g >= lo) dig += Math.min(g, hi) - lo + 1; }
 			else if (foot && y + c.base <= g + 2) { if (k == Kind.LAVA) lava++; else water++; }
 			if (t.tall[i] > 0 && t.top[i] >= lo && g < hi) dig += Math.min(t.tall[i], hi - Math.max(lo - 1, g));
 			if (foot && !a.floating) { int gap = y + c.base - g - 1; if (gap > 0) { hang++; deep += Math.min(gap, 8); } }
@@ -97,11 +97,11 @@ public final class Origins {
 		double f = s.scale; dig *= f; hang *= f; deep *= f; water *= f; lava *= f; made *= f; unknown *= f; double sec = dig * r.dig + hang * r.hang + deep * .25 * r.hang + water * r.water + lava * 40 + unknown * r.unknown;
 		int x1 = x + s.width - 1, z1 = z + s.depth - 1, floor = y + s.foot; double round = 1;
 		if (!a.floating) { int ok = 0, all = 0; for (int side = 0; side < 4; side++) { int len = side < 2 ? s.width : s.depth, step = Math.max(1, len / 24); for (int i = 0; i < len; i += step) { int px = side < 2 ? x + i : side == 2 ? x - 2 : x1 + 2, pz = side < 2 ? side == 0 ? z - 2 : z1 + 2 : z + i; all++; if (t.kind(px, pz) == Kind.GROUND && Math.abs(t.ground(px, pz) + 1 - floor - a.sink) <= 2) ok++; } } round = ok / (double) all; sec += 20 * (1 - round) + (ok == 0 ? 60 : 0); }
-		double[] in = way(s, x, z); if (s.door != null && !a.floating) { Kind k = t.kind((int) in[0], (int) in[1]); if (k == Kind.WATER || k == Kind.LAVA || k == Kind.MADE || k == Kind.GROUND && Math.abs(t.ground((int) in[0], (int) in[1]) + 1 - y - s.door.y()) > 1) sec += 15; }
+		double[] in = way(s, x, z); if (s.door != null && !a.floating) { Kind k = t.kind((int) in[0], (int) in[1]); if (k == Kind.WATER || k == Kind.LAVA || k == Kind.MADE || k == Kind.OWN && !present || k == Kind.GROUND && Math.abs(t.ground((int) in[0], (int) in[1]) + 1 - y - s.door.y()) > 1) sec += 15; }
 		double store = 0; if (!a.storage.isEmpty()) { double[] d = new double[a.storage.size()]; for (int i = 0; i < d.length; i++) { Cell c = a.storage.get(i); d[i] = steps(s, in, x, z, x1, z1, c.x(), c.z()) + 2 * Math.abs(c.y() - floor); } Arrays.sort(d); int n = Math.min(3, d.length); for (int i = 0; i < n; i++) store += d[i] / n; sec += Math.max(1, a.trips) * 2 * store * r.step; }
 		double me = Math.hypot(out(a.player.x(), x, x1), out(a.player.z(), z, z1)); sec += me * r.step; if (!present) sec += a.kept; if (!s.warning.isEmpty() && !s.name.equals(a.shape)) sec += RISK;
 		int d = (int) Math.round(dig), h = (int) Math.round(hang), w = (int) Math.round(water + lava), m = (int) Math.ceil(made), u = (int) Math.round(unknown); List<String> why = new ArrayList<>();
-		why.add(d == 0 ? "nothing to dig" : "about " + d + " blocks to dig"); if (h > 0) why.add(h + " blocks of its foot over lower ground"); if (lava > 0) why.add("lava under it"); if (w > 0) why.add(w + " columns on water" + (lava > 0 ? " or lava" : "")); if (m > 0) why.add(m + " columns where somebody built: not usable");
+		why.add(d == 0 ? "nothing to dig" : "about " + d + " blocks to dig"); if (h > 0) why.add(h + " blocks of its foot over lower ground"); if (lava > 0) why.add("lava under it"); if (w > 0) why.add(w + " columns on water" + (lava > 0 ? " or lava" : "")); if (m > 0) why.add(m + " columns where something is built: not usable");
 		if (!a.storage.isEmpty()) why.add(Math.round(store) + " steps to the chests" + (s.door != null ? " from its door" : "")); if (round < .75) why.add("only " + Math.round(round * 100) + "% of the way round can be walked"); if (u > 0) why.add(u + " columns not loaded, not judged"); if (present && a.kept > 0) why.add("work already done here");
 		return new Choice(s.name, new Cell(x, y, z), sec, d, h, w, m, u, store, me, round, present, String.join(", ", why), s.warning);
 	}

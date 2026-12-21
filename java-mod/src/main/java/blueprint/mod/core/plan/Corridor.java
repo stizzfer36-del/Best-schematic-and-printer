@@ -65,9 +65,11 @@ public final class Corridor {
 	/** The missing blocks a player in the room can work on and a player outside cannot. */
 	private static List<Cell> work(Gate g, Predicate<Cell> inside, Set<Cell> free, Runnable breathe) {
 		Set<Cell> l = new LinkedHashSet<>(); int n = 0;
-		for (Cell r : g.room) { if ((++n & 31) == 0) breathe.run(); for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y <= 3; y++) { Cell p = r.plus(x, y, z); if (!l.contains(p) && !g.cells.contains(p) && inside.test(p) && !near(p, free)) l.add(p); } }
+		for (Cell r : g.room) { if ((++n & 31) == 0) breathe.run(); for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y <= 2; y++) { Cell p = r.plus(x, y, z); if (!l.contains(p) && !over(g, p) && inside.test(p) && !near(p, free)) l.add(p); } }
 		return List.copyOf(l);
 	}
+	/** In the gap or on top of it: that has to wait for the gap itself. */
+	private static boolean over(Gate g, Cell p) { for (Cell c : g.cells) if (c.x() == p.x() && c.z() == p.z()) return true; return false; }
 	/** Part of the outer side: also done from there. */
 	private static boolean near(Cell p, Set<Cell> free) { for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = -3; y <= 1; y++) if (free.contains(p.plus(x, y, z))) return true; return false; }
 }

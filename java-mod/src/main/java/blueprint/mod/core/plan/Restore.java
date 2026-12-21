@@ -27,7 +27,7 @@ public final class Restore {
 	/** The order to take blocks out: from the top in bands of three, inside a band always the nearest one next. */
 	public static List<Cell> out(Collection<Cell> cells, Cell from) {
 		if (cells.isEmpty()) return List.of(); int top = Integer.MIN_VALUE; for (Cell c : cells) top = Math.max(top, c.y()); TreeMap<Integer, List<Cell>> bands = new TreeMap<>(); for (Cell c : cells) bands.computeIfAbsent((top - c.y()) / 3, k -> new ArrayList<>()).add(c);
-		List<Cell> l = new ArrayList<>(); Cell at = from; for (List<Cell> b : bands.values()) { Collections.sort(b); while (!b.isEmpty()) { int best = 0; if (b.size() <= 4000) for (int i = 1; i < b.size(); i++) if (key(b.get(i), at) < key(b.get(best), at)) best = i; at = b.remove(best); l.add(at); } }
+		List<Cell> l = new ArrayList<>(); Cell at = from; for (List<Cell> b : bands.values()) { Collections.sort(b); while (!b.isEmpty()) { int best = 0; if (b.size() <= 1500) for (int i = 1; i < b.size(); i++) if (key(b.get(i), at) < key(b.get(best), at)) best = i; at = b.remove(best); l.add(at); } }
 		return l;
 	}
 	private static double key(Cell c, Cell at) { return c.far(at) - .5 * c.y(); }
