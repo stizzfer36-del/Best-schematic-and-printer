@@ -123,7 +123,9 @@ public final class Shop {
 	/** forBuild: it counts on the limit of the loaded build as every purchase from the menu does, and takes no more than is left of that. Otherwise only the cap holds. */
 	private Purse purse(double cap, boolean forBuild) { double most = Math.max(0, cap); return forBuild ? purse(spent() + Math.min(most, room())) : new Purse(most, 0); }
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
-	private void end() { hearing = false; hands.j = null; if (known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
+	private void end() { hearing = false; hands.j = null; remember(); }
+	/** What was learned goes into the file of this server. */
+	void remember() { if (!server.isEmpty() && known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
 	private String looking(Printer.Job j) {
 		begin(j); shopper = booking(new Shopper(hands, known, purse()), "shop"); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> { outstanding(o.id(), o.n()); Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.ORDER, o.id(), o.n(), -o.total(), "", "shop", 0, "paid in advance, " + Shopper.money(o.price()) + " each"); }; shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); balance(shopper.balance, shopper); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
 	}
