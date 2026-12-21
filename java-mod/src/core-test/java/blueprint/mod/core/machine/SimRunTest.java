@@ -30,7 +30,7 @@ public final class SimRunTest {
 		same(true, SimRun.part(BlockState.parse("minecraft:piston")), "part"); same(true, SimRun.on(BlockState.parse("minecraft:observer[powered=true]")), "on");
 		// model alone
 		Grid f = new Grid(); for (int x = -1; x < 2; x++) for (int z = -1; z < 2; z++) f.put(x, 0, z, "minecraft:farmland[moisture=7]"); f.put(0, 1, 0, "minecraft:wheat[age=0]"); near(1 / 3.0, Yield.chance(f, new Pos(0, 1, 0), "wheat"), 1e-9, "best place, 25 / 10"); near(Yield.TICKS / 21, Yield.perHour(f).get("wheat"), 1e-9, "wheat"); near(52.73, Yield.TICKS, .01, "random ticks an hour");
-		copied(); hidden(); done(SimRunTest.class);
+		copied(); hidden(); small(); done(SimRunTest.class);
 	}
 	/** The copy of a machine that was running: nothing in it may stay stuck. */
 	private static void copied() {
@@ -55,5 +55,17 @@ public final class SimRunTest {
 		// how much each chest gets, and how long nothing comes
 		g = new Grid(); for (int x : new int[]{0, 5}) { g.put(x, 1, 0, "minecraft:hopper[enabled=true,facing=down]").put(x, 0, 0, "minecraft:barrel[facing=up,open=false]"); g.contents.put(new Pos(x, 1, 0), List.of(new Grid.Stack(0, "minecraft:dirt", x == 0 ? 64 : 16))); }
 		Report r = SimRun.run(g, Want.of(1000, 5), null); near(r.all(), r.into(List.of(new Pos(0, 0, 0), new Pos(5, 0, 0))), 1e-6, "all of them"); that(r.into(List.of(new Pos(0, 0, 0))) > r.into(List.of(new Pos(5, 0, 0))), "one of them"); that(r.quiet() > 400 && r.quiet() < 560, "quiet since the last item: " + r.quiet()); same(0, r.mobs(), "nobody came");
+	}
+	private static void put(TickWorld w, int x, int y, int z, String state) { w.setSilently(new Pos(x, y, z), BlockState.parse("minecraft:" + state)); }
+	private static void small() {
+		// kelp grows into a current too and makes a source of it
+		TickWorld w = new TickWorld(3); put(w, 0, 0, 0, "sand"); put(w, 0, 1, 0, "kelp[age=0]"); put(w, 0, 2, 0, "water[level=3]"); BlockState kelp = w.get(0, 1, 0); for (int i = 0; i < 200; i++) w.behavior(kelp).onRandomTick(w, new Pos(0, 1, 0), kelp); same("kelp", w.get(0, 2, 0).shortName(), "grew into flowing water");
+		// a hopper that a dropper fills while it is empty waits before it passes the item on
+		w = new TickWorld(1); put(w, 0, 2, 0, "dropper[facing=down,triggered=false]"); put(w, 0, 1, 0, "hopper[enabled=true,facing=down]"); put(w, 0, 0, 0, "barrel[facing=up,open=false]"); w.step(3); w.fill(new Pos(0, 2, 0), 0, "minecraft:dirt", 1); w.set(1, 2, 0, "minecraft:redstone_block"); w.step(4); Pos barrel = new Pos(0, 0, 0); same(0, w.containerAt(barrel).total(), "not at once"); TickWorld v = w; long t = w.stepUntil(() -> v.containerAt(barrel).total() == 1, 40); that(t >= 5 && t <= 8, "after its 8 ticks, was " + t);
+		// a hopper cart empties a furnace over the track, and takes from both halves of a double chest
+		w = new TickWorld(1); for (int x = 0; x < 2; x++) { put(w, x, 0, 0, "stone"); put(w, x, 1, 0, "rail[shape=east_west,waterlogged=false]"); } put(w, 0, 2, 0, "furnace[facing=north,lit=false]"); w.fill(new Pos(0, 2, 0), 2, "minecraft:glass", 3); HopperMinecart c = (HopperMinecart) CartModule.spawn(w, "hopper_minecart", .5, 1.0625, .5); w.step(10); same(3, c.inventory.total(), "out of the furnace");
+		w = new TickWorld(1); put(w, 0, 0, 0, "stone"); put(w, 0, 1, 0, "rail[shape=east_west,waterlogged=false]"); put(w, 0, 2, 0, "chest[facing=north,type=left,waterlogged=false]"); put(w, 1, 2, 0, "chest[facing=north,type=right,waterlogged=false]"); that(w.otherHalf(new Pos(0, 2, 0)) != null, "one chest"); w.fill(new Pos(1, 2, 0), 0, "minecraft:dirt", 2); c = (HopperMinecart) CartModule.spawn(w, "hopper_minecart", .5, 1.0625, .5); w.step(10); same(2, c.inventory.total(), "out of the other half");
+		// a ripe crop gives two to five
+		int n = 0; w = new TickWorld(1); for (int i = 0; i < 400; i++) { put(w, 0, 0, 0, "carrots[age=7]"); w.destroyBlock(new Pos(0, 0, 0), true); int k = w.items().getLast().count; that(k >= 2 && k <= 5, "carrots " + k); n += k; } near(3.71, n / 400.0, .15, "carrots a harvest");
 	}
 }
