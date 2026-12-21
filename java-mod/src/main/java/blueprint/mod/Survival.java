@@ -248,17 +248,22 @@ final class Survival {
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
+			// the game's recipe book fills the grid itself, as when a player clicks the recipe; by hand only when that fails
+			if(placeByBook(m,result,false,BOOK_TABLE))click(0,0,ContainerInput.QUICK_MOVE);
+			else{
+			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
 			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!put(grid[i],i+1)){j.say("craft interrupted","slot "+(i+1)+" needs "+grid[i]+", cursor "+m.getCarried());return false;}
 			for(int k=0;k<25&&!m.getSlot(0).getItem().is(result);k++)j.tick();
 			if(!m.getSlot(0).getItem().is(result)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
 			click(0,0,ContainerInput.QUICK_MOVE);
+			}
 		}finally{close();}
 		// the server may answer late: wait for the result in the bag before saying it failed
 		for(int t=0;t<20&&j.count(result)<=before;t++)j.tick();
 		return j.count(result)>before;
 	}
 	boolean tool(Item head,Item pick){
-		if(j.count(pick)>0)return true;
+		if(j.find(i->i.is(pick)&&!Care.worn(i))>=0)return true; // a worn one does not count
 		if(!bench()||!sticks(2))return false;
 		if(pick==Items.WOODEN_PICKAXE){if(!logs(3))return false;head=wood;}
 		else if(j.count(head)<3&&!g.obtain(head,3,0))return false;
@@ -297,14 +302,16 @@ final class Survival {
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=0;i<3;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
-			for(int i=0;i<need;i++)if(!put(raw,0))return false;
+			// fuel first (the recipe book does not put fuel in), then the recipe book puts the raw in
 			for(int i=0;i<pieces;i++)if(!put(fuel,1))return false;
+			if(!placeByBook(m,raw,true,BOOK_FURNACE)){j.say("smelt","recipe book did not fill the furnace: by hand");for(int i=0;i<need;i++)if(!put(raw,0))return false;}
 			for(int t=0;t<need*200+100;t++){
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
 				if(m.getSlot(2).getItem().getCount()>=need)break;
 				j.tick();
 			}
 			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
+			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE); // what is left unsmelted goes back to the bag
 		}finally{close();}
 		return j.count(result)>=n;
 	}
@@ -342,11 +349,12 @@ final class Survival {
 	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. */
 	Item[] book(Item want){
 		var server=j.mc.getSingleplayerServer();
-		if(server==null){j.say("book","no server, no recipe book");return null;}
 		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);
-		for(var holder:server.getRecipeManager().getRecipes()){
-			if(!(holder.value() instanceof net.minecraft.world.item.crafting.CraftingRecipe))continue;
-			for(var display:holder.value().display()){
+		List<net.minecraft.world.item.crafting.display.RecipeDisplay> all=new ArrayList<>();
+		if(server!=null){for(var holder:server.getRecipeManager().getRecipes())if(holder.value() instanceof net.minecraft.world.item.crafting.CraftingRecipe)all.addAll(holder.value().display());}
+		else for(var e:known())all.add(e.display()); // on a server: the recipes the player's own recipe book knows
+		{
+			for(var display:all){
 				if(display.result().resolveForStacks(context).stream().noneMatch(s->s.is(want)))continue;
 				if(display instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay d){
 					Item[] grid=new Item[9];
@@ -365,6 +373,35 @@ final class Survival {
 		}
 		j.say("book","no recipe for "+want);
 		return null;
+	}
+	static final java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay>
+		BOOK_TABLE=d->d instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay||d instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay,
+		BOOK_BAG=d->d instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay x?x.width()<=2&&x.height()<=2:d instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay y&&y.ingredients().size()<=4,
+		BOOK_FURNACE=d->d instanceof net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay;
+	/** Every recipe in the player's own recipe book (what the game shows in the green book), on any server. */
+	List<net.minecraft.world.item.crafting.display.RecipeDisplayEntry> known(){
+		List<net.minecraft.world.item.crafting.display.RecipeDisplayEntry> l=new ArrayList<>();
+		for(var c:j.mc.player.getRecipeBook().getCollections())l.addAll(c.getRecipes());
+		return l;
+	}
+	/** Clicks the recipe in the recipe book, the way a player does: the game itself moves the items from the bag into the grid (or the furnace).
+	 *  Furnace: input is the raw item, all of it at once (max). Crafting: input is the result. True when the result shows in slot 0 (crafting) or the raw sits in slot 0 (furnace). */
+	boolean placeByBook(AbstractContainerMenu m,Item want,boolean max,java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay> fits){
+		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);boolean furnace=fits==BOOK_FURNACE;
+		for(var e:known()){
+			var d=e.display();if(!fits.test(d))continue;
+			if(furnace){
+				if(!(d instanceof net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay f)||f.ingredient().resolveForStacks(context).stream().noneMatch(x->x.is(want)))continue;
+				if(d.craftingStation().resolveForStacks(context).stream().noneMatch(x->x.is(Items.FURNACE)))continue; // a smoker's or blast furnace's recipe does not go in a furnace
+			}else if(d.result().resolveForStacks(context).stream().noneMatch(x->x.is(want)))continue;
+			j.say("recipe book",(furnace?"smelt ":"craft ")+want);
+			j.input();var id=e.id();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,max);});
+			for(int t=0;t<25;t++){j.tick();if(m.getSlot(0).getItem().is(want))return true;}
+			j.say("recipe book","no answer for "+want+" (missing items, or the server refused)");
+			return false;
+		}
+		j.say("recipe book","the book does not list "+want);
+		return false;
 	}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
 	boolean wheatPlan(){return j.want.values().stream().anyMatch(s->s.is(Blocks.WHEAT));}

@@ -78,7 +78,8 @@ public final class MenuScreen extends McScreen {
 		group("g.check").row(b(1, "materials", has, this::materials), b(1, "verify", has, this::verify), b(1, "paste", has && Paste.why(minecraft) == null, () -> { info = List.of(Paste.start(minecraft, placement)); rebuild(); })).row(new Cell(1, new Parts.Legend(font, 10)));
 		group("g.area").row(b(2, "layers", has, () -> { placement.layers = Placement.Layers.values()[(placement.layers.ordinal() + 1) % 3]; changed(); }, has ? low(p.layers) + (p.layers == Placement.Layers.ALL ? "" : " " + p.layer) : "-"),
 				b(1, "layer-", has, () -> { placement.layer = Math.max(0, placement.layer - 1); changed(); }), b(1, "layer+", has, () -> { placement.layer++; changed(); }))
-			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)))
+			.row(b(1, "corner1", true, () -> cornerA = minecraft.player.blockPosition(), set(cornerA)), b(1, "corner2", true, () -> cornerB = minecraft.player.blockPosition(), set(cornerB)),
+				b(1, "excavate", cornerA != null && cornerB != null && permission.allowed() && !printer.on(), () -> { onClose(); excavate = true; }))
 			.row(b(1, "part", has && (p.partA != null || cornerA != null && cornerB != null), () -> { boolean on = placement.partA != null; placement.partA = on ? null : cornerA; placement.partB = on ? null : cornerB; changed(); }, has && p.partA != null ? "area" : "all"));
 		Feel q = printer.feel; Cell slips = b(1, "mistakes", true, () -> q.mistakes(!q.mistakes()), q.mistakes() ? "on" : "off");
 		group("g.speed").row(profile(Feel.Profile.CALM), profile(Feel.Profile.NORMAL), profile(Feel.Profile.FAST), profile(Feel.Profile.OWN))

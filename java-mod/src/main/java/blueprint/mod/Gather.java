@@ -485,12 +485,16 @@ final class Gather {
 		}
 		return false;
 	}
+	private boolean waitFor(Item out,int before){for(int t=0;t<20&&j.count(out)<=before;t++)j.tick();return j.count(out)>before;}
 	boolean craft1(Item in,Item out,int[] slots){
 		int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
 		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
 		var m=j.mc.player.inventoryMenu;
 		try{
 			if(!m.getCarried().isEmpty())return false;
+			for(int s=1;s<=4;s++)if(!m.getSlot(s).getItem().isEmpty())return false;
+			// the recipe book fills the small grid itself, as a player's click on the recipe does; by hand only when that fails
+			if(j.survival!=null&&j.survival.placeByBook(m,out,false,Survival.BOOK_BAG)){j.bagClick(0,0,ContainerInput.QUICK_MOVE);return j.count(out)>before||waitFor(out,before);}
 			for(int s=1;s<=4;s++)if(!m.getSlot(s).getItem().isEmpty())return false;
 			int src=Printer.Job.place(i);
 			if(!m.getSlot(src).getItem().is(in))return false;

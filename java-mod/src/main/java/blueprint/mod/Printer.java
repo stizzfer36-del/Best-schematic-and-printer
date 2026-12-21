@@ -60,6 +60,8 @@ public final class Printer {
 	BlockPos perch;
 	/** Build free-hanging decks by leaning out over the edge, crouched. Off: from pillars and temporary blocks. */
 	public boolean bridges = true;
+	/** Natural ground where a thing goes is dug out before the thing is built. Off: such blocks are left alone and reported. */
+	public boolean digFirst = true;
 	private BlockPos base, inside; private Placement baseFor; final Set<BlockPos> stairs = new LinkedHashSet<>();
 	private final Permission permission;
 	private final Path log;
@@ -123,6 +125,12 @@ public final class Printer {
 		if (on() || !Gather.ready()) return false;
 		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return j.gather.clear(); };
 		boolean ok = start(null,true); if (!ok) errand = null; return ok;
+	}
+	/** Digs out the box between Point 1 and Point 2: everything natural in it, top down, from as few stances as it can (Excavate). */
+	public boolean excavate() {
+		BlockPos a = BlueprintMod.cornerA, b = BlueprintMod.cornerB; if (on() || a == null || b == null) return false;
+		errand = j -> { j.shopping = false; j.caring = false; j.home = j.feet(); return new Excavate(j).box(a, b); };
+		boolean ok = start(null, true); if (!ok) errand = null; return ok;
 	}
 	public boolean start(Placement pl) { errand = null; return start(pl, false); }
 	/** Set by Shop. */ Shop shop; private java.util.function.Function<Job, String> errand; boolean shopping() { return job != null && job.shopping; }
@@ -230,6 +238,24 @@ public final class Printer {
 			for (Things.Thing t : things.order) note("thing", t.cells.getFirst(), (t.number + 1) + " of " + things.order.size() + ": " + t + ", group " + t.group);
 		}
 		boolean wall(BlockPos p) { return things != null && things.of.get(p).kind == Things.Kind.WALL; }
+		final Set<Things.Thing> dugOut = new HashSet<>(); boolean dugRest; Map<Things.Thing, List<BlockPos>> airOf;
+		/** Natural ground where the next thing goes (its blocks, and the blueprint's air inside its box) is dug out first, the whole thing at once. all: also what is left anywhere. True: something came out. */
+		boolean clearAhead(boolean all) {
+			if (!digFirst || pl == null || aloft || deck != null || raised > 0 || !sent.isEmpty()) return false; // only from the ground, with nothing on the way
+			if (airOf == null) { airOf = new HashMap<>(); int n = 0; // the blueprint's air where the world has a block: the few cells that matter, sorted to the thing whose box holds them
+				for (BlockPos p : pl.air) { if ((++n & 4095) == 0) breathe(); if (pl.visible.containsKey(p) || !level.hasChunkAt(p) || level.getBlockState(p).isAir()) continue; Things.Thing in = null;
+					if (things != null) for (Things.Thing t : things.order) if (p.getX() >= t.low.getX() && p.getX() <= t.high.getX() && p.getY() >= t.low.getY() && p.getY() <= t.high.getY() && p.getZ() >= t.low.getZ() && p.getZ() <= t.high.getZ()) { in = t; break; }
+					if (in != null) airOf.computeIfAbsent(in, k -> new ArrayList<>()).add(p); else airOf.computeIfAbsent(null, k -> new ArrayList<>()).add(p); }
+			}
+			List<BlockPos> cells = new ArrayList<>(); String what;
+			Things.Thing next = null; if (things != null) { int upTo = all ? Integer.MAX_VALUE : current == null ? 0 : current.number + 1; for (Things.Thing t : things.order) if (t.number <= upTo && !dugOut.contains(t)) { next = t; break; } }
+			if (next != null) { dugOut.add(next); cells.addAll(next.cells); cells.addAll(airOf.getOrDefault(next, List.of())); what = "ground for " + (next.number + 1) + " of " + things.order.size() + ": " + next.kind.name().toLowerCase(Locale.ROOT); }
+			else if (things == null || all) { if (dugRest) return false; dugRest = true; if (things == null) cells.addAll(want.keySet()); cells.addAll(airOf.getOrDefault(null, List.of())); if (things == null) for (List<BlockPos> l : airOf.values()) cells.addAll(l); what = "ground in the way of the build"; }
+			else return false;
+			Excavate x = new Excavate(this); int n = x.ground(cells, what); if (n == 0) return false;
+			for (BlockPos p : x.dug) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+			return true;
+		}
 		Things.Thing only; boolean byHelp;
 		/** What was begun is finished first, with a jump or temporary blocks if need be, before the next thing is started. */
 		BlockPos finish(java.util.function.Supplier<BlockPos> plain, java.util.function.Supplier<BlockPos> help) {
@@ -1158,7 +1184,7 @@ public final class Printer {
 			for (BlockPos p : want.keySet()) rows.computeIfAbsent(p.getY() - (upward(want.get(p)) ? 1 : 0), k -> new ArrayList<>()).add(p);
 			int floor = Integer.MIN_VALUE;
 			creative(); while (shortOf == null || creative() || supply.fetch() || !mc.player.isCreative() && gather.fetch() || shop != null && shop.fetch(this)) {
-				confirm(); eat(); restock(); supply.topUp(); say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
+				confirm(); eat(); restock(); supply.topUp(); if (clearAhead(false)) continue; say("choose", "the next block"); BlockPos t = aloft && deck == null ? upHere() : null; if (aloft && deck == null && t == null) { downFromHere("nothing near is cheaper from up here: " + upWhy); continue; } if (t == null) t = early(); if (t == null) t = leftOver(); if (t == null) t = finish(() -> next(false, false, false), () -> next(true, false, false)); else byHelp = false; boolean helped = t != null && byHelp;
 				if (t == null && !kept.isEmpty()) { // perhaps they are in the way now: without them everything near gets one more chance, but only when something was built since the last time
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
 				}
@@ -1172,6 +1198,7 @@ public final class Printer {
 					List<BlockPos> own = temporary.stream().filter(p -> want.containsKey(p) && ours(level.getBlockState(p)) && !want.get(p).is(HELPER)).toList(); if (!own.isEmpty()) { cleanup(own); for (BlockPos p : own) { tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); } continue; }
 				}
 				if (t == null && tntTurn()) continue;
+				if (t == null && clearAhead(true)) continue; // something only ground stood in the way of
 				if (t == null) break; if (dropKept(t)) continue; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.source(w)) { long b = System.nanoTime(); ok = pour(t); inWater += System.nanoTime() - b; } else

@@ -51,6 +51,7 @@ final class Pick {
 	/** Blocks of rock the pickaxes in the bag are still good for. Some are kept for the way home. */
 	int left() { int n = 0; BlockState d = Blocks.DEEPSLATE.defaultBlockState(); for (ItemStack t : j.bag()) if (t.is(ItemTags.PICKAXES) && !Care.worn(t) && t.isCorrectToolForDrops(d)) n += t.isDamageableItem() ? t.getMaxDamage() - t.getDamageValue() : 9999; return n; }
 	private final Map<Block, Integer> cost = new IdentityHashMap<>(); private long costAt = -999;
+	/** The tools changed (one wore out, a new one was made): costs are worked out again. */ void forget() { cost.clear(); }
 	/** Ticks for this block with the best tool in the bag; a very large number when it cannot or may not be broken. */
 	int ticks(BlockState b) {
 		if (j.age - costAt > 600) { cost.clear(); costAt = j.age; }
@@ -98,7 +99,7 @@ final class Pick {
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
 				}
 				if (j.level.getBlockState(p).getBlock() == b.getBlock()) return no(Printer.name(b) + " did not break");
-				brokeAt = j.age; broken++; dug.add(p.immutable()); s.touch(p); s.into(j.mc, p);
+				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); s.touch(p); s.into(j.mc, p);
 				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; j.release(attack); j.tick(); s.touch(p); }
 			}
 			return no("it keeps falling in");
@@ -145,10 +146,22 @@ final class Pick {
 		}
 		return no("no place for a torch");
 	}
-	/** Torches from the coal and sticks in the bag. */
+	/** A crafting table into the wall beside the feet, so that it stands in nobody's way: a niche is dug for it first. */
+	boolean table(Direction going) {
+		for (Direction d : new Direction[]{going.getClockWise(), going.getCounterClockWise()}) {
+			BlockPos c = j.feet().relative(d); if (felt(c) && !cut(c)) continue; if (!j.level.getBlockState(c).isAir()) continue; if (leak(c) != null) { put(c); continue; }
+			int i = j.find(x -> x.is(Items.CRAFTING_TABLE)); if (i < 0) return no("no crafting table"); if (set(c, i, Blocks.CRAFTING_TABLE.defaultBlockState())) return true;
+		}
+		return no("no place for a crafting table");
+	}
+	/** Torches from the coal and sticks in the bag: enough for about 16, not every coal and stick it carries (sticks are kept for a new pickaxe). */
 	boolean craftTorches() {
-		int coal = j.find(x -> x.is(Items.COAL) || x.is(Items.CHARCOAL)), stick = j.find(x -> x.is(Items.STICK)); if (coal < 0 || stick < 0 || j.bag().stream().noneMatch(ItemStack::isEmpty) || !j.openBag("make torches")) return false; int had = j.count(Items.TORCH);
-		try { var m = j.mc.player.inventoryMenu; if (!m.getCarried().isEmpty()) return false; int a = Printer.Job.place(coal), b = Printer.Job.place(stick); j.bagClick(a, 0, ContainerInput.PICKUP); j.bagClick(1, 0, ContainerInput.PICKUP); j.bagClick(b, 0, ContainerInput.PICKUP); j.bagClick(3, 0, ContainerInput.PICKUP);
+		int coal = j.find(x -> x.is(Items.COAL) || x.is(Items.CHARCOAL)), stick = j.find(x -> x.is(Items.STICK)); if (coal < 0 || stick < 0 || j.bag().stream().noneMatch(ItemStack::isEmpty)) return false; int had = j.count(Items.TORCH);
+		int n = Math.max(1, Math.min(Math.min(j.bag().get(coal).getCount(), j.bag().get(stick).getCount()), (16 - had + 3) / 4)); if (!j.openBag("make torches")) return false;
+		try { var m = j.mc.player.inventoryMenu; if (!m.getCarried().isEmpty()) return false; int a = Printer.Job.place(coal), b = Printer.Job.place(stick);
+			// one at a time with the right button, the rest back where it was: the result is then n crafts, 4n torches
+			j.bagClick(a, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(1, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(a, 0, ContainerInput.PICKUP);
+			j.bagClick(b, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(3, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(b, 0, ContainerInput.PICKUP);
 			for (int t = 0; t < 20 && !m.getSlot(0).getItem().is(Items.TORCH); t++) j.tick(); if (m.getSlot(0).getItem().is(Items.TORCH)) j.bagClick(0, 0, ContainerInput.QUICK_MOVE); j.bagClick(1, 0, ContainerInput.QUICK_MOVE); j.bagClick(3, 0, ContainerInput.QUICK_MOVE);
 		} finally { if (!j.dead) j.closeBag(); }
 		j.ticks(3); return j.count(Items.TORCH) > had;

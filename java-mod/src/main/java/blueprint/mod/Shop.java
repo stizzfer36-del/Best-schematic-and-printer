@@ -65,6 +65,11 @@ public final class Shop {
 	private JsonObject build(boolean make) {
 		open(); Placement p = BlueprintMod.placement; if (server.isEmpty() || p == null) return null; String k = p.file.getFileName() + " at " + p.origin.toShortString(); if (!file.has("builds")) { if (!make) return null; file.add("builds", new JsonObject()); } JsonObject all = file.getAsJsonObject("builds"); if (!all.has(k)) { if (!make) return null; all.add(k, new JsonObject()); } return all.getAsJsonObject(k);
 	}
+	/** Paying in the auction house only in his own single-player world, a LAN world, or where the server told this client that he is an operator. Elsewhere it may search, sort and read prices, and lists the cheapest for him. Asked before every paying click there. */
+	static String paying() {
+		Minecraft mc = Minecraft.getInstance(); if (mc.level == null || mc.player == null || mc.getConnection() == null) return "no world is open"; if (mc.getSingleplayerServer() != null) return null; var s = mc.getCurrentServer(); if (s != null && s.isLan()) return null;
+		return mc.player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) ? null : "paying there only in single-player, a LAN world, or where you are an operator";
+	}
 	/** Null when it may buy here, otherwise why not. */
 	public String why() { if (!on()) return "the shop is switched off"; if (!BlueprintMod.permission.allowed()) return "the Printer is not allowed here"; return null; }
 	public List<String> learned() { open(); return known.told(); } Known known() { open(); return known; } Shopper shopper() { return shopper; } ShopHands hands() { return hands; }
@@ -95,22 +100,22 @@ public final class Shop {
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
 	private void end() { hearing = false; hands.j = null; if (known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
 	private String looking(Printer.Job j) {
-		begin(j); shopper = new Shopper(hands, known, purse()); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> outstanding(o.id(), o.n()); shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
+		begin(j); shopper = new Shopper(hands, known, purse()); shopper.highest = highest(); shopper.gate = this::why; shopper.payGate = Shop::paying; shopper.ordering = orders(); shopper.ordered = o -> outstanding(o.id(), o.n()); shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
 	}
 	private String buying(Printer.Job j, List<Shopper.Wish> w) {
-		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); return l.getFirst().toLowerCase(Locale.ROOT); }
+		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
 		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
 	}
 	/** While building: something ran out. Only inside the same limit. True when some came. */
 	boolean fetch(Printer.Job j) {
 		Item i = j.shortOf; if (i == null) return false; if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; String id = BuiltInRegistries.ITEM.getKey(i).toString(); int had = j.count(i); j.settleSent(); j.releaseAll(); boolean cared = j.caring; begin(j); j.caring = j.shopping = true;
-		try { Shopper s = new Shopper(hands, known, purse()); s.highest = highest(); s.gate = this::why; collect(s); List<Shopper.Wish> w = new ArrayList<>(missing()); w.removeIf(x -> !x.id().equals(id)); if (!w.isEmpty()) { s.list(w); s.buy(w); } else if (j.count(i) <= had) s.problems.add(name(id) + " is ordered and has not come yet"); s.problems.forEach(p -> printer.problems.add("shop: " + p)); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = cared; j.shopping = false; end(); } if (j.count(i) <= had) return false; j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
+		try { Shopper s = new Shopper(hands, known, purse()); s.highest = highest(); s.gate = this::why; s.payGate = Shop::paying; collect(s); List<Shopper.Wish> w = new ArrayList<>(missing()); w.removeIf(x -> !x.id().equals(id)); if (!w.isEmpty()) { s.list(w); s.buy(w); } else if (j.count(i) <= had) s.problems.add(name(id) + " is ordered and has not come yet"); s.problems.forEach(p -> printer.problems.add("shop: " + p)); s.held.forEach(p -> printer.problems.add("shop: " + p.trim())); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = cared; j.shopping = false; end(); } if (j.count(i) <= had) return false; j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
 	}
 	private static String name(String id) { return new ItemStack(BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(id))).getHoverName().getString(); }
 	private List<String> text(List<Shopper.Wish> w) {
 		List<String> l = new ArrayList<>(); double all = 0; for (Shopper.Line x : list) { all += x.cost(); l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest()))); }
 		for (Orders.Order o : shopper.orders) { all += o.total(); l.add("  order: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each, " + Shopper.money(o.total()) + " in advance"); } outstanding().forEach((i, n) -> l.add("  on its way: " + n + " " + name(i)));
-		l.addFirst("For sale now, altogether " + Shopper.money(all) + ". Your limit: " + Shopper.money(limit()) + ", spent " + Shopper.money(spent())); shopper.problems.forEach(p -> l.add("! " + p)); return l;
+		l.addFirst("For sale now, altogether " + Shopper.money(all) + ". Your limit: " + Shopper.money(limit()) + ", spent " + Shopper.money(spent())); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); return l;
 	}
 
 	// ---- the log: everything with its reason, at once ----
@@ -123,8 +128,15 @@ public final class Shop {
 	public boolean showing() { return teacher != null; }
 	/** Watches the player buy one thing himself. Does nothing on its own meanwhile. */
 	public void showing(boolean yes) {
-		open(); if (!yes) { if (teacher != null) { teacher = null; hearing = false; } return; } if (why() != null || printer.on()) { answer = List.of("Not possible: " + (why() != null ? why() : "the Printer is on")); return; } hands.j = null; hands.fresh(); hearing = true; teacher = new Teacher(hands, known); answer = List.of("Close this and buy one cheap thing yourself, from the first command on. I only watch.");
+		if (!yes && teacher != null) keep(teacher); open(); if (!yes) { if (teacher != null) { teacher = null; hearing = false; } return; } if (why() != null || printer.on()) { answer = List.of("Not possible: " + (why() != null ? why() : "the Printer is on")); return; } hands.j = null; hands.fresh(); hearing = true; teacher = new Teacher(hands, known); answer = List.of("Close this and buy one cheap thing yourself, from the first command on. I only watch.");
 	}
+
+	/** Everything he did while it watched goes into the file of this server, the last five times. */
+	private void keep(Teacher t) {
+		if (t.log().isEmpty() || server.isEmpty()) return; JsonArray all = file.has("watched") && file.get("watched").isJsonArray() ? file.getAsJsonArray("watched") : new JsonArray(); JsonObject o = new JsonObject(); o.addProperty("at", java.time.Instant.now().toString()); o.addProperty("learned", t.learned()); o.addProperty("inputs", t.log().size()); o.add("log", t.log().deepCopy()); all.add(o); while (all.size() > 5) all.remove(0); file.add("watched", all);
+		try { save(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); }
+	}
+	/** The screen whose opening and closing was last written down; a screen is set up again when the window changes size. */ private Screen seenOpen, seenShut;
 
 	// ---- which screens are its own ----
 	/** A screen the server opened because of what the shopping did. The player's own ones are not: they stop it. */
@@ -135,12 +147,14 @@ public final class Shop {
 		ClientSendMessageEvents.COMMAND.register(c -> { if (teacher != null) teacher.command(c); }); ClientSendMessageEvents.CHAT.register(c -> { if (teacher != null) teacher.type(c); });
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !printer.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while the shop was open"));
-			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT ? 1 : 2); } } return true; });
+			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> { if (printer.interrupt(s, "the mouse was clicked while the shop was open")) return false; if (teacher != null) { View v = hands.look(); int at = hands.under(s, e.x(), e.y()); if (at >= 0) { if (s instanceof DialogScreen<?>) v.fields().forEach(f -> teacher.set(f.label(), f.value())); teacher.click(v, at, e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT ? 1 : 2, mc.hasShiftDown()); } } return true; });
 			if (screen instanceof AbstractSignEditScreen g) ScreenEvents.remove(screen).register(s -> { if (teacher != null) teacher.type(hands.sign(g)); });
+			if (teacher != null && screen != seenOpen) { seenOpen = screen; teacher.opened(screen.getTitle().getString(), screen.getClass().getSimpleName()); }
+			String title = screen.getTitle().getString(); ScreenEvents.remove(screen).register(s -> { if (teacher != null && s != seenShut) { seenShut = s; teacher.closed(title); } });
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			if (mc.player == null || mc.level == null) { showing(false); return; }
-			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
+			if (teacher != null) { if (why() != null) showing(false); else { teacher.tick(); if (teacher.learned()) { int n = teacher.log().size(); keep(teacher); teacher = null; hearing = false; List<String> l = new ArrayList<>(List.of("Understood. This is what I learned:")); l.addAll(known.told()); l.add("Every input you made while I watched (" + n + ") is kept in the shop file of this server"); answer = l; save(); mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Blueprint Mod: understood how to buy here")); } } }
 			if (next != null && mc.gui.screen() == null) { Runnable r = next; next = null; r.run(); if (!printer.on() && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 			if (back && !printer.on()) { back = false; if (mc.gui.screen() == null && !answer.isEmpty()) { MenuScreen.say(answer); mc.gui.setScreen(new MenuScreen()); } }
 		});

@@ -1,5 +1,13 @@
 # Versions
 
+## Unreleased (not compiled yet) for Minecraft 26.4.1
+
+- Printer digs first: natural ground where an object needs another block or air is dug out before that object is built. Made blocks, block entities and blocks next to water, lava or loose sand stay.
+- Dig out 1-2: a menu button next to Point 1 and Point 2 digs the box between them, top down in bands of 3 layers, from as few standing places as it can, best tool per block, drops picked up in batches. It refuses a box with lava in it.
+- Crafting clicks the recipe in the game's recipe book and lets the game fill the grid (crafting table, the 2x2 grid in the bag and the furnace), also on servers. It puts items in by hand only when the book fails.
+- Mining: makes room in a full bag (joins half stacks, throws out rock it dug itself), torches no longer use up every stick and coal, a new pickaxe is made from the bag when the old one wears out, it stops when no pickaxe left can mine the ore, and it walks to drops at once.
+- Shop: /ah <item>, sorts cheapest first, reads prices and the balance. It pays there only in single-player, LAN or as an operator; elsewhere it lists the 5 cheapest offers for you. Watch me buy records every command, click and screen, not only the purchase.
+
 ## 0.8.5 (2026-12-20) for Minecraft 26.4.1
 
 - Gathering works in batches: it keeps attack down across a group of blocks, aims the next block while the current one breaks, collects the drops together, and prefers exposed blocks it can reach from where it stands.

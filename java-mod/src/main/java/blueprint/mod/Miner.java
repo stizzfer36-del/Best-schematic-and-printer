@@ -35,7 +35,7 @@ final class Miner {
 
 	// ---- the whole trip ----
 	String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); String end;
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); String end;
 		try { ready(); lastHome = home; if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); }
 		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
 		on = false; return summary() + ": " + end;
@@ -45,8 +45,9 @@ final class Miner {
 	String summary() { StringBuilder b = new StringBuilder("Mined"); boolean any = false; for (Ore o : Ore.values()) if (got(o) > 0) { b.append(any ? ", " : " ").append(got(o)).append(' ').append(new ItemStack(o.drop).getHoverName().getString().toLowerCase(Locale.ROOT)); any = true; } return any ? b.toString() : "Nothing found"; }
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
-		BlockState ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
-		if (j.count(Items.TORCH) < 16) pick.craftTorches(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
+		ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
+		if (free() < 4) empty(); // whatever the bag holds: half stacks joined and marked junk out before the free slots are counted
+		if (j.count(Items.TORCH) < 16) pick.craftTorches(); if (pick.tool(ore) < 0) newPick(); var miss = Ready.off ? List.<String>of() : Ready.missing(j, Ready.Trip.UNDERGROUND, target, null, false); if (!miss.isEmpty()) { String m = "Not ready to go mining. Missing: " + String.join(", ", miss); Ready.tell(j, m); throw new Home(m); }
 		if (pick.tool(ore) < 0) throw new Home("needs a pickaxe that can mine " + target.key() + " and is not worn out"); if (j.count(Items.TORCH) < 8) pick.craftTorches(); if (j.count(Items.TORCH) == 0) throw new Home("needs torches, or coal and sticks: without light nothing can be seen down there");
 	}
 
@@ -60,14 +61,39 @@ final class Miner {
 	void chores() {
 		if (busy) return; busy = true; try {
 			j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount) throw new Home("enough " + target.key());
-			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2) throw new Home("the pickaxe is worn out"); if (p.getFoodData().getFoodLevel() <= 6) throw new Home("hungry, and nothing to eat"); if (p.getHealth() <= 7) throw new Home("health is low");
-			if (j.count(Items.TORCH) == 0 && !pick.craftTorches()) throw new Home("out of torches"); if (j.bag().stream().filter(ItemStack::isEmpty).count() < 2 && !empty()) throw new Home("the bag is full");
+			if (p.getFoodData().getFoodLevel() <= 6) throw new Home("hungry, and nothing to eat"); if (p.getHealth() <= 7) throw new Home("health is low");
+			if (j.count(Items.TORCH) == 0 && !pick.craftTorches()) throw new Home("out of torches"); if (free() < 2 && !empty()) throw new Home("the bag is full");
+			// a pickaxe that wore out or broke: a spare is taken by Pick.tool by itself; with none left, a new one from the bag, else home
+			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 && !newPick()) throw new Home("the pickaxe is worn out");
+			if (ore != null && pick.tool(ore) < 0 && !newPick()) throw new Home("no pickaxe left that can mine " + target.key() + " (the one that could is worn out or broken)");
 		} finally { busy = false; }
 	}
-	/** Throws out what the player marked as junk, nothing else, and keeps one stack to shut holes with. */
+	/** Rock that piles up in the bag while it digs. */
+	static final List<Item> RUBBLE = new ArrayList<>(Pick.PLUGS); static { RUBBLE.add(Items.GRAVEL); }
+	/** How much of each the player had when the trip began: that much always stays. */ private final Map<Item, Integer> rock0 = new HashMap<>(); private BlockState ore;
+	int free() { return (int) j.bag().stream().filter(ItemStack::isEmpty).count(); }
+	/** Makes room: joins half stacks, throws out what the player marked as junk and the rock it dug up itself on this trip. What the player brought stays, and one stack to shut holes with. */
 	private boolean empty() {
-		var c = BlueprintMod.care; int keep = pick.plug(); List<Integer> out = new ArrayList<>(); var l = j.bag(); for (int i = 0; i < l.size(); i++) if (i != keep && c.isJunk(l.get(i))) out.add(i); if (out.isEmpty() || !j.openBag("throw out what is marked as junk")) return false;
-		for (int i : out) j.bagClick(Printer.Job.place(i), 1, net.minecraft.world.inventory.ContainerInput.THROW); j.closeBag(); return j.bag().stream().filter(ItemStack::isEmpty).count() >= 2;
+		var c = BlueprintMod.care; int keep = pick.plug(); List<Integer> out = new ArrayList<>(); var l = j.bag(); Map<Item, Integer> left = new HashMap<>();
+		for (int i = 0; i < l.size(); i++) { ItemStack t = l.get(i); if (i == keep || t.isEmpty()) continue; Integer mine = rock0.get(t.getItem()); int now = left.computeIfAbsent(t.getItem(), j::count); if (c.isJunk(t)) out.add(i); else if (mine != null && now - t.getCount() >= mine) { out.add(i); left.put(t.getItem(), now - t.getCount()); } }
+		if (out.isEmpty() && j.halves() == 0) return false; if (!out.isEmpty()) j.turn(heading.getOpposite().toYRot(), -30, 40, 3); // thrown back the way it came, not into the tunnel ahead
+		if (!j.openBag("make room: half stacks joined, junk and dug rock out")) return false;
+		for (int i : out) j.bagClick(Printer.Job.place(i), 1, net.minecraft.world.inventory.ContainerInput.THROW);
+		for (int i = l.size() - 1; i > 0; i--) for (int k = 0; k < i; k++) { ItemStack a = l.get(i), b = l.get(k); if (a.isEmpty() || a.getCount() >= a.getMaxStackSize()) break; if (b.isEmpty() || b.getCount() >= b.getMaxStackSize() || !ItemStack.isSameItemSameComponents(a, b)) continue; j.bagClick(Printer.Job.place(i), 0, net.minecraft.world.inventory.ContainerInput.PICKUP); j.bagClick(Printer.Job.place(k), 0, net.minecraft.world.inventory.ContainerInput.PICKUP); if (!j.mc.player.inventoryMenu.getCarried().isEmpty()) j.bagClick(Printer.Job.place(i), 0, net.minecraft.world.inventory.ContainerInput.PICKUP); }
+		j.closeBag(); j.say("made room", out.size() + " stacks out, " + free() + " slots free"); return free() >= 2;
+	}
+	/** A new pickaxe made where it stands, only from what is in the bag: sticks, planks or logs, and three cobblestone or cobbled deepslate (iron ingots only when the ore needs iron). Never a trip for wood or iron from down here. True when the bag then holds a pickaxe for the ore. */
+	private boolean newPick() {
+		if (ore == null || homing) return false; Item head = null, made = null;
+		for (Item h : new Item[]{Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.IRON_INGOT}) { /* stone when stone will do: the player's iron only for ore that needs it */ Item r = h == Items.IRON_INGOT ? Items.IRON_PICKAXE : Items.STONE_PICKAXE; if (j.count(h) >= 3 && new ItemStack(r).isCorrectToolForDrops(ore)) { head = h; made = r; break; } }
+		if (head == null) return false; BlockPos f = j.feet(); boolean table = false; for (BlockPos q : BlockPos.betweenClosed(f.offset(-4, -2, -4), f.offset(4, 2, 4))) if (j.level.getBlockState(q).is(Blocks.CRAFTING_TABLE)) { table = true; break; }
+		int need = (table || j.count(Items.CRAFTING_TABLE) > 0 ? 0 : 4) + (j.count(Items.STICK) >= 2 ? 0 : 2); Item planks = null; for (ItemStack t : j.bag()) if (t.is(net.minecraft.tags.ItemTags.PLANKS) && (planks == null || j.count(t.getItem()) > j.count(planks))) planks = t.getItem();
+		if (need > 0 && (planks == null || j.count(planks) < need)) { int i = j.find(x -> x.is(net.minecraft.tags.ItemTags.LOGS)); Item log = i < 0 ? null : j.bag().get(i).getItem(), pl = log == null ? null : j.gather.planks(log); for (int n = 0; pl != null && n < 2 && j.count(pl) < need; n++) if (!j.gather.craft(log, pl, new int[]{1})) break; if (pl != null && j.count(pl) >= need) planks = pl; }
+		if (need > 0 && (planks == null || j.count(planks) < need)) return false; j.releaseAll(); j.say("make", "a new " + new ItemStack(made).getHoverName().getString() + " here, from what is in the bag");
+		if (j.count(Items.STICK) < 2 && !j.gather.craft(planks, Items.STICK, new int[]{1, 3})) return false;
+		if (!table && j.count(Items.CRAFTING_TABLE) == 0 && !j.gather.craft(planks, Items.CRAFTING_TABLE, new int[]{1, 2, 3, 4})) return false;
+		if (!table && home.distManhattan(f) > 8) pick.table(heading); // in a niche in the wall, out of the tunnel's way; otherwise Survival sets it down itself
+		boolean ok = j.survival.recipe(made, head, head, head, null, Items.STICK, null, null, Items.STICK); pick.forget(); if (!ok) pick.no("could not make a new pickaxe"); return pick.tool(ore) >= 0;
 	}
 	int light(BlockPos p) { return Math.max(j.level.getBrightness(LightLayer.BLOCK, p), j.level.getBrightness(LightLayer.SKY, p) - (j.level.isDarkOutside() ? 11 : 0)); }
 	private Direction heading = Direction.NORTH;
@@ -199,7 +225,7 @@ final class Miner {
 	private void pickUp(BlockPos p, Item it) {
 		for (int n = 0; n < 12 && lying(p, it).isEmpty(); n++) j.tick(); int have = j.count(it);
 		for (int n = 0; n < 4; n++) {
-			for (int t = 0; t < 14 && !lying(p, it).isEmpty(); t++) j.tick(); var l = lying(p, it); if (l.isEmpty()) return; ItemEntity e = l.getFirst(); BlockPos at = e.blockPosition(); int near = n > 1 ? 0 : 1;
+			for (int t = 0; t < 14 && !lying(p, it).isEmpty() && lying(p, it).getFirst().distanceTo(j.mc.player) < 2; t++) j.tick(); var l = lying(p, it); /* a drop out of reach: walk to it at once, no standing about */ if (l.isEmpty()) return; ItemEntity e = l.getFirst(); BlockPos at = e.blockPosition(); int near = n > 1 ? 0 : 1;
 			List<BlockPos> way = shaft.find(j.feet(), c -> Math.abs(c.getX() - at.getX()) + Math.abs(c.getZ() - at.getZ()) <= near && at.getY() - c.getY() >= 0 && at.getY() - c.getY() <= 2, Shaft.to(at), true, 1500, 250); if (way == null) return; if (way.size() > 1 && !follow(way)) return; j.ticks(4);
 		}
 	}
