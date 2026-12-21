@@ -156,6 +156,37 @@ public final class Acquire {
 		return s.times.gather(id, n);
 	}
 
+	/**
+	 * What to look up prices for. What would not be bought at any price is left out: looking takes time too. Also the ingredients that cannot be got by hand, for they may be cheaper than the finished thing; at most extra of these, the ones that are needed most.
+	 */
+	public static Map<String, Integer> asks(Scene s, int extra) {
+		Map<String, Integer> l = new LinkedHashMap<>(), parts = new TreeMap<>();
+		Scene plain = new Scene(); // only the questions what is made of what and what it can do by itself
+		plain.making = s.making;
+		plain.times = s.times;
+		plain.cannot = s.cannot;
+		Acquire a = new Acquire(plain);
+		s.missing.forEach((id, n) -> {
+			if (n == null || n <= 0) return;
+			if (!s.blocked.contains(id) && (s.rate > 0 || !a.byHand(id))) l.put(id, n);
+			if (!a.byHand(id) && !s.cannot.contains(id) && !s.uncraftable.contains(id)) a.leaves(id, n, parts, new ArrayDeque<>());
+		});
+		parts.replaceAll((id, n) -> n - s.stock.getOrDefault(id, 0));
+		parts.entrySet().stream().filter(e -> e.getValue() > 0 && !s.blocked.contains(e.getKey()) && !s.missing.containsKey(e.getKey()))
+			.sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).limit(Math.max(0, extra)).forEach(e -> l.put(e.getKey(), e.getValue()));
+		return l;
+	}
+	/** Two steps down: what a thing is made of, and what that is made of. */
+	private void leaves(String id, int n, Map<String, Integer> to, Deque<String> path) {
+		if (path.size() >= 2 || path.contains(id)) return;
+		path.push(id);
+		for (Making.Way w : s.making.ways(id)) {
+			int sets = (int) Math.min(Depth.MOST, (n + (long) w.yield() - 1) / w.yield());
+			for (var e : w.in().entrySet()) if (!byHand(e.getKey())) { int k = (int) Math.min(Depth.MOST, (long) sets * e.getValue()); to.merge(e.getKey(), k, (x, y) -> Math.min(Depth.MOST, x + y)); leaves(e.getKey(), k, to, path); }
+		}
+		path.pop();
+	}
+
 	// ---- making and gathering ----
 	/** Prices of getting 0 to n pieces another way than buying them, from some points in between. */
 	private record Curve(int n, int[] at, double[] cost) {

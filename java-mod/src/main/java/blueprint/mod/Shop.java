@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.market.*;
 import blueprint.mod.shop.*;
 import com.google.gson.*;
 import java.nio.file.*;
@@ -72,6 +73,29 @@ public final class Shop {
 
 	/** Only for tests: this is missing, whatever the blueprint says. */ List<Shopper.Wish> pretend; /** Only for tests: no order is on its way. */ void noOrders() { JsonObject b = build(true); if (b != null) { b.remove("ordered"); save(); } }
 
+	// ---- the book, and what others may know ----
+	private int booked;
+	/** Every purchase goes into the book the moment it is counted. job: what it was for; the same job can be asked for later. */
+	private Shopper booking(Shopper s, String job) {
+		s.till = (id, n, cost, seen) -> Mind.ledger.add(System.currentTimeMillis(), n > 0 ? Ledger.Kind.BUY : Ledger.Kind.LOSS, id, n, -cost, "shop-" + System.currentTimeMillis() + "-" + ++booked, job, 0, n > 0 ? seen ? "" : "price not seen to go, the worst case" : "paid for, nothing came");
+		return s;
+	}
+	private static void balance(Double v) { if (v != null) Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BALANCE, "", 0, v, "", "", 0, "read by the shop"); }
+	/** How the last purchase of a workflow ended. spent: worst case where it was not seen. trouble: why it stopped, or empty. */
+	record Report(String job, Map<String, Integer> got, double spent, Double before, Double after, String trouble) {}
+	private volatile Report report; /** Null while the purchase of this job has not ended, or never began. */ Report report(String job) { Report r = report; return r != null && r.job.equals(job) ? r : null; }
+	/** What the last look of a workflow found of this thing; null when it was not looked for. */
+	Quote quote(String id) {
+		Shopper s = shopper; Shopper.Seen w = s == null || !shopperFor.equals("remote:" + server) ? null : s.looked(id); if (w == null) return null;
+		return new Quote(id, s.shown(id).stream().map(x -> new Lot(x.count(), x.price(), x.shelf(), x.stock())).toList(), s.lookedAt, w.pages(), w.end(), w.cheapest(), s.each());
+	}
+	/** Looks through the places where a shop keeps what it could not hand over, and takes what was paid for. Costs nothing. */
+	boolean claim(String id, int n) {
+		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; } answer = List.of();
+		boolean ok = printer.errand(null, j -> { begin(j); try { Shopper s = new Shopper(hands, known, new Purse(0, 0)); s.gate = this::why; int came = s.collect(Map.of(id, n)).getOrDefault(id, 0); answer = List.of("Fetched " + came + " " + name(id)); return answer.getFirst(); } catch (Shopper.Halt e) { hands.leave(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); } });
+		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
+	}
+
 	// ---- the two buttons ----
 	/** What is missing for the visible part of the blueprint, less what he carries. */
 	private List<Shopper.Wish> missing() {
@@ -95,7 +119,7 @@ public final class Shop {
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
 	private void end() { hearing = false; hands.j = null; if (known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
 	private String looking(Printer.Job j) {
-		begin(j); shopper = new Shopper(hands, known, purse()); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> outstanding(o.id(), o.n()); shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
+		begin(j); shopper = booking(new Shopper(hands, known, purse()), "shop"); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> { outstanding(o.id(), o.n()); Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.ORDER, o.id(), o.n(), -o.total(), "", "shop", 0, "paid in advance, " + Shopper.money(o.price()) + " each"); }; shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
 	}
 	private String buying(Printer.Job j, List<Shopper.Wish> w) {
 		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
@@ -109,7 +133,7 @@ public final class Shop {
 			begin(j);
 			try {
 				Shopper s = new Shopper(hands, known, new Purse(0, 0)); shopper = s; s.gate = this::why;
-				Double b = s.readBalance(); answer = List.of(b == null ? "Balance not seen" : "Balance: " + Shopper.money(b)); write("balance", answer.getFirst()); return answer.getFirst();
+				Double b = s.readBalance(); balance(b); answer = List.of(b == null ? "Balance not seen" : "Balance: " + Shopper.money(b)); write("balance", answer.getFirst()); return answer.getFirst();
 			} catch (Shopper.Halt e) { hands.leave(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); }
 			finally { end(); }
 		});
@@ -119,12 +143,12 @@ public final class Shop {
 	public boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap) {
 		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
 		if (wishes.isEmpty()) { answer = List.of("No item to look for"); return false; }
-		answer = List.of(); list = List.of();
+		answer = List.of(); list = List.of(); shopperFor = ""; // what a look that ends early has seen is not a price list
 		boolean ok = printer.errand(null, j -> {
 			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0);
 			try {
-				Shopper s = new Shopper(hands, known, p); shopper = s; s.highest = Double.NaN; s.gate = this::why; s.ordering = false;
-				List<Shopper.Line> priced = s.list(wishes); list = priced; listed = System.currentTimeMillis(); shopperFor = "remote:" + server;
+				Shopper s = booking(new Shopper(hands, known, p), "remote"); shopper = s; s.highest = Double.NaN; s.gate = this::why; s.ordering = false;
+				List<Shopper.Line> priced = s.list(wishes); balance(s.balance); list = priced; listed = System.currentTimeMillis(); shopperFor = "remote:" + server;
 				l.add((s.balance == null ? "Balance not seen" : "Balance: " + Shopper.money(s.balance)) + ", order cap " + Shopper.money(cap) + ": cap covers " + s.fitTotal + " / " + s.needTotal + " items for about " + Shopper.money(s.fitCost));
 				for (Shopper.Line x : priced) l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest())));
 				if (buy) {
@@ -143,18 +167,19 @@ public final class Shop {
 		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
 	}
 	/** Buys from the lots of the last remote price scan, without browsing the market again unless a listing changed. */
-	public boolean remoteBuy(List<Shopper.Wish> wishes, double cap) {
+	public boolean remoteBuy(List<Shopper.Wish> wishes, double cap) { return remoteBuy(wishes, cap, "remote"); }
+	/** job: under this name it stands in the book, and report() tells how it ended. */
+	boolean remoteBuy(List<Shopper.Wish> wishes, double cap, String job) {
 		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
 		if (wishes.isEmpty()) { answer = List.of("No item to buy"); return false; }
-		answer = List.of();
-		Shopper cached = shopper; boolean reuse = cached != null && shopperFor.equals("remote:" + server);
+		answer = List.of(); report = null;
+		Shopper cached = shopper; boolean reuse = cached != null && shopperFor.equals("remote:" + server) && wishes.stream().allMatch(w -> cached.knows(w.id()));
 		boolean ok = printer.errand(null, j -> {
-			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0);
+			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0); Shopper s = reuse ? cached : new Shopper(hands, known, p); booking(s, job); String trouble = "";
 			try {
-				Shopper s;
-				if (reuse) { s = cached; s.purse(p); s.freshReport(); }
-				else { s = new Shopper(hands, known, p); shopper = s; s.highest = Double.NaN; s.list(wishes); }
 				s.gate = this::why; s.ordering = false;
+				if (reuse) { s.purse(p); s.freshReport(); s.before = s.after = null; }
+				else { shopper = s; shopperFor = ""; s.highest = Double.NaN; s.list(wishes); shopperFor = "remote:" + server; }
 				Map<String, Integer> left = s.buy(wishes);
 				l.add("Bought for " + Shopper.money(p.spent()) + ", " + Shopper.money(Math.max(0, cap - p.spent())) + " of the cap left");
 				s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
@@ -162,8 +187,8 @@ public final class Shop {
 				s.problems.forEach(pb -> l.add("! " + pb));
 				if (s.before != null) l.add("Balance: " + Shopper.money(s.before) + " before" + (s.after != null ? ", " + Shopper.money(s.after) + " after" : ""));
 				answer = List.copyOf(l); return l.getFirst().toLowerCase(Locale.ROOT);
-			} catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); answer = List.copyOf(l); return "shop: " + e.getMessage(); }
-			finally { end(); }
+			} catch (Shopper.Halt e) { hands.leave(); trouble = e.getMessage(); l.add("Stopped: " + trouble); answer = List.copyOf(l); return "shop: " + e.getMessage(); }
+			finally { if (!j.dead) { report = new Report(job, new TreeMap<>(s.got), p.spent(), s.before, s.after, trouble); balance(s.after); } end(); }
 		});
 		if (!ok) answer = List.of("Cannot start: " + printer.status);
 		return ok;
@@ -171,7 +196,7 @@ public final class Shop {
 	/** While building: something ran out. Only inside the same limit. True when some came. */
 	boolean fetch(Printer.Job j) {
 		Item i = j.shortOf; if (i == null) return false; if (!restock() || why() != null || limit() <= spent() || i == Items.WATER_BUCKET) return false; String id = BuiltInRegistries.ITEM.getKey(i).toString(); int had = j.count(i); j.settleSent(); j.releaseAll(); boolean cared = j.caring; begin(j); j.caring = j.shopping = true;
-		try { Shopper s = new Shopper(hands, known, purse()); s.highest = highest(); s.gate = this::why; collect(s); List<Shopper.Wish> w = new ArrayList<>(missing()); w.removeIf(x -> !x.id().equals(id)); if (!w.isEmpty()) { s.list(w); s.buy(w); } else if (j.count(i) <= had) s.problems.add(name(id) + " is ordered and has not come yet"); s.problems.forEach(p -> printer.problems.add("shop: " + p)); s.held.forEach(p -> printer.problems.add("shop: " + p.trim())); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = cared; j.shopping = false; end(); } if (j.count(i) <= had) return false; j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
+		try { Shopper s = booking(new Shopper(hands, known, purse()), "restock"); s.highest = highest(); s.gate = this::why; collect(s); List<Shopper.Wish> w = new ArrayList<>(missing()); w.removeIf(x -> !x.id().equals(id)); if (!w.isEmpty()) { s.list(w); s.buy(w); } else if (j.count(i) <= had) s.problems.add(name(id) + " is ordered and has not come yet"); s.problems.forEach(p -> printer.problems.add("shop: " + p)); s.held.forEach(p -> printer.problems.add("shop: " + p.trim())); } catch (Shopper.Halt e) { hands.leave(); printer.problems.add("shop: " + e.getMessage()); write("stopped", e.getMessage()); } finally { j.caring = cared; j.shopping = false; end(); } if (j.count(i) <= had) return false; j.shortOf = null; j.shortBy = 0; printer.problems.removeIf(s -> s.startsWith("stairs need")); return true;
 	}
 	private static String name(String id) { return new ItemStack(BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(id))).getHoverName().getString(); }
 	private List<String> text(List<Shopper.Wish> w) {

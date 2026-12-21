@@ -18,6 +18,7 @@ public final class AcquireTest {
 	static Acquire.Scene scene(Map<String, Integer> missing, double budget, double rate, Quote... q) { Acquire.Scene s = new Acquire.Scene(); s.missing = missing; s.budget = budget; s.rate = rate; s.making = BOOK; Map<String, Quote> m = new HashMap<>(); for (Quote x : q) m.put(x.item, x); s.quotes = m; return s; }
 	static Acquire.Buy first(Acquire.Scene s) { var l = new Acquire(s).buys(); return l.isEmpty() ? null : l.getFirst(); }
 
+	static Set<String> withoutBlock(Map<String, Integer> m) { Set<String> s = new TreeSet<>(m.keySet()); s.remove("minecraft:iron_block"); return s; }
 	public static void main(String[] a) {
 		// 37: the finished hopper against five iron and a chest that costs only wood
 		var b = first(scene(Map.of(HOP, 10), 1e6, 0, quote(HOP, new Lot(10, 20_000)), quote(IRON, new Lot(64, 1280))));
@@ -66,6 +67,8 @@ public final class AcquireTest {
 		near(57 + 57 + 7, new Times(null).withTrips(45, 12, 1728).gather(COBBLE, 10) + new Times(null).withTrips(45, 12, 1728).ways(1), 1e-9, "each trip once"); near(114, new Times(null).withTrips(45, 12, 1728).ways(1729), 1e-9, "a second load");
 		that(Times.gathered(CHEST, BOOK) && !Times.gathered(HOP, BOOK) && !Times.gathered(CHEST), "by the recipe"); that(new Acquire(scene(Map.of(), 0, 0)).hand(CHEST, 10) < 100, "a chest is some logs");
 		same(4, Making.yield("minecraft:oak_stairs"), "stairs"); same(6, Making.yield("minecraft:stone_brick_wall"), "walls"); same(1, Making.yield("minecraft:hopper"), "one"); same(16, Making.yield("minecraft:red_stained_glass_pane"), "panes"); same(1, Making.yield("minecraft:iron_trapdoor"), "one"); same(1, Making.yield("minecraft:oak_hanging_sign"), "one, to be safe");
+		// what is worth asking a price for
+		s = scene(new TreeMap<>(Map.of(HOP, 4, COBBLE, 900, REDSTONE, 7)), 0, 0); same(Set.of(HOP, REDSTONE, IRON, RAW), withoutBlock(Acquire.asks(s, 12)), "not the cobblestone, but the iron"); same(20, Acquire.asks(s, 12).get(IRON), "five for each"); same(2, Acquire.asks(s, 0).size(), "no ingredients"); s.stock = Map.of(IRON, 20); that(!Acquire.asks(s, 12).containsKey(IRON), "there is enough"); s.rate = 5; that(Acquire.asks(s, 0).containsKey(COBBLE), "with an income it may be worth it"); s.blocked = Set.of(REDSTONE); that(!Acquire.asks(s, 0).containsKey(REDSTONE), "never again");
 		// a whole farm's bill stays quick
 		Map<String, Integer> big = new TreeMap<>(); List<Quote> q = new ArrayList<>(); Random r = new Random(5); for (int i = 0; i < 80; i++) { String id = "minecraft:thing_" + i; big.put(id, 15_000); Lot[] lots = new Lot[90]; for (int k = 0; k < 90; k++) lots[k] = new Lot(64, 100 + r.nextInt(900)); q.add(quote(id, lots)); } long t0 = System.nanoTime(); new Acquire(scene(big, 1e7, 5, q.toArray(Quote[]::new))); long ms = (System.nanoTime() - t0) / 1_000_000; that(ms < 4000, "80 things, 90 lots each: " + ms + " ms"); System.out.println("   planned in " + ms + " ms");
 		done(AcquireTest.class);

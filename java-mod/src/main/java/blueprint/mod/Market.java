@@ -68,6 +68,17 @@ public final class Market {
 		JsonArray raw = new JsonArray(); lines.forEach(raw::add); o.add("lore", raw); String data = s.getComponentsPatch().forget(t -> t == DataComponents.LORE).toString(); o.addProperty("components", data.length() > 2000 ? data.substring(0, 2000) : data); return o;
 	}
 	private static double amount(String s) { s = s.replaceAll("\\s", ""); char c = s.charAt(s.length() - 1); return Character.isLetter(c) ? num(s.substring(0, s.length() - 1), "" + c) : num(s, null); }
+	private static volatile Map<String, blueprint.mod.core.market.Past> past = Map.of(); private static volatile String pastOf = "", reading = ""; private static volatile long pastAt;
+	/** What the saved pages of this server say about each thing, as last worked out. Asks for a newer look when it is older than two minutes; that is done beside the game, for the file can be large. */
+	static Map<String, blueprint.mod.core.market.Past> past(String server) {
+		if (reading.isEmpty() && (!pastOf.equals(server) || System.currentTimeMillis() - pastAt > 120_000) && dir != null) {
+			reading = server; Thread t = new Thread(() -> {
+				try { Map<String, blueprint.mod.core.market.Past> m = MarketStats.of(load(), server).past(); past = m; pastOf = server; pastAt = System.currentTimeMillis(); }
+				catch (IOException | RuntimeException e) { BlueprintMod.LOG.warn("market pages", e); past = Map.of(); pastOf = server; pastAt = System.currentTimeMillis(); } finally { reading = ""; }
+			}, "blueprint-market"); t.setDaemon(true); t.start();
+		}
+		return pastOf.equals(server) ? past : Map.of();
+	}
 	static List<JsonObject> load() throws IOException {
 		Path f = dir.resolve("pages.jsonl"); List<JsonObject> l = new ArrayList<>(); if (!Files.exists(f)) return l;
 		try (var lines = Files.lines(f)) { lines.forEach(x -> { try { l.add(JsonParser.parseString(x).getAsJsonObject()); } catch (RuntimeException e) { BlueprintMod.LOG.warn("a broken market line was skipped"); } }); } return l;

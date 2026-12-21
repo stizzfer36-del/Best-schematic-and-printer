@@ -39,7 +39,9 @@ public final class Delivery {
 		boolean exact = told && !rose && step < Math.max(1e-9, o.cost * .5);
 		boolean booked = !Double.isNaN(p.booked) && p.booked > 0;
 		double paid = booked ? p.booked : exact ? fell : got > 0 || p.receipt ? o.cost : 0;
-		boolean went = booked || exact && fell > Math.max(step * 1.01, o.cost * .02);
+		boolean fallen = exact && fell > Math.max(step * 1.01, o.cost * .02);
+		// what the shop counted can be the worst case; a balance that is told exactly knows better
+		boolean went = exact ? fallen : booked;
 		if (got >= o.want) return new Result(Verdict.ARRIVED, got, paid, "all " + got + " are there");
 		if (got > 0) {
 			// paid for nearly all of it, but clearly less came
