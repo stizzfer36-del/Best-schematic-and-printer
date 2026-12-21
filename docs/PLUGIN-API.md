@@ -31,6 +31,7 @@ Limits that hold for every plugin: the Printer has to be allowed here, only mark
 | supply chests | `store()` | `stores()`, reads |
 | prices and money | `market()`: reads, `buyForBuild` | `trade()`: reads, quote, buy, order, list |
 | blueprint | `blueprint()` | `blueprints()`: reads, load, move |
+| finished farms | `farms()` | `farms()`, reads |
 | forecasts | `predict()` | `predict()` |
 | memory | `memory()` | `memory()` |
 | time, events, queue | `run()` | `control()`: also listeners |
@@ -152,11 +153,16 @@ The methods straight on `WorkflowActions` (`supply`, `obtain`, `mine`, `smelt`, 
 | `balance()` `limitLeft()` | Money, and what is left of the player's limit. |
 | `offers()` `answer()` | What the last look or purchase said. |
 | `receipts(since, most)` `learned()` | The books; how this shop works. |
+| `surplus()` `surplusReady()` | What the bag holds that nothing needs: not the loaded blueprint, no queued build, nobody's reserve, no tools or food. A large blueprint is counted first; until then it is empty and not ready. |
+| `ways(item, count)` | The server's /sell, a listing, an open order: price, what is left after fees, how likely, and whether a plugin can start it. |
+| `listings(since)` | The stacks the mod put up, with the price asked. |
+| `proceeds(since)` | The balance before the first listing since then against the latest one, less what else is in the books. Null until the balance was read before and after: `askBalance()`. |
 | `market().buyForBuild(item)` | In an errand: what the blueprint lacks of it, when buying while building is on. |
 | `trade().busy()` `askBalance()` `quote(items)` | Between errands. |
 | `trade().buy(items, cap)` | Never above the cap, the limit or the reserve. The whole cap counts until the true cost was seen. Refused when the player set a highest price per piece. |
 | `trade().order(item, n, each)` | A purchase order, where the player allows orders. Its full price stays counted against the limit, also when it did not go through. |
 | `trade().list(item, price)` | One spare ordinary stack in the auction house. |
+| `trade().sellSurplus(item)` | A stack out of `surplus()`, just below the listings that were seen; `""` takes what brings most. Same gates as `list`. |
 
 After a purchase with `trade()`, a build of the same blueprint is only started while buying during the build is off: that buying does not see the plugin's part of the limit.
 
@@ -171,6 +177,19 @@ After a purchase with `trade()`, a build of the same blueprint is only started w
 | `load(file, origin)` `moveTo` `rotate` `mirror` `layers` `area` | Not while something is built. |
 | `canBuild()` `build(gather)` | Builds, repairs and goes on where it stopped. |
 | `prepareGround()` | Digs away what stands in the way. |
+| `compareSites(radius, most)` `useSite(site)` | The best places and turns near by, in an errand; `useSite` moves it there, also between errands. |
+| `damage(extras)` `repair(extras)` | What a repair would do and take; takes out wrong blocks (ground, or kinds the blueprint uses) and builds what is missing. `extras`: also what stands in the blueprint's own air. |
+
+## farms()
+
+| Method | |
+|---|---|
+| `check()` | Compares the finished farm with its blueprint, watches it (45 seconds to 15 minutes) and counts what comes into marked chests. `why` names what is missing. |
+| `parts(seconds)` | Whether every part moves as in the simulator. |
+| `trace(from, to)` | Where the items get stuck. |
+| `measured()` `last()` `scale(item, cost, hoursAway)` | What farms gave; whether one more module, more chests or selling comes next. |
+
+A duper is built to design and not judged: the answer says so, with `ok` false.
 
 ## predict()
 
@@ -200,6 +219,8 @@ Events fired today by `Senses`: BAG_CHANGED, HURT, DIED, RESPAWNED, HUNGRY (at 1
 ## From another program
 
 Lines in `config/blueprintmod/commands.txt` are answered in `replies.log`, one line each: `api <word> <JSON>`.
+
+`@site compare [radius]` · `@site list` · `@site use <number>` · `@site ground` · `@repair [extras]` · `@farm check` · `@farm parts [seconds]` · `@farm trace <x y z> [x y z]` · `@farm scale [item] [cost]` · `@farm list` do what the menu's buttons do, with the same gates; their answers begin with `site:` and `farm:`.
 
 `@api state` · `@api seen [block_id] [n]` · `@api skills` · `@api ledger [hours]` · `@api reserve` · `@api events [n]` · `@api tasks` · `@api prices <item_id>` · `@api places` · `@api blueprint`
 
@@ -248,6 +269,8 @@ They are compiled against the API alone and run against stand-ins in `logs/core.
 | 83 to 86 unit prices, listings over time, spread, medians | `price`, `prices`: `lowest`, `gone`, `expired`, `spread()`, `median`, `medianBefore` |
 | 87, 88, 93 bundle of lots, limits, affordable first | `trade().quote`, `trade().buy`, `limitLeft` |
 | 89 purchase order | `trade().order` |
+| 90 sell planned surplus | `surplus`, `ways`, `trade().sellSurplus`: as listings. The server's /sell screen is only worked by the built-in ocean workflow |
+| 91 balance before and after a sale | `trade().askBalance` before and after, then `proceeds(since)`; `listings(since)` |
 | 92 list a stack | `trade().list` |
 | 94 gathering or buying | numbers only: `memory().seconds` and `trade().quote` |
 | 95 recorded geometry | `blueprint().recordings`, `loadRecording` |
@@ -258,7 +281,7 @@ They are compiled against the API alone and run against stand-ins in `logs/core.
 
 Not covered:
 
-- **90 sell planned surplus, 91 compare the balance before and after a sale.** Both live inside the private steps of the built-in ocean workflow. There is no method of their own to call. They run when `handOver("ocean-build")` is used.
+- **The server's /sell screen** has no call of its own: those steps are private to the built-in ocean workflow (`handOver("ocean-build")`). A listing cannot be taken down either.
 - **54, 56, 77, 78, 96** have no method of their own: they happen inside the calls named above.
 - **94** has no ready verdict: the comparison in the mod belongs to its own buying.
 - Raw attack and use keys, sorting a chest, how much a chest can still hold, starting a fight and changing the player's speed settings are left out: the mod cannot do them, or they would go round its rules.
