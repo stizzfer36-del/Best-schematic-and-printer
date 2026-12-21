@@ -1,5 +1,6 @@
 package blueprint.mod.shop;
 
+import blueprint.mod.core.market.Signature;
 import com.google.gson.*;
 import java.util.*;
 
@@ -12,6 +13,8 @@ public final class Known {
 	final Map<String, int[]> clicks = new TreeMap<>();
 	/** Ways to pages with offers: each a list of steps, "cmd ah", "click arrow|next page", "set category=blocks". */
 	final List<List<String>> ways = new ArrayList<>();
+	/** What the screens looked like when they were learned, and which of them do not fit any more. Stays when the ways are forgotten: what is off has to be shown again. */
+	Signature.Book signs = new Signature.Book();
 	/** Set when something changed, so that it gets saved. */
 	boolean dirty; /** The way that was gone to what is open now. */ String here = ""; private Boolean comma; java.util.function.LongSupplier clock = System::currentTimeMillis;
 
@@ -48,12 +51,13 @@ public final class Known {
 
 	public JsonObject json() {
 		JsonObject o = new JsonObject(), ps = new JsonObject(), cs = new JsonObject(); parts.forEach((n, p) -> { JsonObject q = new JsonObject(); q.addProperty("is", p.is); q.addProperty("sure", Math.round(p.sure * 100) / 100.0); q.addProperty("last", java.time.Instant.ofEpochMilli(p.last).toString()); ps.add(n, q); }); o.add("learned", ps);
-		JsonArray w = new JsonArray(); for (List<String> l : ways) { JsonArray a = new JsonArray(); l.forEach(a::add); w.add(a); } o.add("ways to offers", w); clicks.forEach((n, c) -> { JsonObject q = new JsonObject(); q.addProperty("nothing lost", c[0]); q.addProperty("cost something", c[1]); cs.add(n, q); }); o.add("clicked", cs); return o;
+		JsonArray w = new JsonArray(); for (List<String> l : ways) { JsonArray a = new JsonArray(); l.forEach(a::add); w.add(a); } o.add("ways to offers", w); clicks.forEach((n, c) -> { JsonObject q = new JsonObject(); q.addProperty("nothing lost", c[0]); q.addProperty("cost something", c[1]); cs.add(n, q); }); o.add("clicked", cs); if (!signs.empty()) o.add("screens", signs.json()); return o;
 	}
 	public static Known of(JsonObject o) {
 		Known k = new Known(); for (var e : o.getAsJsonObject("learned").entrySet()) { JsonObject q = e.getValue().getAsJsonObject(); k.parts.put(e.getKey(), new Part(q.get("is").getAsString(), q.get("sure").getAsDouble(), java.time.Instant.parse(q.get("last").getAsString()).toEpochMilli())); }
-		for (JsonElement a : o.getAsJsonArray("ways to offers")) { List<String> l = new ArrayList<>(); a.getAsJsonArray().forEach(x -> l.add(x.getAsString())); k.ways.add(l); } for (var e : o.getAsJsonObject("clicked").entrySet()) { JsonObject q = e.getValue().getAsJsonObject(); k.clicks.put(e.getKey(), new int[]{q.get("nothing lost").getAsInt(), q.get("cost something").getAsInt()}); } return k;
+		for (JsonElement a : o.getAsJsonArray("ways to offers")) { List<String> l = new ArrayList<>(); a.getAsJsonArray().forEach(x -> l.add(x.getAsString())); k.ways.add(l); } for (var e : o.getAsJsonObject("clicked").entrySet()) { JsonObject q = e.getValue().getAsJsonObject(); k.clicks.put(e.getKey(), new int[]{q.get("nothing lost").getAsInt(), q.get("cost something").getAsInt()}); } if (o.get("screens") instanceof JsonObject s) k.signs = Signature.Book.of(s); return k;
 	}
 	/** For the player, one line each. */
-	public List<String> told() { List<String> l = new ArrayList<>(); for (List<String> w : ways) l.add("way to offers: " + String.join(", then ", w)); parts.forEach((n, p) -> l.add(n + ": " + p.is + " (" + Math.round(p.sure * 100) + "% sure)")); return l; }
+	public List<String> told() { List<String> l = new ArrayList<>(); for (List<String> w : ways) l.add("way to offers: " + String.join(", then ", w)); parts.forEach((n, p) -> l.add(n + ": " + p.is + " (" + Math.round(p.sure * 100) + "% sure)"));
+		for (Signature.Event e : signs.history()) l.add((e.verdict() == Signature.Verdict.CHANGED ? "! changed" : "looked a little different") + (e.times() > 1 ? ", " + e.times() + " times" : "") + ": " + e.action() + ", " + e.screen() + ": " + e.why() + (e.verdict() == Signature.Verdict.CHANGED && signs.stale(e.action()) != null ? ". Off until you show it again" : "")); return l; }
 }

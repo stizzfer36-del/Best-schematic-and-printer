@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.core.market.*;
+import blueprint.mod.shop.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.Minecraft;
@@ -71,6 +72,15 @@ final class MarketActions {
 	private static int exact;
 	/** The click that cannot be taken back, in the Journal; empty before it. Cancelled after it, the bag or the balance tells later whether it went through. */
 	private static String point = "";
+	/** The screens of the running action that were compared with the last times. */
+	private static Looks.Trip trip;
+	/** Before a click that pays or gives something away. True when the open screen is not as it was the last times it worked: then this ends the action, and nothing is clicked. */
+	private static boolean unlike(Minecraft mc, String screen, String name) {
+		String why = trip.see(screen, BlueprintMod.shop.hands().look(), name);
+		if (why == null) return false;
+		done(mc, false, why);
+		return true;
+	}
 
 	private MarketActions() {}
 	private static int discarded;
@@ -129,6 +139,8 @@ final class MarketActions {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
 		if (ok) sent(true); sent = null;
+		if (ok && trip != null) trip.worked();
+		trip = null; BlueprintMod.shop.remember();
 		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? Ledger.Kind.ORDER : Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
 		if (ok) Journal.done(point, why); else if (why.startsWith("no ")) Journal.undone(point, why); // else it stays open: a refusal can be about something else
 		point = ""; lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
@@ -139,7 +151,11 @@ final class MarketActions {
 		if(mc.getConnection()==null || !mc.player.isAlive()){cancel("player unavailable");return;}
 		if (state.equals("close")) {
 			if (mc.gui.screen() != null) { if(++wait>12){cancel("screen would not close");return;} ScreenControl.closeOne(mc); return; }
-			state = kind.equals("order") ? "order_open" : "ah_open"; wait = 0; return;
+			boolean order = kind.equals("order");
+			trip = new Looks.Trip(BlueprintMod.shop.known(), order ? "/order" : "/ah listing", order ? Looks.ORDER : Looks.BUY);
+			String off = trip.off();
+			if (off != null) { done(mc, false, off); return; }
+			state = order ? "order_open" : "ah_open"; wait = 0; return;
 		}
 		if (kind.equals("order")) tickOrder(mc); else tickAhList(mc);
 	}
@@ -201,6 +217,7 @@ final class MarketActions {
 			case "review_wait" -> {
 				if (++wait < 15) return; wait = 0;
 				if (mc.gui.screen() == null || !mc.gui.screen().getTitle().getString().equalsIgnoreCase("Review Order")) { done(mc, false, "Review Order dialog did not open"); return; }
+				if (unlike(mc, "review", itemName)) return;
 				startMsg = count();
 				if (!send()) { done(mc, false, "the file with the orders cannot be written"); return; }
 				point = Journal.order(itemName, amount, price);
@@ -255,6 +272,7 @@ final class MarketActions {
 			case "insert_confirm" -> {
 				if (++wait < 8) return; wait = 0;
 				if(!sameInsert(mc)||!insertMenu.getCarried().isEmpty()||!matchesListing(insertMenu.getSlot(2).getItem())||insertMenu.getSlot(4).getItem().isEmpty()){done(mc,false,"inserted item unverified");return;}
+				if (unlike(mc, "insert", listing.getHoverName().getString())) return;
                 ScreenControl.clickSlot(mc, 4, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 				state = "price_wait"; wait = 0;
 			}
@@ -266,6 +284,7 @@ final class MarketActions {
 			}
 			case "continue_click" -> {
 				if (++wait < 3) return; wait = 0;
+				if (unlike(mc, "price", listing.getHoverName().getString())) return;
 				startMsg = count();
 				if (field(mc,"Type price",Sell.plain(price))) point = Journal.listing(mc, itemId, listing.getCount(), price);
 				if (!field(mc,"Type price",Sell.plain(price)) || !ScreenControl.clickButtonExact(mc, "Continue")) { done(mc, false, "no Continue button"); return; }
@@ -275,6 +294,7 @@ final class MarketActions {
 				if (++wait < 18) return; wait = 0;
 				String title = mc.gui.screen() == null ? "" : mc.gui.screen().getTitle().getString();
 				if (title.toLowerCase(Locale.ROOT).startsWith("are you sure")) {
+					if (unlike(mc, "sure", listing.getHoverName().getString())) return;
 					if (!ScreenControl.clickButtonExact(mc, "Yes")) { done(mc, false, "no Yes button on listing confirmation"); return; }
 					state = "listing_yes"; return;
 				}
