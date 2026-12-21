@@ -1018,13 +1018,13 @@ public final class Printer {
 			for (Item i : supply.known()) { ItemStack s = new ItemStack(i); if (!Care.plain(s) || needed(s)) continue; double v = Care.worth(s, level, sat); if (v > top) { top = v; best = i; } }
 			if (best == null) return supply.food(); supply.bring(best, 16); BlueprintMod.LOG.info("care: {} {} from the chests", count(best), best); if (count(best) > 0) return true; asked.add("no food"); return false;
 		}
-		private boolean noFood;
+		/** When a bite came to nothing. A fight or a slow server is no reason to starve for the rest of the run: tried again after half a minute. */ private long noFood = -9999;
 		void eat() {
-			if (!BlueprintMod.care.eat() || noFood) return; var f = mc.player.getFoodData();
+			if (!BlueprintMod.care.eat() || age - noFood < 600) return; var f = mc.player.getFoodData();
 			for (int n = 0; n < 6; n++) {
 				ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s == null && (f.getFoodLevel() <= 10 || f.getFoodLevel() < 18 && mc.player.getHealth() < mc.player.getMaxHealth()) && (food(f.getFoodLevel(), f.getSaturationLevel()) || gather.food())) s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed);
 				if (s == null) { if (f.getFoodLevel() <= 8) tell("too hungry to sprint: carry some bread or cooked meat"); return; }
-				if (!Care.hungry(s, f.getFoodLevel(), mc.player.getHealth(), mc.player.getMaxHealth())) return; if (!bite(s.getItem())) { noFood = true; return; }
+				if (!Care.hungry(s, f.getFoodLevel(), mc.player.getHealth(), mc.player.getMaxHealth())) return; if (!bite(s.getItem())) { noFood = age; return; }
 			}
 		}
 
