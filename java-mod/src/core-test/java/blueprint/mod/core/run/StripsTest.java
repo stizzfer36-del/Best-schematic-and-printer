@@ -64,6 +64,17 @@ public final class StripsTest {
 		same(16 + 16, s.check(W, Y, 0, 15, List.of(0, 4), c -> c.z() == 0 && c.x() < 3 ? false : null), "filled: marks of this strip go");
 		that(!s.isDug(W, Y, 0, 15) && s.isDug(W, Y, 0, 16) && s.isDug(W, Y, 0, 31), "but only here");
 
+		// ends that could not be got at on this trip
+		s = Strips.load(null);
+		s.dug(W, Y, 8, 0, 9, 0);
+		Set<Cell> shut = new HashSet<>(Set.of(new Cell(10, Y, 8)));
+		same(new Piece(8, 31, 10), s.next(W, Y, 0, 31, List.of(8), 9, 8, 0, shut::contains), "from the other end");
+		s.dug(W, Y, 8, 31, 15, 0);
+		shut.add(new Cell(14, Y, 8));
+		same(new Piece(12, 0, 31), s.next(W, Y, 0, 31, List.of(8, 12), 9, 8, 0, shut::contains), "both shut: another row");
+		same(null, s.next(W, Y, 0, 31, List.of(8), 9, 8, 0, shut::contains), "nothing else to get at");
+		same(1, s.open(W, Y, 0, 31, List.of(8), 0).size(), "but it is not done");
+
 		// refused blocks
 		s = Strips.load(null);
 		Cell c = new Cell(10, Y, 8);

@@ -80,6 +80,7 @@ final class Miner {
 			j.survival.tendIfDue(); Map<String, Integer> along = new HashMap<>(); // what a new pickaxe is made of down there, and the trapdoor for the crawled tunnels, are not left in a chest
 			for (ItemStack t : j.bag()) if (t.is(net.minecraft.tags.ItemTags.PLANKS) || t.is(Items.STICK) || t.is(Items.CRAFTING_TABLE)) along.merge(BlueprintAccounting.id(t.getItem()), Math.min(8, t.getCount()), Math::max);
 			int door = trapdoor(); if (door >= 0) along.put(BlueprintAccounting.id(j.bag().get(door).getItem()), 1);
+			if (j.count(target.drop) > 0) along.put(BlueprintAccounting.id(target.drop), j.count(target.drop)); // an earlier trip brought these: a task counts them in the bag
 			Mind.reserve.hold("mine", along);
 			try { j.survival.prepareOnce(Loadout.Trip.UNDERGROUND, Rations.Work.MINE, Ready.seconds(Ready.Trip.UNDERGROUND, target), Ready.WAY); } finally { Mind.reserve.drop("mine"); }
 		}
@@ -374,7 +375,7 @@ final class Miner {
 		Integer had = seen.get(p); if (had != null) return had; boolean wanted = o == target; List<BlockPos> vein = new ArrayList<>(List.of(p)); // the ores of this kind that touch each other
 		for (int i = 0; i < vein.size() && vein.size() < 12; i++) for (BlockPos q : BlockPos.betweenClosed(vein.get(i).offset(-1, -1, -1), vein.get(i).offset(1, 1, 1))) { BlockState b = s.ores.get(q); if (b != null && Ore.of(b) == o && !vein.contains(q)) vein.add(q.immutable()); }
 		int room = free() * 64; for (ItemStack t : j.bag()) if (t.is(o.drop)) room += t.getMaxStackSize() - t.getCount(); BlockPos h = home == null ? j.feet() : home;
-		SideVein.Choice c = SideVein.judge(worth, wanted, vein.size(), wanted ? amount - got(o) : 64, pick.left(), 30 + h.distManhattan(j.feet()) / 2, shaft.rock(p.getY()), Shaft.WALK * (p.distManhattan(h) - j.feet().distManhattan(h)), room);
+		SideVein.Choice c = SideVein.judge(worth, wanted, vein.size(), wanted ? amount - got(o) : 64, pick.left(), 8 + wayDig * 6 / 5 /* as turnBack counts it: what it still mines for, it also takes */, shaft.rock(p.getY()), Shaft.WALK * (p.distManhattan(h) - j.feet().distManhattan(h)), room);
 		if (!c.go()) j.note("vein left", p, Printer.name(s.ores.get(p)) + ": " + c.why()); for (BlockPos q : vein) seen.put(q, c.limit()); return c.limit();
 	}
 	private final Map<BlockPos, Integer> tries = new HashMap<>();
@@ -545,7 +546,7 @@ final class Miner {
 			if (finished(corner, wide)) { j.say("chunks done before", corner.toShortString()); continue; }
 			String end = strip(corner, wide, gap);
 			
-   if(end.equals("no rows"))continue;
+   if(end.equals("no rows")||end.equals("out of reach"))continue; // what is left there stays open for another trip
    if (!end.equals("done")) return end;
 			for (int k = 0; k < wide; k++) finish(corner.east(16 * k));
 		}
@@ -575,8 +576,9 @@ final class Miner {
             j.say("strip resumed",book.open(in,y,x0,x1,zs,System.currentTimeMillis()).stream().mapToInt(Strips.Piece::length).sum()+" of "+zs.size()*len+" blocks still to dig");
         }
         BlockPos edge=null;
+        Set<blueprint.mod.core.Cell> shut=new HashSet<>(); // ends that lava or a cave keeps it from: the other end or another row is next, a few times
         while(true){
-            var piece=book.next(in,y,x0,x1,zs,px,pz,System.currentTimeMillis());
+            var piece=book.next(in,y,x0,x1,zs,px,pz,System.currentTimeMillis(),shut::contains);
             if(piece==null)break;
             int z=piece.z();len=piece.length();
             BlockPos from=new BlockPos(piece.from(),y,z);
@@ -590,7 +592,12 @@ final class Miner {
                 length+=linked;
                 if(linked<steps){ if(!ghosts.isEmpty()) throw new Relog("relog needed: ghost block blocked the connector at "+j.feet().toShortString()); return "blocked connector at "+j.feet().toShortString(); }
             }
-            if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000)){Dug.refuse(j,from);return "could not reach tunnel at "+from.toShortString();}
+            if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000)){
+                Dug.refuse(j,from);shut.add(Recall.cell(from));
+                if(shut.size()>=MOST_SHUT)return "could not reach tunnel at "+from.toShortString();
+                edge=null;px=j.feet().getX();pz=j.feet().getZ();
+                continue;
+            }
             if(!looked){
                 looked=true;
                 if(stands(x0,x1,zs,before)>0){px=from.getX();pz=z;continue;} // filled since: what it had to dig on the way here shows it
@@ -607,14 +614,23 @@ final class Miner {
             }
             length+=n;rows++;
             if(sculk())return "sculk seen: this is where the warden lives";
-            if(n<len-1){ Dug.refuse(j,from.relative(way,n+1)); if(!ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at "+ghosts.iterator().next().toShortString()+" (blocked row at "+j.feet().toShortString()+")"); return "blocked row at "+j.feet().toShortString(); }
+            if(n<len-1){ Dug.refuse(j,from.relative(way,n+1)); if(!ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at "+ghosts.iterator().next().toShortString()+" (blocked row at "+j.feet().toShortString()+")");
+                shut.add(Recall.cell(from.relative(way,n+1)));
+                if(shut.size()>=MOST_SHUT||rows>=MOST_ROWS)return "blocked row at "+j.feet().toShortString();
+                j.say("row blocked","at "+from.relative(way,n+1).toShortString()+", on elsewhere");
+                edge=null;px=j.feet().getX();pz=j.feet().getZ();
+                veins();
+                continue;
+            }
             edge=from.relative(way,len-1);px=edge.getX();pz=z;
             Dug.mark(j,from,edge);
             veins();chores();
             if (rows >= MOST_ROWS) return MOST_ROWS + " tunnels dug";
 		}
-		return "done";
+		return shut.isEmpty()||book.open(in,y,x0,x1,zs,System.currentTimeMillis()).isEmpty()?"done":"out of reach";
 	}
+	/** So many ends of tunnels in one strip may be shut before the trip ends. */
+	private static final int MOST_SHUT = 6;
 
 	/** Holds the marks of this strip against what was seen. before: what was broken before it came to this strip; the rest it had to break on the way there. How many blocks have to be dug again. */
 	private int stands(int x0, int x1, List<Integer> zs, Set<BlockPos> before) {
