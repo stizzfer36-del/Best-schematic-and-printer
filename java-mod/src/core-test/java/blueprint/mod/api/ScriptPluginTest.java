@@ -35,10 +35,11 @@ public final class ScriptPluginTest {
 		Files.writeString(dir.resolve("file_good.json"), "x {}");
 		Files.writeString(dir.resolve("two words.json"), "{}");
 		Files.write(dir.resolve("old.json"), new byte[]{'{', (byte) 0xE4, '}'});
+		Files.writeString(dir.resolve("tower.json"), "{\"steps\":" + "[".repeat(100_000) + "]".repeat(100_000) + "}"); // must not take the game down
 		var l = ScriptPlugin.load(dir, List.of("ocean-build", "iron-shift"));
 		same(List.of("file:good"), l.stream().map(ScriptPlugin::id).toList(), "only what can run");
 		same("rests", l.getFirst().description(), "what it is for");
-		same(3, ScriptPlugin.problems().size(), "the others are named: " + ScriptPlugin.problems());
+		same(4, ScriptPlugin.problems().size(), "the others are named: " + ScriptPlugin.problems());
 		that(ScriptPlugin.problems().getFirst().startsWith("bad.json: step 2: "), "file and step: " + ScriptPlugin.problems());
 		that(ScriptPlugin.problems().get(1).contains("UTF-8"), "the encoding");
 	}

@@ -99,18 +99,22 @@ public final class Market {
 		return s;
 	}
 	private static volatile Map<String, blueprint.mod.core.market.Past> past = Map.of(); private static volatile String pastOf = "", reading = ""; private static volatile long pastAt;
-	/** What the saved pages of this server say about each thing, as last worked out. Asks for a newer look when it is older than two minutes; that is done beside the game, for the file can be large. */
+	/** The pages and the book as they were when they were last gone through; only that thread asks. */
+	private static volatile String readAs = "";
 	/** The pages seen are being gone through beside the game. */
 	static boolean reading() { return !reading.isEmpty(); }
+	/** What the saved pages of this server say about each thing, as last worked out. Asks for a newer look when it is older than two minutes; that is done beside the game, for the file can be large, and only when something was added. */
 	static Map<String, blueprint.mod.core.market.Past> past(String server) {
 		if (reading.isEmpty() && (!pastOf.equals(server) || System.currentTimeMillis() - pastAt > 120_000) && dir != null) {
 			reading = server; Seen into = bought.get(); List<Ledger.Entry> book = Mind.ledger.all(); var mc = Minecraft.getInstance(); String me = mc.player == null ? "" : mc.player.getName().getString(); Thread t = new Thread(() -> {
-				try { List<JsonObject> all = load(); Map<String, blueprint.mod.core.market.Past> m = MarketStats.of(all, server).past(); past = m; pastOf = server; pastAt = System.currentTimeMillis(); try { into.learn(Traces.of(all, server, me, book)); } catch (RuntimeException e) { BlueprintMod.LOG.warn("demand not learned", e); } }
+				try { String as = server + "|" + size() + "|" + book.size(); if (as.equals(readAs) && pastOf.equals(server)) { pastAt = System.currentTimeMillis(); return; } readAs = ""; List<JsonObject> all = load(); Map<String, blueprint.mod.core.market.Past> m = MarketStats.of(all, server).past(); past = m; pastOf = server; pastAt = System.currentTimeMillis(); try { into.learn(Traces.of(all, server, me, book)); } catch (RuntimeException e) { BlueprintMod.LOG.warn("demand not learned", e); } readAs = as; }
 				catch (IOException | RuntimeException e) { BlueprintMod.LOG.warn("market pages", e); past = Map.of(); pastOf = server; pastAt = System.currentTimeMillis(); } finally { reading = ""; }
 			}, "blueprint-market"); t.setDaemon(true); t.start();
 		}
 		return pastOf.equals(server) ? past : Map.of();
 	}
+	/** How large the file with the pages is: it only grows. 0: there is none. */
+	static long size() { try { Path f = dir.resolve("pages.jsonl"); return Files.exists(f) ? Files.size(f) : 0; } catch (IOException e) { return -1; } }
 	static List<JsonObject> load() throws IOException {
 		Path f = dir.resolve("pages.jsonl"); List<JsonObject> l = new ArrayList<>(); if (!Files.exists(f)) return l;
 		try (var lines = Files.lines(f)) { lines.forEach(x -> { try { l.add(JsonParser.parseString(x).getAsJsonObject()); } catch (RuntimeException e) { BlueprintMod.LOG.warn("a broken market line was skipped"); } }); } return l;

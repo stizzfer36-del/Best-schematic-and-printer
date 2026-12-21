@@ -1,5 +1,6 @@
 package blueprint.mod.core.market;
 
+import com.google.gson.*;
 import java.util.*;
 
 /**
@@ -49,6 +50,50 @@ public final class Variant {
 		String s = text.replaceAll("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "#").replaceAll("@[0-9a-f]+\\b", "#").replaceAll("-?\\d{5,}", "#");
 		return String.format(Locale.ROOT, "%08x", s.hashCode());
 	}
+
+	/**
+	 * The key of every offer on the saved pages of this server; whoever takes numbers from the pages goes by it. Offers from before variants were written down keep the key they had, but worn, filled and dyed ones
+	 * are no plain ones, and neither are those with another name, as soon as a later offer of the same thing told what the game calls it.
+	 */
+	public static Map<JsonObject, String> keys(List<JsonObject> scans, String server) {
+		Map<JsonObject, Row> rows = new IdentityHashMap<>();
+		Map<JsonObject, String> kinds = new IdentityHashMap<>();
+		Map<String, House> houses = new HashMap<>();
+		Map<String, String> names = new HashMap<>();
+		for (JsonObject c : scans) {
+			if (!text(c, "server").equals(server) || !c.has("items")) continue;
+			String kind = text(c, "kind");
+			List<JsonObject> page = new ArrayList<>();
+			List<List<String>> lore = new ArrayList<>();
+			for (JsonElement e : c.getAsJsonArray("items")) {
+				JsonObject o = e.getAsJsonObject();
+				List<String> l = new ArrayList<>();
+				if (o.has("lore")) o.getAsJsonArray("lore").forEach(x -> l.add(x.getAsString()));
+				page.add(o);
+				lore.add(l);
+			}
+			boolean[] notes = notes(lore);
+			House h = houses.computeIfAbsent(kind, k -> new House());
+			for (int i = 0; i < page.size(); i++) {
+				JsonObject o = page.get(i);
+				String id = text(o, "item"), extra = text(o, "extra");
+				boolean told = o.has("variant") && o.has("own");
+				String key = told ? text(o, "variant") : extra.isEmpty() ? id : id + " [" + extra + "]", odd = told ? "" : Resale.variant(text(o, "components"));
+				Row r = new Row(id, odd.isEmpty() ? key : custom(key, odd), told ? text(o, "own") : null, text(o, "name"), o.has("data") ? text(o, "data") : null, notes[i]);
+				if (told) names.put(kind + "|" + id, r.own());
+				h.see(r);
+				rows.put(o, r);
+				kinds.put(o, kind);
+			}
+		}
+		Map<JsonObject, String> m = new IdentityHashMap<>();
+		rows.forEach((o, r) -> {
+			String own = r.own() != null || r.name().isEmpty() ? r.own() : names.get(kinds.get(o) + "|" + r.id());
+			m.put(o, houses.get(kinds.get(o)).key(new Row(r.id(), r.key(), own, r.name(), r.data(), r.note())));
+		});
+		return m;
+	}
+	private static String text(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : ""; }
 
 	/** Which offers of one page have a line of a kind that hardly any other has: "Soulbound" on one of forty. The seller's name can stand on most of them; when many have such lines they say nothing. */
 	public static boolean[] notes(List<List<String>> page) {

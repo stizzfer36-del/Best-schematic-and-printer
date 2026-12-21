@@ -41,7 +41,7 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 				if (l.size() >= MOST) throw new Mistake("", "there are more than " + MOST + " workflow files");
 				if (!name.matches("[A-Za-z0-9._-]{1,60}\\.json")) throw new Mistake("", "the file name may only have letters, digits, dots, - and _, at most 60 of them");
 				l.add(new ScriptPlugin(p, ID + name.substring(0, name.length() - 5)));
-			} catch (IOException | Mistake e) { bad.add(name + ": " + said(e)); }
+			} catch (IOException | RuntimeException | StackOverflowError e) { bad.add(name + ": " + said(e)); } // one bad file stops neither the others nor the game
 		}
 		problems = List.copyOf(bad);
 		return l;
@@ -50,7 +50,7 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 		if (Files.size(file) > LARGEST) throw new Mistake("", "the file is larger than " + LARGEST / 1024 + " KB");
 		return Script.parse(Files.readString(file));
 	}
-	private static String said(Exception e) { return e instanceof Mistake ? e.getMessage() : e instanceof java.nio.charset.CharacterCodingException ? "the file must be saved as UTF-8 text" : "cannot be read: " + e; }
+	private static String said(Throwable e) { return e instanceof Mistake ? e.getMessage() : e instanceof java.nio.charset.CharacterCodingException ? "the file must be saved as UTF-8 text" : "cannot be read: " + e; }
 
 	private final Path file;
 	private final String id;
@@ -89,7 +89,7 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 	/** Null, or why it cannot start. */
 	private String ready() {
 		if (!host.me().present()) return "there is no world yet";
-		try { script = read(file); } catch (IOException | Mistake e) { return "error in " + file.getFileName() + ": " + said(e); }
+		try { script = read(file); } catch (IOException | RuntimeException | StackOverflowError e) { return "error in " + file.getFileName() + ": " + said(e); }
 		for (var e : script.items().entrySet())
 			try { host.stores().total(e.getKey()); } catch (IllegalArgumentException x) { return "error in " + file.getFileName() + ": " + e.getValue() + ": " + x.getMessage(); }
 		List<String> files = null;

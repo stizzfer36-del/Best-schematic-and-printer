@@ -66,8 +66,8 @@ public final class WorkflowPlugins {
 			try {
 				for (WorkflowPlugin p : ServiceLoader.load(WorkflowPlugin.class, loader)) {
 					if (p == null || p.id() == null || p.id().isBlank() || ENTRIES.stream().anyMatch(e -> e.plugin().id().equals(p.id()))) continue;
+					BlueprintMod.LOG.info("workflow plugin loaded: {} ({}), priority {}", p.id(), p.description(), p.priority()); // one that fails here is not in the list yet
 					ENTRIES.add(new Entry(p, "plugin"));
-					BlueprintMod.LOG.info("workflow plugin loaded: {} ({})", p.id(), p.description());
 				}
 			} catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugins not loaded: {}", t.toString()); }
 		}

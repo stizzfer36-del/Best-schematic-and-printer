@@ -30,6 +30,21 @@ public final class SeenTest {
 		if (left > 0) o.addProperty("left", left);
 		return o;
 	}
+	/** With all that is written down now; and as it was before variants. */
+	static JsonObject told(String name, String variant) {
+		JsonObject o = thing("bob", 64, 640, 5 * 86_400 + 1);
+		o.addProperty("name", name);
+		o.addProperty("variant", variant);
+		o.addProperty("own", "X");
+		if (variant.contains("sharpness")) o.addProperty("extra", "sharpness 5");
+		return o;
+	}
+	static JsonObject old(String name, String components) {
+		JsonObject o = thing("bob", 64, 640, 5 * 86_400 + 1);
+		o.addProperty("name", name);
+		o.addProperty("components", components);
+		return o;
+	}
 	static JsonObject order(String who, double price, double done, double wanted) {
 		JsonObject o = thing(who, 1, price, 0);
 		o.addProperty("done", done);
@@ -68,6 +83,21 @@ public final class SeenTest {
 		var both = List.of(ah(T, thing("bob", 64, 640, 5 * day + 1), thing("al", 64, 640, 5 * day + 1)), ah(T + H, thing("al", 64, 640, 5 * day + 1)));
 		same(0, Traces.of(both, "s", "me", List.of(new Ledger.Entry(T + H / 2, Ledger.Kind.BUY, "x", 64, -640, "", "", 0, ""))).sales.size(), "he bought it himself");
 		same(0, Traces.of(both, "other", "me", List.of()).sales.size(), "another server");
+
+		// only plain ones: nothing custom, worn or enchanted says anything about the plain thing
+		for (JsonObject odd : List.of(told("Magic X", "x"), told("X", "x [custom 12345678]"), told("X", "x [worn 2/4]"), told("X", "x [sharpness 5]"), old("X", "{minecraft:damage=>12}"), old("Magic X", "{}"))) {
+			JsonObject plain = told("X", "x"), asked = odd.deepCopy(), more = odd.deepCopy();
+			String what = odd.get("name") + " " + odd.get("variant") + " " + odd.get("components");
+			same("x", Variant.keys(List.of(ah(T, plain, odd)), "s").get(plain), what);
+			that(Variant.kind(Variant.keys(List.of(ah(T, plain, odd)), "s").get(odd)) != Variant.Kind.PLAIN, what);
+			t = traces(ah(T, plain, odd), ah(T + H, told("X", "x")));
+			same(0, t.sales.size(), "it went, but is no sale of a plain one: " + what);
+			for (JsonObject o : List.of(asked, more)) { o.addProperty("wanted", 1000); o.addProperty("done", o == more ? 600 : 100); }
+			same(0, traces(scan(T, "orders", "Orders", 0, 0, plain, asked), scan(T + H, "orders", "Orders", 0, 0, plain, more)).sales.size(), "nor is an order for it: " + what);
+		}
+		JsonObject before = old("X", "{minecraft:custom_name=>X}");
+		same("x", Variant.keys(List.of(ah(T, before), ah(T + H, told("X", "x"))), "s").get(before), "an older record of a plain one stays plain");
+		same("x", Variant.keys(List.of(ah(T, old("Magic X", "{}"))), "s").values().iterator().next(), "with nothing later to go by too");
 		same(0, traces(scan(T, "auction", "Auctions", 0, 0, thing("bob", 64, 640, 5 * day + 1)), scan(T + H, "auction", "Auctions", 0, 0, thing("al", 64, 640, 5 * day + 1))).sales.size(), "not every page was seen");
 		// the same listing on two lists
 		JsonObject bob = thing("bob", 64, 640, 5 * day + 1), al = thing("al", 64, 640, 5 * day + 1);
