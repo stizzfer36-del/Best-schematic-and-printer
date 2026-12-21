@@ -282,6 +282,7 @@ public final class Printer {
 		/** What the blueprint consists of and in which order it is built. Goes into the decision log. */
 		void sortOut() {
 			todos.clear(); todoOf.clear(); todoAt.clear(); todoList.clear(); sweepRow = sweepBit = 0; todoSeen = built.size();
+			airOf = null; dugOut.clear(); dugRest = false; current = null; spent.clear(); putIn.clear(); toldDone.clear(); // all of it is kept per thing, and the things are made anew: a second build() in one run (survival) would find none of its ground
 			thing = ""; if (!byThing) return; things = new Things(want, this::breathe); lines = things.lines(p -> p.getY() - (upward(want.get(p)) ? 1 : 0));
 			for (Things.Thing t : things.order) note("thing", t.cells.getFirst(), (t.number + 1) + " of " + things.order.size() + ": " + t + ", group " + t.group);
 			for (var row : lines) todo(row.getValue()); // each thing's own to-do list, made once here
