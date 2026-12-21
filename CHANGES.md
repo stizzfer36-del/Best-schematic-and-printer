@@ -8,6 +8,8 @@
 - Explore looks for food when hungry and goes on over water.
 - No stone or iron in the open (flat land): it digs a stair down to stone, and the miner fetches iron and coal once.
 - Night or hunger on the way no longer uses up the places it remembers. Animals behind a fence or on a ledge are walked round to, or left alone after a few seconds.
+- Tall trees: it goes up beside the trunk on dirt for the logs above reach, and down again.
+- Excavate tries what was out of reach a second time, once the ground beside it is gone.
 - The miner no longer forgets ore in view because a nearer one was cheaper.
 - A supplies job waits for what is ordered instead of failing. Logs over 64 MB keep their newest half.
 - Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.

@@ -288,6 +288,25 @@ final class Gather {
 		}
 		return false;
 	}
+	/** The rest of a tall tree, above reach from the ground: up beside the trunk on dirt, what can be reached from there comes off, and down again. */
+	private boolean climb(BlockPos p,List<BlockPos> all,int depth){
+		if(j.raised!=0||p.getY()-j.feet().getY()<5||!j.survival.tree(p)||!j.mc.player.onGround())return false;
+		var f=Planner.flood(j.level,j.feet(),j.feet(),24,p,1,j::breathe);BlockPos at=null;int up=0;
+		for(BlockPos q:f.prev.keySet()){
+			int dx=Math.abs(q.getX()-p.getX()),dz=Math.abs(q.getZ()-p.getZ()),h=p.getY()-4-q.getY();
+			if(dx+dz==0||dx>2||dz>2||h<1||h>10||at!=null&&f.cost.get(q)>=f.cost.get(at)||!ground(q))continue;
+			boolean free=true;for(int k=0;k<=h+1&&free;k++)free=j.level.getBlockState(q.above(k)).isAir();
+			if(free){at=q;up=h;}
+		}
+		if(at==null||j.count(Items.DIRT)<up&&!obtain(Items.DIRT,up,depth+1))return false;
+		if(!j.feet().equals(at)&&!walk(at,Planner.flood(j.level,j.feet(),j.feet(),32,null,1,j::breathe)))return false;
+		j.releaseAll();j.stopped(5);
+		try{
+			if(!j.raise(up))return false;
+			for(BlockPos q:all)if(q.getY()>=j.feet().getY()&&q.distSqr(j.feet())<=25&&j.level.getBlockState(q).is(BlockTags.LOGS))dig(q,false);
+			return j.level.getBlockState(p).isAir();
+		}finally{if(!j.dead){j.lower();j.releaseAll();}}
+	}
 	/** All the bag holds, to see a pick-up. */ private int total(){int n=0;for(ItemStack x:j.bag())n+=x.getCount();return n;}
 	/** Until the server answered for the broken block and a drop lies round it, or something came into the bag, at most this many ticks. A block that drops nothing waits it out. */
 	boolean dropped(BlockPos p,int most){int had=total();AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);return j.until(()->!j.pending(p)&&(total()!=had||!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()),Mind.patience(Latency.Kind.BREAK,most));}
@@ -1106,6 +1125,7 @@ final class Gather {
 				if(turnBack(j.home,need,10)!=null)break;
 				var was=j.level.getBlockState(p);
 				if(dig(p,false)||approach(p)&&dig(p,false))replant(p,was);
+				else if(was.is(BlockTags.LOGS)&&climb(p,targets,depth))j.say("tree top",p.toShortString());
 				else{
 
 					failed.add(p);
