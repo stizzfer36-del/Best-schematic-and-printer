@@ -476,6 +476,7 @@ public final class Workflow {
 		Economy.Scene c = new Economy.Scene(); Map<String, Integer> need = currentNeed(mc), have = owned(mc, false);
 		// holds are about the bag, for there the others look: what the chests do not cover
 		Map<String, Integer> mine = new HashMap<>(), bag = BlueprintAccounting.bag(mc); need.forEach((id, n) -> mine.put(id, Math.min(bag.getOrDefault(id, 0), n - Math.min(n, s.stored.getOrDefault(id, 0))))); Mind.reserve.hold(HELD, mine);
+		s.parts.keySet().retainAll(Acquire.uses(deficits.keySet(), ways)); // nothing that is missing is made from it any more: it is free
 		s.parts.replaceAll((id, n) -> Math.min(n, Math.max(0, have.getOrDefault(id, 0) - need.getOrDefault(id, 0)))); s.parts.values().removeIf(n -> n <= 0);
 		Map<String, Integer> parts = new HashMap<>(); s.parts.forEach((id, n) -> parts.put(id, Math.min(n, bag.getOrDefault(id, 0)))); Mind.reserve.hold(PARTS, parts);
 		c.get.missing = new LinkedHashMap<>(deficits); c.get.stock = Surplus.spare(have, need, Workflow::heldByOthers); c.get.quotes = new HashMap<>(quotes);
@@ -632,11 +633,11 @@ public final class Workflow {
 				case SELL -> { s.sub = "do_sell"; save(); doSell(mc, t); }
 				case LIST -> { s.sub = "list_open"; listUnit = t.unit(); listPhase = "stack"; waitTicks = 0; save(); }
 				case BUY -> { s.sub = "do_buy"; save(); doBuy(mc, t); }
-				case HARVEST, CRAFT -> work(mc, t.kind() == Economy.Kind.CRAFT);
+				case HARVEST, CRAFT -> work(mc, t.kind() == Economy.Kind.CRAFT && s.platformBuilt); // before there is a platform there is no room for a table at home
 				case UPGRADE -> {
 					s.tries.upgraded = true; // one try: without it the work only takes longer
 					if (t.cost() > 0) { s.sub = "do_buy"; save(); doBuy(mc, t); }
-					else { var m = new Acquire(c.get).atHand(t.id(), 1); actionParts = m == null ? Map.of() : m.getValue(); work(mc, m != null); }
+					else { var m = new Acquire(c.get).atHand(t.id(), 1); actionParts = m == null ? Map.of() : m.getValue(); work(mc, m != null && s.platformBuilt); }
 				}
 			}
 			return;
@@ -924,7 +925,6 @@ public final class Workflow {
 		if (workGot > 0) book(made ? Ledger.Kind.CRAFT : Ledger.Kind.GATHER, actionItem, workGot, 0, "", taken(), actionParts.isEmpty() ? "" : "from stock: " + actionParts);
 		// with things from the stock it says nothing about getting it from nothing
 		Mind.meter.add(made || !actionParts.isEmpty() ? "make" : "gather", actionItem, workGot > 0, Math.max(0, workGot), work, 0, now);
-		actionParts.keySet().forEach(s.parts::remove);
 	}
 
 	private static void stepHarvest(Minecraft mc) {

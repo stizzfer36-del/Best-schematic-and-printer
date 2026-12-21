@@ -176,6 +176,13 @@ public final class Acquire {
 			.sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).limit(Math.max(0, extra)).forEach(e -> l.put(e.getKey(), e.getValue()));
 		return l;
 	}
+	/** Everything these things are made from, and what that is made from. */
+	public static Set<String> uses(Collection<String> ids, Making making) {
+		Set<String> all = new HashSet<>();
+		Deque<String> todo = new ArrayDeque<>(ids);
+		while (!todo.isEmpty()) for (Making.Way w : making.ways(todo.poll())) for (String in : w.in().keySet()) if (all.add(in)) todo.add(in);
+		return all;
+	}
 	/** Two steps down: what a thing is made of, and what that is made of. */
 	private void leaves(String id, int n, Map<String, Integer> to, Deque<String> path) {
 		if (path.size() >= 2 || path.contains(id)) return;
