@@ -18,7 +18,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
  * Where a blueprint could stand, and which way round: looks at the ground in the loaded chunks and lets Origins compare.
  * Only proposes. The player's own placement moves when apply() is called, and never otherwise. Also counts what digging the site gives.
  */
-final class Site {
+final class Plot {
 	/** One proposal. why and warning are for the screen. present: how it lies now, for comparison. numbers: what it is made of. */
 	record Option(BlockPos origin, Rotation rotation, Mirror mirror, double seconds, String why, String warning, boolean present, Origins.Choice numbers) {
 		/** "at 10 64 -3, turned 90, 34 s: nothing to dig, ..." */
@@ -28,7 +28,7 @@ final class Site {
 	}
 	/** How far round the present place it looks when nothing else is said, and how far down for the ground. */
 	static final int RADIUS = 32, DEEP = 24;
-	private Site() {}
+	private Plot() {}
 
 	static String turned(Rotation r) { return switch (r) { case CLOCKWISE_90 -> "90 to the right"; case CLOCKWISE_180 -> "half round"; case COUNTERCLOCKWISE_90 -> "90 to the left"; default -> "not"; }; }
 	private static String name(Rotation r, Mirror m) { return r.name() + "/" + m.name(); }

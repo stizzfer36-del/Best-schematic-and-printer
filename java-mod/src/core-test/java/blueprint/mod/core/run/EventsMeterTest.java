@@ -17,7 +17,7 @@ public final class EventsMeterTest {
 		for (int i = 0; i < 40; i++) m.add("mine", "x", i % 2 == 0, i % 2 == 0 ? 10 : 0, 20, 0, i); near(.5, m.guess("mine", "x").worked(), .12, "half fails now"); m.save(); near(m.guess("mine", "x").worked(), new Meter(f).guess("mine", "x").worked(), 1e-12, "kept"); m.add("mine", "x", true, Double.NaN, 1, 0, 1); that(m.guess("mine", "x").perPiece() > 0, "nonsense is left out");
 		Files.writeString(f, "{broken"); same(null, new Meter(f).guess("mine", "x"), "a broken file starts anew"); that(Files.exists(f.resolveSibling("s.json.broken")), "and is kept beside"); 
 		m = new Meter(null); m.add("buy", "", false, 0, 5, 0, 1); m.add("buy", "", true, 2, 5, 20, 2); near(10, m.guess("buy", "").cost(), 1e-9, "a failure before it does not halve the first price");
-		long[] now = {100}; Events c = new Events(() -> now[0]); c.fire(Events.Type.HURT, 7, "", "", 1); now[0] = 101; c.fire(new Events.Event(Events.Type.HURT, 900, "", "", 1)); same(List.of(100L, 101L), c.since(0).stream().map(Events.Event::tick).toList(), "one clock, whatever each part counts in"); same(1, c.since(101).size(), "so since() holds");
+		now[0] = 100; Events c = new Events(() -> now[0]); c.fire(Events.Type.HURT, 7, "", "", 1); now[0] = 101; c.fire(new Events.Event(Events.Type.HURT, 900, "", "", 1)); same(List.of(100L, 101L), c.since(0).stream().map(Events.Event::tick).toList(), "one clock, whatever each part counts in"); same(1, c.since(101).size(), "so since() holds");
 		c.on(Set.of(Events.Type.HURT), x -> { throw new NoSuchMethodError("old plugin"); }); c.trouble = s -> t[0] = s; c.fire(Events.Type.HURT, 0, "", "", 1); that(t[0].contains("old plugin"), "a plugin for another version does not end the game"); done(EventsMeterTest.class);
 	}
 }

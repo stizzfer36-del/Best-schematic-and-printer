@@ -182,13 +182,13 @@ final class ApiBlueprint implements BlueprintApi {
 		ApiKit.in(radius, 0, 96, "radius");
 		ApiKit.in(most, 1, 32, "most");
 		if (plan() == null) return List.of();
-		return Site.options(j, plan(), radius, most).stream().map(o -> new SiteView(ApiKit.pos(o.origin()), o.rotation().ordinal(), axis(o.mirror()), o.seconds(), o.why(), o.warning(), o.present())).toList();
+		return Plot.options(j, plan(), radius, most).stream().map(o -> new SiteView(ApiKit.pos(o.origin()), o.rotation().ordinal(), axis(o.mirror()), o.seconds(), o.why(), o.warning(), o.present())).toList();
 	}
 	@Override public Result useSite(SiteView site) {
 		if (site == null) throw new IllegalArgumentException("a site is missing");
-		var to = new Site.Option(ApiKit.at(site.origin()), Rotation.values()[ApiKit.in(site.rotation(), 0, 3, "rotation")], mirrored(site.mirror()), site.seconds(), site.why(), site.warning(), site.present(), null);
+		var to = new Plot.Option(ApiKit.at(site.origin()), Rotation.values()[ApiKit.in(site.rotation(), 0, 3, "rotation")], mirrored(site.mirror()), site.seconds(), site.why(), site.warning(), site.present(), null);
 		String no = plan() == null ? "no blueprint is loaded" : fixed();
-		if (no == null) no = Site.apply(plan(), to);
+		if (no == null) no = Plot.apply(plan(), to);
 		return no != null ? ApiKit.no(no) : ApiKit.ok(plan().visible.size(), "");
 	}
 	@Override public Result rotate(int quarterTurns) {

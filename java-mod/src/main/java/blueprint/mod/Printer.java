@@ -160,14 +160,14 @@ public final class Printer {
 			return j.prepareGround();
 		});
 	}
-	/** Compares places and turns for this blueprint round where it lies now and hands the best ones to "to" on the game thread. Moves nothing: Site.apply does, when the player says so. */
-	boolean compareSites(Placement p, int radius, int most, java.util.function.Consumer<List<Site.Option>> to) {
+	/** Compares places and turns for this blueprint round where it lies now and hands the best ones to "to" on the game thread. Moves nothing: Plot.apply does, when the player says so. */
+	boolean compareSites(Placement p, int radius, int most, java.util.function.Consumer<List<Plot.Option>> to) {
 		return errand(null, j -> {
 			j.shopping = false;
 			j.caring = false;
 			j.say("compare", "places and turns for " + p.bp.name);
-			List<Site.Option> l = Site.options(j, p, radius, most);
-			for (Site.Option o : l) j.say("place", o.line());
+			List<Plot.Option> l = Plot.options(j, p, radius, most);
+			for (Plot.Option o : l) j.say("place", o.line());
 			j.later(() -> to.accept(l));
 			return l.isEmpty() ? "no place to compare" : "compared: best " + l.getFirst().line();
 		});
@@ -379,7 +379,7 @@ public final class Printer {
 			int n = 0;
 			for (List<BlockPos> l : List.of(t.cells, airOf.getOrDefault(t, List.of()))) for (BlockPos p : l) {
 				if ((++n & 255) == 0) breathe(); if (!level.hasChunkAt(p)) continue; BlockState s = level.getBlockState(p);
-				if (s.isAir() || !item.equals(Salvage.of(Site.id(s)).item()) || !Site.inTheWay(level, p, s, want.get(p))) continue;
+				if (s.isAir() || !item.equals(Salvage.of(Plot.id(s)).item()) || !Plot.inTheWay(level, p, s, want.get(p))) continue;
 				if (!s.requiresCorrectToolForDrops() || miner.pick.tool(s) >= 0) return true;
 			}
 			return false;
@@ -1331,9 +1331,9 @@ public final class Printer {
 		private void takeOutWrong() {
 			Repair.Bill bill = Repair.bill(level, pl, extras, s -> mc.player.isCreative() || !s.requiresCorrectToolForDrops() || miner.pick.tool(s) >= 0, this::breathe);
 			BlueprintMod.LOG.info("Repair: {}", bill.line()); say("repair", bill.line()); bill.left().forEach((why, n) -> pr().problems.add("left alone, " + n + " x " + why));
-			List<Cell> l = new ArrayList<>(); for (Restore.Fix f : List.of(Restore.Fix.REPLACE, Restore.Fix.CLEAR)) for (BlockPos p : bill.cells().getOrDefault(f, List.of())) l.add(Site.cell(p));
+			List<Cell> l = new ArrayList<>(); for (Restore.Fix f : List.of(Restore.Fix.REPLACE, Restore.Fix.CLEAR)) for (BlockPos p : bill.cells().getOrDefault(f, List.of())) l.add(Plot.cell(p));
 			Set<Item> drops = new LinkedHashSet<>(); Mind.Run run = Mind.begin("take out", "wrong block", age); int out = 0;
-			for (Cell c : Restore.out(l, Site.cell(feet()))) { eat(); BlockPos p = Site.pos(c); BlockState s = level.getBlockState(p); if (s.isAir()) continue; if (takeOut(p)) { out++; Salvage.Drop d = Excavate.natural(s) ? Salvage.of(Site.id(s)) : null; if (d == null) drops.add(Steps.item(s)); else if (d.item() != null) drops.add(BlueprintAccounting.item(d.item())); } else why.put(p, "a different block is here and could not be taken out: " + lookWhy); }
+			for (Cell c : Restore.out(l, Plot.cell(feet()))) { eat(); BlockPos p = Plot.pos(c); BlockState s = level.getBlockState(p); if (s.isAir()) continue; if (takeOut(p)) { out++; Salvage.Drop d = Excavate.natural(s) ? Salvage.of(Plot.id(s)) : null; if (d == null) drops.add(Steps.item(s)); else if (d.item() != null) drops.add(BlueprintAccounting.item(d.item())); } else why.put(p, "a different block is here and could not be taken out: " + lookWhy); }
 			if (out > 0) { run.end(true, out, 0, age); if (!mc.player.isCreative()) for (Item i : drops) pickUp(i); recheckAll(); }
 		}
 		/** One block that is in the way, with the right tool, from a safe spot or a pillar. The caller decided that it may go. */
@@ -1678,15 +1678,15 @@ public final class Printer {
 		private void planWays() {
 			gaps = Map.of(); gapAt.clear(); planSupply(); if (things == null || trips != null) return; boolean any = false; for (Things.Thing t : things.order) any |= (t.kind == Things.Kind.MACHINE || t.kind == Things.Kind.PART) && !t.cells.isEmpty(); if (!any) return;
 			Corridor.Finished f = new Corridor.Finished() {
-				@Override public boolean solid(Cell c) { BlockPos p = Site.pos(c); if (!level.hasChunkAt(p)) return true; BlockState s = then(p); return !(s.getBlock() instanceof DoorBlock) && (!s.getFluidState().isEmpty() || !s.getCollisionShape(level, p).isEmpty()); }
-				@Override public boolean floor(Cell c) { BlockPos p = Site.pos(c); if (!level.hasChunkAt(p)) return false; BlockState s = then(p); return s.isFaceSturdy(level, p, net.minecraft.core.Direction.UP) || s.isCollisionShapeFullBlock(level, p); }
-				@Override public boolean closes(Cell c) { BlockPos p = Site.pos(c); BlockState w = want.get(p); return w != null && level.getBlockState(p).canBeReplaced() && w.isCollisionShapeFullBlock(level, p) && !Steps.unsupported(w) && !Steps.wet(w) && !Steps.directional(w) && !(w.getBlock() instanceof FallingBlock) && things.of.get(p).kind != Things.Kind.MACHINE; }
+				@Override public boolean solid(Cell c) { BlockPos p = Plot.pos(c); if (!level.hasChunkAt(p)) return true; BlockState s = then(p); return !(s.getBlock() instanceof DoorBlock) && (!s.getFluidState().isEmpty() || !s.getCollisionShape(level, p).isEmpty()); }
+				@Override public boolean floor(Cell c) { BlockPos p = Plot.pos(c); if (!level.hasChunkAt(p)) return false; BlockState s = then(p); return s.isFaceSturdy(level, p, net.minecraft.core.Direction.UP) || s.isCollisionShapeFullBlock(level, p); }
+				@Override public boolean closes(Cell c) { BlockPos p = Plot.pos(c); BlockState w = want.get(p); return w != null && level.getBlockState(p).canBeReplaced() && w.isCollisionShapeFullBlock(level, p) && !Steps.unsupported(w) && !Steps.wet(w) && !Steps.directional(w) && !(w.getBlock() instanceof FallingBlock) && things.of.get(p).kind != Things.Kind.MACHINE; }
 			};
 			BlockPos me = home; Cell low = new Cell(Math.min(x0, me.getX()) - 3, rows.firstKey() - 3, Math.min(z0, me.getZ()) - 3), high = new Cell(Math.max(x1, me.getX()) + 3, rows.lastKey() + 3, Math.max(z1, me.getZ()) + 3);
-			Corridor.Plan plan = Corridor.plan(Site.cell(me), f, c -> insideWork(Site.pos(c)), low, high, 12000, this::breathe); if (plan.waits().isEmpty()) return;
+			Corridor.Plan plan = Corridor.plan(Plot.cell(me), f, c -> insideWork(Plot.pos(c)), low, high, 12000, this::breathe); if (plan.waits().isEmpty()) return;
 			Map<List<Cell>, List<BlockPos>> same = new IdentityHashMap<>(); gaps = new HashMap<>();
-			plan.waits().forEach((c, work) -> gaps.put(Site.pos(c), same.computeIfAbsent(work, k -> k.stream().map(Site::pos).toList())));
-			for (Corridor.Gate g : plan.gates()) if (!g.cells().isEmpty() && gaps.containsKey(Site.pos(g.cells().getFirst()))) note("way in", Site.pos(g.cells().getFirst()), "stays open until " + gaps.get(Site.pos(g.cells().getFirst())).size() + " blocks inside are done");
+			plan.waits().forEach((c, work) -> gaps.put(Plot.pos(c), same.computeIfAbsent(work, k -> k.stream().map(Plot::pos).toList())));
+			for (Corridor.Gate g : plan.gates()) if (!g.cells().isEmpty() && gaps.containsKey(Plot.pos(g.cells().getFirst()))) note("way in", Plot.pos(g.cells().getFirst()), "stays open until " + gaps.get(Plot.pos(g.cells().getFirst())).size() + " blocks inside are done");
 		}
 		/** The cell as it will be when everything stands. */
 		private BlockState then(BlockPos p) { BlockState w = want.get(p); return w != null ? w : digFirst && pl.air.contains(p) ? Blocks.AIR.defaultBlockState() : level.getBlockState(p); }

@@ -207,9 +207,9 @@ public final class CommandInbox {
 	}
 	private static void site(Minecraft mc, String[] a) {
 		switch (a[1].toLowerCase(Locale.ROOT)) {
-			case "compare" -> { int r = whole(a, 2, Site.RADIUS, 96); begun(mc, "site compare", () -> Site.compare(BlueprintMod.placement, r)); }
-			case "list" -> reply("site: " + String.join(" | ", Site.lines()));
-			case "use" -> { int n = whole(a, 2, 1, 99); reply(BlueprintMod.busy() ? "! site use: another job is active" : "site: " + Site.use(n)); }
+			case "compare" -> { int r = whole(a, 2, Plot.RADIUS, 96); begun(mc, "site compare", () -> Plot.compare(BlueprintMod.placement, r)); }
+			case "list" -> reply("site: " + String.join(" | ", Plot.lines()));
+			case "use" -> { int n = whole(a, 2, 1, 99); reply(BlueprintMod.busy() ? "! site use: another job is active" : "site: " + Plot.use(n)); }
 			case "ground" -> begun(mc, "site ground", () -> BlueprintMod.printer.prepare(BlueprintMod.placement));
 			default -> reply("! usage @site | @site compare [radius] | @site list | @site use <number> | @site ground");
 		}

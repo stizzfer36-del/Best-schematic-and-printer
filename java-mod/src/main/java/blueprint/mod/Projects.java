@@ -503,7 +503,7 @@ final class Projects {
   var bill=bill(j,p,s,pl);
   if(!printer.digFirst||bill.isEmpty()||j.mc.player.isCreative())return bill;
   Map<String,Integer> gives=new HashMap<>();
-  Site.recoverable(j.level,pl,x->digs(j,x),j::breathe).forEach((i,n)->gives.put(BlueprintAccounting.id(i),n));
+  Plot.recoverable(j.level,pl,x->digs(j,x),j::breathe).forEach((i,n)->gives.put(BlueprintAccounting.id(i),n));
   var rest=Salvage.rest(bill,gives);
   if(!rest.equals(bill))j.say("supplies","digging the site first gives "+Supplies.list(gives));
   return rest;
@@ -518,7 +518,7 @@ final class Projects {
   for(var e:pl.visible.entrySet()){
    if((++n&1023)==0)j.breathe();
    if(!j.level.hasChunkAt(e.getKey())){seen=false;break;}
-   if(!begun)begun=Site.ours(j.level.getBlockState(e.getKey()),e.getValue());
+   if(!begun)begun=Plot.ours(j.level.getBlockState(e.getKey()),e.getValue());
   }
   if(!seen&&p.bills.containsKey(s.key()))return new LinkedHashMap<>(p.bills.get(s.key())); // too far away now: nothing was built there since it was counted
   Map<String,Integer> m=new LinkedHashMap<>();
@@ -909,7 +909,7 @@ final class Projects {
  /** What digging out this box brings, by item. */
  private static Map<String,Integer> recovered(Minecraft mc,String area){
   BlockPos[] c=corners(area);Map<String,Integer> m=new LinkedHashMap<>();
-  Site.recoverable(mc.level,c[0],c[1]).forEach((i,n)->m.put(BlueprintAccounting.id(i),n));
+  Plot.recoverable(mc.level,c[0],c[1]).forEach((i,n)->m.put(BlueprintAccounting.id(i),n));
   return m;
  }
  /** The same farm right beside the one that stands, where nobody has built: the first free of the four sides, with two blocks between them. Looks at a few thousand of its places at most. */
