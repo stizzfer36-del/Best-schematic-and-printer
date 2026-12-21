@@ -62,6 +62,8 @@ public final class Care {
 	static boolean hungry(ItemStack best, int food, float health, float max) { int n = best.get(DataComponents.FOOD).nutrition(); return food <= 7 || health < max && food < 18 || food <= 14 && 20 - food >= n; }
 
 	static boolean saves(ItemStack s) { return s.has(DataComponents.DEATH_PROTECTION); }
+	/** Good as the ordinary material or a tool: not one that somebody named, filled or put data on. */
+	static boolean ordinary(ItemStack s) { return s.isDamageableItem() || ApiKit.plain(s); }
 	/** Close to breaking. */
 	static boolean worn(ItemStack s) { return s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() <= Upkeep.worn(s.getMaxDamage()); }
 	/** Protection points of a piece for this place on the body, 0 for anything else. */

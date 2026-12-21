@@ -4,6 +4,7 @@ import blueprint.mod.core.market.Demand;
 import blueprint.mod.core.market.Ledger;
 import blueprint.mod.core.market.Seen;
 import blueprint.mod.core.market.Traces;
+import blueprint.mod.core.market.Variant;
 import com.google.gson.*;
 import java.io.IOException;
 import java.nio.file.*;
@@ -68,13 +69,24 @@ public final class Market {
 		if (price == null) return null;
 		JsonObject o = new JsonObject(); o.addProperty("item", BuiltInRegistries.ITEM.getKey(s.getItem()).toString()); o.addProperty("name", s.getHoverName().getString()); o.addProperty("count", s.getCount()); o.addProperty("price", price); o.addProperty("each", each);
 		SortedSet<String> extra = new TreeSet<>(); for (var t : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) { ItemEnchantments e = s.get(t); if (e != null) for (var k : e.entrySet()) extra.add(k.getKey().getRegisteredName().replace("minecraft:", "") + " " + k.getIntValue()); }
-		var potion = s.get(DataComponents.POTION_CONTENTS); if (potion != null) potion.potion().ifPresent(h -> extra.add(h.getRegisteredName().replace("minecraft:", ""))); o.addProperty("extra", String.join(", ", extra));
+		var potion = s.get(DataComponents.POTION_CONTENTS); if (potion != null) potion.potion().ifPresent(h -> extra.add(h.getRegisteredName().replace("minecraft:", ""))); o.addProperty("extra", String.join(", ", extra)); variant(s, extra, o);
 		for (String l : lines) {
 			Matcher m = WHO.matcher(l); if (!o.has("who") && m.find()) o.addProperty("who", m.group(1));
 			m = DONE.matcher(l); if (!o.has("wanted") && m.find()) { o.addProperty("done", amount(m.group(1))); o.addProperty("wanted", amount(m.group(2))); }
 			m = LEFT.matcher(l); if (!o.has("left") && m.find()) { long sec = 0; Matcher u = UNIT.matcher(m.group(1)); while (u.find()) sec += Long.parseLong(u.group(1)) * switch (Character.toLowerCase(u.group(2).charAt(0))) { case 'd' -> 86400; case 'h' -> 3600; case 'm' -> 60; default -> 1; }; o.addProperty("left", sec); }
 		}
 		JsonArray raw = new JsonArray(); lines.forEach(raw::add); o.add("lore", raw); String data = s.getComponentsPatch().forget(t -> t == DataComponents.LORE).toString(); o.addProperty("components", data.length() > 2000 ? data.substring(0, 2000) : data); return o;
+	}
+	/** What sets it apart from a plain new one. Whether its name and the server's data on it do is told later, from all pages: some servers mark everything they show. */
+	private static void variant(ItemStack s, Collection<String> marks, JsonObject o) {
+		ItemStack plain = new ItemStack(s.getItem());
+		Map<String, String> parts = ShopHands.parts(s, plain);
+		if (!marks.isEmpty()) parts.remove("potion_contents"); // the brew is among the marks
+		double wear = s.isDamaged() ? s.getDamageValue() / (double) Math.max(1, s.getMaxDamage()) : 0;
+		o.addProperty("variant", Variant.key(new Variant.Thing(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), marks, wear, parts)));
+		o.addProperty("own", plain.getHoverName().getString());
+		var data = s.get(DataComponents.CUSTOM_DATA);
+		if (data != null) o.addProperty("data", Variant.hash(data.toString()));
 	}
 	private static double amount(String s) { s = s.replaceAll("\\s", ""); char c = s.charAt(s.length() - 1); return Character.isLetter(c) ? num(s.substring(0, s.length() - 1), "" + c) : num(s, null); }
 	/** What others buy in this world, from the saved pages and the book. */

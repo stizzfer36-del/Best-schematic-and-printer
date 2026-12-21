@@ -235,7 +235,7 @@ final class Supply {
 		for (var e : plan(ask, least).entrySet()) {
 			Item i = e.getKey(); int stuck = 0;
 			while (open != null && j.count(i) < e.getValue() && stuck < 2) {
-				int slot = -1; for (int k = 0; k < size; k++) { ItemStack s = menu.getSlot(k).getItem(); if (s.is(i) && (slot < 0 || s.getCount() > menu.getSlot(slot).getItem().getCount())) slot = k; } if (slot < 0) break;
+				int slot = -1; for (int k = 0; k < size; k++) { ItemStack s = menu.getSlot(k).getItem(); if (s.is(i) && Care.ordinary(s) && (slot < 0 || s.getCount() > menu.getSlot(slot).getItem().getCount())) slot = k; } if (slot < 0) break;
 				int had = j.count(i); shift(menu, slot); j.ticks(pace); j.countChanged(i, had, 6); int got = j.count(i) - had; if (got > 0) taken.merge(i, got, Integer::sum); else if (free() == 0) break; else stuck++;
 			}
 		}
@@ -244,7 +244,7 @@ final class Supply {
 		if (open != null) { var now = contents(menu, size); saw(c, now); if (lacking && !has(ask) && free() == 0) for (Item i : ask) full |= now.containsKey(i); close(); }
 		if (vanished) { vanished = false; lost(c, "was taken away"); }
 	}
-	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty()) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
+	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty() && Care.ordinary(s)) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
 	/** What this marked chest holds, or null when it could not be looked into. */
 	Map<Item,Integer> inspectStock(BlockPos c){
         if(!marks.contains(c)||goOpen(c)!=null)return null;
@@ -372,7 +372,7 @@ final class Supply {
 		for (boolean spare : new boolean[]{true, false}) for (int n = 0; n < 36 && open != null && free() < (spare ? 4 : 1); n++) {
 			int slot = -1, late = -1;
 			for (int q = size; q < size + 36; q++) {
-				ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || ask.contains(i) || keep.contains(i) || taken.getOrDefault(i, 0) < s.getCount() || j.count(i) - s.getCount() < own.getOrDefault(i, 0)) continue;
+				ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || !Care.ordinary(s) || ask.contains(i) || keep.contains(i) || taken.getOrDefault(i, 0) < s.getCount() || j.count(i) - s.getCount() < own.getOrDefault(i, 0)) continue;
 				if (spare ? j.count(i) - s.getCount() < need.getOrDefault(i, 0) : !first.containsKey(i)) continue; int v = spare ? 0 : first.get(i); if (v > late) { late = v; slot = q; }
 			}
 			if (slot < 0) break; Item i = m.getSlot(slot).getItem().getItem(); int had = j.count(i); j.say("put back", name(i) + (spare ? ": not needed any more" : ": needed last")); shift(m, slot); j.ticks(pace); j.countChanged(i, had, 6); if (j.count(i) >= had) return; taken.merge(i, j.count(i) - had, Integer::sum);
