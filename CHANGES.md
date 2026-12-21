@@ -1,5 +1,13 @@
 # Versions
 
+## 0.9.2 (2026-12-21) for Minecraft 26.4.1
+
+- On an island or a ledge it swims, climbs or jumps on towards where it is going, instead of walking to and fro and giving up.
+- Survive fetches food also when it starts with a full stomach and an empty bag. Your own things stay in your bag during a build.
+- A blocked connector no longer ends a mining trip. Hunting is no longer remembered as an attack at that place.
+- With many materials the backpack is opened less often. The market page no longer builds its buttons twice.
+- Tests brought in line with 0.9.0: the two low-health stops, the hunt without a blueprint near by.
+
 ## 0.9.0 (2026-12-21) for Minecraft 26.4.1
 
 The full plan in one version. Written in the cloud without the game's files: checked with logs/nogame-check.py, logs/core.sh (72 test classes) and the practice shops, NOT run in the game. What the game still has to show stands in PROOF-LEDGER.md.

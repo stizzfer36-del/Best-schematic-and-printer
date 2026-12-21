@@ -771,6 +771,7 @@ final class Gather {
 				}
 				if(best==null||stuck==0&&flat(best,goal)>flat(me,goal)-3){
 					if(++stuck>4)return "no way on from "+me.toShortString();
+					if(stuck>1&&across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;} // an island, a ledge: walking alone goes to and fro here
 					lookAround();if(best==null)continue;
 				}
 				j.say("on the way",goal.toShortString()+" via "+best.toShortString());
@@ -781,6 +782,33 @@ final class Gather {
 			}
 			return "too far";
 		}finally{if(!j.dead)Planner.seen=seen;timed.end(there,flat(start,j.feet()),0,j.age);}
+	}
+	/** On by swimming, climbing or jumping, where walking ends: to ground it has seen, at least 5 blocks nearer to the goal. Three places are tried. */
+	private boolean across(BlockPos me,BlockPos goal,Set<BlockPos> been){
+		record Shore(BlockPos at,double v){}
+		List<Shore> l=new ArrayList<>();double now=flat(me,goal);
+		for(int x=-32;x<=32;x+=2){
+			j.breathe();
+			for(int z=-32;z<=32;z+=2){
+				BlockPos c=me.offset(x,0,z);double left=flat(c,goal);
+				if(left>now-5||x*x+z*z>32*32||been.contains(c))continue;
+				for(int y=8;y>=-12;y--){
+					BlockPos q=c.above(y);
+					if(!j.sight.knows(q)||!j.sight.knows(q.below())||!ground(q))continue;
+					l.add(new Shore(q,left+.7*Math.hypot(x,z)+Math.abs(y)));
+					break;
+				}
+			}
+		}
+		l.sort(Comparator.comparingDouble(Shore::v));int tries=0;BlockPos last=null;
+		for(Shore k:l){
+			if(last!=null&&flat(last,k.at)<8)continue;
+			if(++tries>3)return false;
+			last=k.at;j.say("across",k.at.toShortString());
+			if(j.moves().go(k.at)&&flat(j.feet(),goal)<now-3)return true;
+			if(!j.feet().equals(me)&&flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
+		}
+		return false;
 	}
 	/** Home by the way it came, bends cut short. */
 	boolean backHome(){
