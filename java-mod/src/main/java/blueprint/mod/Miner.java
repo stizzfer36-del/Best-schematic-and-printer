@@ -112,8 +112,9 @@ final class Miner {
 		if (homing) return false; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
 		for (BlockPos q : sculk) if (q.distSqr(p) < 144) return true; return false;
 	}
-	/** Sculk means the warden: what lies near it is not entered. */
-	private boolean sculk() { if (sculkAt != s.changes) { sculkAt = s.changes; sculk = s.all(b -> b.is(Blocks.SCULK) || b.is(Blocks.SCULK_VEIN) || b.is(Blocks.SCULK_SENSOR) || b.is(Blocks.SCULK_SHRIEKER) || b.is(Blocks.SCULK_CATALYST)); if (sculk.size() > 40) { List<BlockPos> few = new ArrayList<>(); for (BlockPos q : sculk) if (few.stream().noneMatch(f -> f.distSqr(q) < 9)) few.add(q); sculk = few; } } for (BlockPos q : sculk) if (q.distSqr(j.feet()) < 196) return true; return false; }
+	private static final Set<Block> SCULK = Set.of(Blocks.SCULK, Blocks.SCULK_VEIN, Blocks.SCULK_SENSOR, Blocks.SCULK_SHRIEKER, Blocks.SCULK_CATALYST);
+	/** Sculk means the warden. The list is made again only when a sculk block was seen or went away (the index's stamp for those kinds), not after every change anywhere. */
+	private boolean sculk() { int st = s.stamp(SCULK::contains); if (sculkAt != st) { sculkAt = st; sculk = s.all(SCULK::contains, b -> true); if (sculk.size() > 40) { List<BlockPos> few = new ArrayList<>(); for (BlockPos q : sculk) if (few.stream().noneMatch(f -> f.distSqr(q) < 9)) few.add(q); sculk = few; } } for (BlockPos q : sculk) if (q.distSqr(j.feet()) < 196) return true; return false; }
 	/** A wall between the character and the mob, then the work goes on elsewhere. */
 	private void handle(Alarm a) {
 		handling = true; alarms++; j.releaseAll(); var p = j.mc.player; String what = a.mob.getType().toShortString(); j.say("shut out", what); log.add("alarm: " + what + " at " + a.mob.blockPosition().toShortString());
@@ -376,7 +377,7 @@ final class Miner {
 	/** The tunnel has broken into something hollow: a pocket is left open, a cave is looked at or shut off. True: there was a cave. */
 	boolean openings() {
 		boolean cave = false; BlockPos me = j.feet(); for (int n = 0; n < 12; n++) {
-			BlockPos hole = null; for (BlockPos c : pick.dug) { if (c.distManhattan(me) > 7) continue; for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.open(q) && !pick.dug.contains(q) && !pocket.contains(q) && !closed.contains(q) && (hole == null || q.distManhattan(me) < hole.distManhattan(me))) hole = q; } } if (hole == null) return cave;
+			BlockPos hole = null; for (BlockPos c : pick.recent) { if (c.distManhattan(me) > 7) continue; /* the latest blocks it broke, not every one of the trip */ for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.open(q) && !pick.dug.contains(q) && !pocket.contains(q) && !closed.contains(q) && (hole == null || q.distManhattan(me) < hole.distManhattan(me))) hole = q; } } if (hole == null) return cave;
 			Set<BlockPos> in = hollow(hole, 60); if (in.size() < 40) { pocket.addAll(in); continue; } if (!cave) { cave = true; caves++; log.add("cave at " + hole.toShortString()); if (method == Way.CAVE || method == Way.BEST && caveOre()) cave(); }
 			BlockPos h = hole; j.say("shut off", "the cave at " + h.toShortString()); if (calmly(() -> pick.put(h))) closed.add(h); else pocket.add(h);
 		}

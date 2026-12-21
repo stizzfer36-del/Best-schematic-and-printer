@@ -31,7 +31,16 @@ final class Sight {
 	static void forget() { now = null; }
 
 	final ClientLevel level; final Long2ObjectOpenHashMap<BlockState> cells = new Long2ObjectOpenHashMap<>();
-	private final Map<Block, LongOpenHashSet> where = new HashMap<>(); private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(), from = new BlockPos.MutableBlockPos();
+	/**
+	 * The world index: per kind of block, per 16x16x16 section of the world (as the game stores it), the cells of that kind that were seen.
+	 * A question about one kind near one place looks up a few sections, and a question about one kind looks only at cells of that kind, instead of going through every cell ever seen.
+	 */
+	private final Map<Block, Long2ObjectOpenHashMap<LongOpenHashSet>> kinds = new HashMap<>();
+	/** Per kind: how many cells of it are known [0], and a stamp [1] that goes up whenever one of that kind is added or goes away. */
+	private final Map<Block, int[]> tally = new HashMap<>();
+	/** Per section: a stamp that goes up whenever a cell in it changes. A plan made from some sections still holds while their stamps stay the same. */
+	private final Long2IntOpenHashMap stamps = new Long2IntOpenHashMap();
+	private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(), from = new BlockPos.MutableBlockPos();
 	private long drawn; int changes; long rays, cost;
 	/** For tests and the panel: every block of these kinds that was ever seen. */
 	final Map<BlockPos, BlockState> ores = new LinkedHashMap<>();
@@ -47,18 +56,39 @@ final class Sight {
 	boolean wet(BlockPos p) { BlockState s = get(p); return s != null && !s.getFluidState().isEmpty(); }
 	boolean falls(BlockPos p) { BlockState s = get(p); return s != null && s.getBlock() instanceof FallingBlock; }
 	/** All seen blocks this is true for. */
-	List<BlockPos> all(Predicate<BlockState> is) {
-		List<BlockPos> l = new ArrayList<>(); for (var e : where.entrySet()) { if (e.getValue().isEmpty()) continue; for (LongIterator i = e.getValue().iterator(); i.hasNext(); ) { long k = i.nextLong(); if (is.test(cells.get(k))) l.add(BlockPos.of(k)); } } return l;
+	List<BlockPos> all(Predicate<BlockState> is) { return all(b -> true, is); }
+	/** All seen blocks of these kinds this is true for: only the cells of those kinds are gone through. */
+	List<BlockPos> all(Predicate<Block> kind, Predicate<BlockState> is) {
+		List<BlockPos> l = new ArrayList<>(); for (var e : kinds.entrySet()) { if (count(e.getKey()) == 0 || !kind.test(e.getKey())) continue; for (LongOpenHashSet in : e.getValue().values()) for (LongIterator i = in.iterator(); i.hasNext(); ) { long k = i.nextLong(); if (is.test(cells.get(k))) l.add(BlockPos.of(k)); } } return l;
 	}
-	boolean any(Predicate<Block> is) { for (var e : where.entrySet()) if (!e.getValue().isEmpty() && is.test(e.getKey())) return true; return false; }
+	boolean any(Predicate<Block> is) { for (var e : tally.entrySet()) if (e.getValue()[0] > 0 && is.test(e.getKey())) return true; return false; }
+	/** Seen blocks of these kinds in the box this far round c (rx sideways, ry up and down): only the sections that box touches are looked at. */
+	List<BlockPos> near(BlockPos c, int rx, int ry, Predicate<Block> kind) {
+		List<BlockPos> l = new ArrayList<>(); int x0 = c.getX() - rx, x1 = c.getX() + rx, y0 = c.getY() - ry, y1 = c.getY() + ry, z0 = c.getZ() - rx, z1 = c.getZ() + rx;
+		for (var e : kinds.entrySet()) {
+			if (count(e.getKey()) == 0 || !kind.test(e.getKey())) continue; var m = e.getValue();
+			for (int sx = x0 >> 4; sx <= x1 >> 4; sx++) for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) for (int sz = z0 >> 4; sz <= z1 >> 4; sz++) {
+				LongOpenHashSet in = m.get(SectionPos.asLong(new BlockPos(sx << 4, sy << 4, sz << 4))); if (in == null) continue;
+				for (LongIterator i = in.iterator(); i.hasNext(); ) { BlockPos p = BlockPos.of(i.nextLong()); if (p.getX() >= x0 && p.getX() <= x1 && p.getY() >= y0 && p.getY() <= y1 && p.getZ() >= z0 && p.getZ() <= z1) l.add(p); }
+			}
+		}
+		return l;
+	}
+	List<BlockPos> near(BlockPos c, int r, Predicate<Block> kind) { return near(c, r, r, kind); }
+	/** How many cells of this kind are known. */
+	int count(Block b) { int[] t = tally.get(b); return t == null ? 0 : t[0]; }
+	/** Changes whenever a block of these kinds is seen or goes away: what was worked out from them still holds while it stays the same. */
+	int stamp(Predicate<Block> kind) { int n = 0; for (var e : tally.entrySet()) if (kind.test(e.getKey())) n += e.getValue()[1]; return n; }
+	/** Changes whenever anything in the section of this cell changes. */
+	int stamp(BlockPos p) { return stamps.get(SectionPos.asLong(p)); }
 
 	/** The character knows this cell because it dug it, filled it or stands in it. */
 	void touch(BlockPos p) { if (level.hasChunkAt(p)) put(p.asLong(), level.getBlockState(p)); }
 	private void put(long k, BlockState s) {
-		BlockState was = cells.put(k, s); if (was == s) return; changes++;
-		if (was != null && was.getBlock() == s.getBlock()) return; BlockPos p = BlockPos.of(k);
-		if (was != null && !was.isAir()) { var l = where.get(was.getBlock()); if (l != null) l.remove(k); ores.remove(p); }
-		if (!s.isAir()) { where.computeIfAbsent(s.getBlock(), b -> new LongOpenHashSet()).add(k); if (Ore.of(s) != null) ores.put(p, s); }
+		BlockState was = cells.put(k, s); if (was == s) return; changes++; BlockPos p = BlockPos.of(k); long sec = SectionPos.asLong(p); stamps.addTo(sec, 1);
+		if (was != null && was.getBlock() == s.getBlock()) return;
+		if (was != null && !was.isAir()) { var m = kinds.get(was.getBlock()); LongOpenHashSet in = m == null ? null : m.get(sec); if (in != null && in.remove(k)) { int[] t = tally.get(was.getBlock()); t[0]--; t[1]++; if (in.isEmpty()) m.remove(sec); } ores.remove(p); }
+		if (!s.isAir()) { var m = kinds.computeIfAbsent(s.getBlock(), b -> new Long2ObjectOpenHashMap<>()); LongOpenHashSet in = m.get(sec); if (in == null) { in = new LongOpenHashSet(); m.put(sec, in); } if (in.add(k)) { int[] t = tally.computeIfAbsent(s.getBlock(), b -> new int[2]); t[0]++; t[1]++; } if (Ore.of(s) != null) ores.put(p, s); }
 	}
 
 	// ---- looking ----

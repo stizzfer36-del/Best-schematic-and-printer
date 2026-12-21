@@ -311,7 +311,7 @@ final class Gather {
 			out.sort(Comparator.comparingInt((BlockPos p)->p.getY()).reversed().thenComparingInt(p->p.distManhattan(at)));
 			return out;
 		}
-		for(var p:j.sight.all(s->logs?s.is(BlockTags.LOGS):drop(s)==need)){
+		for(var p:j.sight.all(b->logs?b.defaultBlockState().is(BlockTags.LOGS):drop(b.defaultBlockState())==need,s->true)){ // only the cells of the kinds that give it, from the index
 			if(failed.contains(p)||!j.level.hasChunkAt(p)||p.distManhattan(at)>(local?64:48)||!safe(p))continue;
 			if(local?j.survival.stations.contains(p)||made(p):!insideMarked(p))continue;
 			if(local&&j.sight.get(p).is(BlockTags.LOGS)&&!j.survival.tree(p))continue;

@@ -75,11 +75,17 @@ final class Survival {
 	 *  and with nobody near it who must not be hurt (a villager, a pet, somebody named, a player, a golem): a blow there could catch them. */
 	boolean wild(Animal a) {
 		if (!safeFoodAnimal(a) || a.isNoAi() || a.isPersistenceRequired()) return false; BlockPos at = a.blockPosition();
-		for (var q : BlockPos.betweenClosed(at.offset(-8, -3, -8), at.offset(8, 3, 8))) { var b = j.sight.get(q); if (b != null && Gather.madeBlock(b) && !stations.contains(q) && !Gather.ours.contains(q)) return false; }
-		for (BlockPos p : j.want.keySet()) if (p.distSqr(at) < 24 * 24) return false;
+		for (BlockPos q : j.sight.near(at, 8, 3, MADE)) if (!stations.contains(q) && !Gather.ours.contains(q)) return false; // made blocks from the index, not 2,023 cells looked up one by one
+		if (nearWant(at)) for (BlockPos p : j.want.keySet()) if (p.distSqr(at) < 24 * 24) return false;
 		for (var e : j.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, a.getBoundingBox().inflate(8, 4, 8), e -> e != a && e != j.mc.player && e.isAlive()))
 			if (!(e instanceof Animal o && safeFoodAnimal(o)) && Combat.side(j.mc.player, e, false) != Combat.Side.FOE) return false;
 		return true;
+	}
+	/** Kinds of block somebody made. */ private static final java.util.function.Predicate<net.minecraft.world.level.block.Block> MADE = b -> Gather.madeBlock(b.defaultBlockState());
+	/** The blueprint's box, worked out once per blueprint: only an animal near the box needs the block-by-block check. */ private Object boxOf; private int boxSize; private BlockPos lo, hi;
+	private boolean nearWant(BlockPos at) {
+		if (j.want.isEmpty()) return false; if (boxOf != j.want || boxSize != j.want.size()) { boxOf = j.want; boxSize = j.want.size(); int[] m = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE}; for (BlockPos p : j.want.keySet()) { m[0] = Math.min(m[0], p.getX()); m[1] = Math.min(m[1], p.getY()); m[2] = Math.min(m[2], p.getZ()); m[3] = Math.max(m[3], p.getX()); m[4] = Math.max(m[4], p.getY()); m[5] = Math.max(m[5], p.getZ()); } lo = new BlockPos(m[0], m[1], m[2]); hi = new BlockPos(m[3], m[4], m[5]); }
+		long dx = Math.max(0, Math.max(lo.getX() - at.getX(), at.getX() - hi.getX())), dy = Math.max(0, Math.max(lo.getY() - at.getY(), at.getY() - hi.getY())), dz = Math.max(0, Math.max(lo.getZ() - at.getZ(), at.getZ() - hi.getZ())); return dx * dx + dy * dy + dz * dz < 24 * 24;
 	}
 	boolean huntFood() {
 		var player=j.mc.player;

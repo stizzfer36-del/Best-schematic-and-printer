@@ -27,7 +27,7 @@ final class Pick {
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
-	final Printer.Job j; final Sight s; final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
+	final Printer.Job j; final Sight s; /** The latest blocks it broke, newest first: what a new hole can have opened. */ final ArrayDeque<BlockPos> recent = new ArrayDeque<>(); final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
 	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
@@ -95,7 +95,7 @@ final class Pick {
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
 				}
 				if (j.level.getBlockState(p).getBlock() == b.getBlock()) return no(Printer.name(b) + " did not break");
-				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); s.touch(p); s.into(j.mc, p);
+				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); recent.addFirst(p.immutable()); if (recent.size() > 64) recent.removeLast(); s.touch(p); s.into(j.mc, p);
 				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; j.release(attack); j.tick(); s.touch(p); }
 			}
 			return no("it keeps falling in");
