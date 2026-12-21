@@ -31,16 +31,19 @@ final class Miner {
 	private static final class Falling extends RuntimeException { Falling() { super("", null, false, false); } }
 	/** Lava has come next to the character. */
 	private static final class Hot extends RuntimeException { final BlockPos at; Hot(BlockPos p) { super("", null, false, false); at = p; } }
-	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>();
+	/** Ghost block could not be broken or routed around: stop and ask for a relog. */
+	private static final class Relog extends RuntimeException { Relog(String why) { super(why, null, false, false); } }
+	final Printer.Job j; final Sight s; final Pick pick; final Shaft shaft; final Map<Ore, Integer> had = new EnumMap<>(Ore.class); final Set<BlockPos> failed = new HashSet<>(), closed = new HashSet<>(), pocket = new HashSet<>(), ghosts = new HashSet<>();
 	/** The latest trip. */ static Miner last;
 	boolean on, homing, busy; MinePlan plan; BlockPos home; long since; int caves, leaks, alarms, veins; double walked; final List<String> log = new ArrayList<>();
 	Miner(Printer.Job j) { this.j = j; s = j.sight; pick = new Pick(j); shaft = new Shaft(j, pick); shaft.avoid = this::keepOut; }
+	private void ghost(BlockPos p) { if (pick.ghostAt(p)) { ghosts.add(p.immutable()); pick.clearGhost(); j.say("ghost", "blocked at " + p.toShortString() + ": keeping away from it"); } }
 
 	// ---- the whole trip ----
 	String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan); String end;
-		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
-		if (back && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; home = j.home = j.feet(); since = j.age; for (Ore o : Ore.values()) had.put(o, j.count(o.drop)); rock0.clear(); for (Item it : RUBBLE) rock0.put(it, j.count(it)); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(Game.level(target, j.feet().getY()), "the game's ore heights"); plan=Tasks.plan(plan); String end; boolean relog = false;
+		try { ready(); lastHome = home; startOres(); aim = method == Way.CAVE ? null : pickChunk(); if (method == Way.CAVE) { boolean all = cave(); end = all ? "nothing more to see in this cave" : "left the cave"; } else { down(); end = rows(p.getDirection()); } } catch (Home h) { end = h.getMessage(); } catch (Relog r) { end = r.getMessage(); relog = true; } catch (Alarm a) { end = "a " + a.mob.getType().toShortString() + " is in the way"; } catch (Hot h) { cool(h.at); end = "lava came close at " + h.at.toShortString(); } catch (Falling f) { clutch(); end = "fell, and used the water bucket"; }
+		if (back && !relog && !j.dead) { homing = true; boolean there = false; j.say("go home", end); there = back(home); if (!there) end += "; could not get home, at " + j.feet().toShortString() + " " + pick.why; else end += "; home again"; }
 		on = false; return summary() + ": " + end;
 	}
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
@@ -113,6 +116,7 @@ final class Miner {
 	}
 	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
 	private boolean keepOut(BlockPos p) {
+		if (ghosts.contains(p) || ghosts.contains(p.above())) return true;
 		if (homing) return false; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
 		for (BlockPos q : sculk) if (q.distSqr(p) < 144) return true; return false;
 	}
@@ -185,8 +189,8 @@ final class Miner {
 		int need = 0; for (BlockPos c : cells) if (!shaft.open(c)) need++;
 		boolean chain = need > 2; if (chain) pick.beginChain();
 		try {
-			while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
-			for (BlockPos c : must) if (!shaft.open(c)) { pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
+			while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; BlockState was = j.level.getBlockState(best); if (!pick.cut(best)) { ghost(best); if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (!j.level.getBlockState(best).isAir() && j.level.getBlockState(best).getBlock() == was.getBlock()) { ghosts.add(best.immutable()); pick.why = "ghost block at " + best.toShortString(); j.say("ghost", "blocked at " + best.toShortString() + ": keeping away from it"); continue; } if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
+			for (BlockPos c : must) if (!shaft.open(c)) { ghosts.add(c.immutable()); pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
 		} finally { if (chain) pick.endChain(); }
 	}
 	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
@@ -196,7 +200,7 @@ final class Miner {
 		BlockPos tried = null; for (int n = 0; n < 40; n++) {
 			if (goal.test(j.feet())) return true; List<BlockPos> path = j.feet().equals(tried) ? null : still(goal); // the last plan while nothing it relied on changed; a new search only when it did, or when it failed without a move
 			if (path == null) { List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); path = dig != null ? dig : walk; }
-			if (path == null) { pick.why = "no way"; return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.moved(5); if (n > 8) return false; }
+			if (path == null) { pick.why = "no way"; if (!homing && !ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at " + ghosts.iterator().next().toShortString()); return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.moved(5); if (n > 8) return false; }
 		}
 		return false;
 	}
@@ -246,7 +250,7 @@ final class Miner {
 	/** Breaks the ore, first what is in front of it, and picks up what falls out. */
 	private boolean take(BlockPos p) {
 		for (int n = 0; n < 6; n++) {
-			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) return false; if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) {
+			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) { ghost(p); return false; } if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) {
      pickUp(p, drop);
      // A diagonal ore can be hidden by the block we just broke. Inspect the
      // exposed faces from the pickup position before leaving the vein.
@@ -266,7 +270,7 @@ final class Miner {
     }
     return true; }
 			Vec3 eye = j.mc.player.getEyePosition(); if (!(j.level.clip(new net.minecraft.world.level.ClipContext(eye, Vec3.atCenterOf(p), net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, j.mc.player)) instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return false;
-			BlockPos q = h.getBlockPos(); if (q.equals(p) || !pick.cut(q)) return false; if (pick.leak(q) != null) { leaks++; if (!pick.calm(q)) return false; }
+			BlockPos q = h.getBlockPos(); if (q.equals(p)) return false; if (!pick.cut(q)) { ghost(q); return false; } if (pick.leak(q) != null) { leaks++; if (!pick.calm(q)) return false; }
 		}
 		return false;
 	}
@@ -291,7 +295,7 @@ final class Miner {
 		while (j.feet().getY() != y) {
 			chores(); BlockPos me = j.feet(); if (Math.abs(me.getY() - y) < best) { best = Math.abs(me.getY() - y); tries = 0; } /* failures count from the last new depth: a long way down may have many small ones */ List<BlockPos> path = tries == 0 ? twoWide(me, Math.max(y, me.getY() - 16)) : null; /* straight down first; the search only where that stops or failed */ if (path != null) j.say("straight down", "two wide, " + (path.size() - 1) + " levels planned"); if (path == null) for (int part : new int[]{16, 6, 2}) { int h = me.getY() > y ? Math.max(y, me.getY() - part) : Math.min(y, me.getY() + part); if ((path = shaft.find(me, c -> c.getY() == h, toward(shaft.toLevel(h)), true, 6000, 1 << 20)) != null) break; }
 			if (path == null) { int dir = me.getY() > y ? -1 : 1; path = shaft.find(me, c -> (c.getY() - me.getY()) * dir > 0 && (y - c.getY()) * dir >= 0, shaft.toLevel(y), true, 30000, 1 << 20); if (path == null) pick.why = "no way down found from " + me.toShortString() + " (" + shaft.noFill.size() + " holes it will not fill)"; } /* any cell lower, with more searching, before it walks aside */ // in pieces: further down nothing is known yet
-			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (path != null && path.size() > 1 && j.feet().equals(me)) { stuck.add(path.get(1)); pick.no("not that way again: " + path.get(1).toShortString() + ", " + pick.why); } /* the same first step fails again without a move: another way */ if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); if (path == null) { side(tries); } }
+			List<BlockPos> way = path; if (path == null || !calmly(() -> follow(way))) { if (path != null && path.size() > 1 && j.feet().equals(me)) { stuck.add(path.get(1)); pick.no("not that way again: " + path.get(1).toShortString() + ", " + pick.why); } /* the same first step fails again without a move: another way */ if (++tries % 10 == 0) pick.no("way down, try " + tries + ": " + pick.why); if (tries > 40) { if (!ghosts.isEmpty()) throw new Relog("relog needed: no way down around ghost block at " + ghosts.iterator().next().toShortString()); throw new Home("no safe way down from " + j.feet().toShortString() + ": " + pick.why); } if (path == null) { side(tries); } }
 			if (sculk()) throw new Home("sculk seen: this is where the warden lives"); veins();
 		}
 	}
@@ -434,7 +438,7 @@ final class Miner {
                 int steps=Math.abs(z-edge.getZ());
                 int linked=tunnel(z>edge.getZ()?Direction.SOUTH:Direction.NORTH,steps);
                 length+=linked;
-                if(linked<steps)return "blocked connector at "+j.feet().toShortString();
+                if(linked<steps){ if(!ghosts.isEmpty()) throw new Relog("relog needed: ghost block blocked the connector at "+j.feet().toShortString()); return "blocked connector at "+j.feet().toShortString(); }
             }
             if(!j.feet().equals(from)&&!go(from::equals,Shaft.to(from),6000))return "could not reach tunnel at "+from.toShortString();
             Direction way=atWest?Direction.EAST:Direction.WEST;
@@ -445,7 +449,7 @@ final class Miner {
             }
             length+=n;rows++;
             if(sculk())return "sculk seen: this is where the warden lives";
-            if(n<len-1)return "blocked row at "+j.feet().toShortString();
+            if(n<len-1){ if(!ghosts.isEmpty()) throw new Relog("relog needed: no way around ghost block at "+ghosts.iterator().next().toShortString()+" (blocked row at "+j.feet().toShortString()+")"); return "blocked row at "+j.feet().toShortString(); }
             edge=from.relative(way,len-1);
             veins();chores();
             atWest=!atWest;
@@ -477,7 +481,7 @@ final class Miner {
 	/** One cell on, crawling: the block ahead broken (never with lava beside it), a floor under it, a step in, ore at the sides taken. */
 	private boolean crawl1(Direction d) {
 		chores(); BlockPos next = j.feet().relative(d); for (Direction e : Direction.values()) if (s.lava(next.relative(e))) return off("lava beside " + next.toShortString());
-		if (!s.open(next)) { if (!s.knows(next)) glance(next); if (s.wet(next) || !pick.cut(next)) return false; if (pick.leak(next) != null && !pick.calm(next)) return false; }
+		if (!s.open(next)) { if (!s.knows(next)) glance(next); if (s.wet(next) || !pick.cut(next)) { ghost(next); return false; } if (pick.leak(next) != null && !pick.calm(next)) return false; }
 		if (!shaft.floor(next)) { if (s.get(next.below()) == null) glance(next.below()); if (!shaft.floor(next) && !(pick.put(next.below()) && shaft.floor(next))) return off("no floor at " + next.toShortString()); }
 		if (!inch(next)) return false; step();
 		for (Direction e : new Direction[]{d.getClockWise(), d.getCounterClockWise()}) { BlockPos q = j.feet().relative(e); BlockState b = s.get(q); Ore o = b == null ? null : Ore.of(b); if (o != null && worth(o) > 0 && !keepOut(q) && pick.cut(q)) { veins++; if (pick.leak(q) != null) pick.calm(q); } }
