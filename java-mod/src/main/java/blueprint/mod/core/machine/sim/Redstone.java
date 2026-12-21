@@ -191,7 +191,7 @@ final class Redstone {
 			if (!moved) for (Dir d : Dir.values()) w.updateNeighborsAt(pos.offset(d));
 		}
 		@Override public void onNeighborUpdate(TickWorld w, Pos pos, BlockState s, Pos from) {
-			if (S.bool(s, "lit", true) == hasNeighborSignal(w, pos, s) && !w.hasScheduledTick(pos, s.name())) w.scheduleTick(pos, s.name(), 2);
+			if (S.bool(s, "lit", true) == hasNeighborSignal(w, pos, s) && !w.willTickThisTick(pos, s.name())) w.scheduleTick(pos, s.name(), 2);
 		}
 		@Override public void onScheduledTick(TickWorld w, Pos pos, BlockState s) {
 			boolean powered = hasNeighborSignal(w, pos, s);

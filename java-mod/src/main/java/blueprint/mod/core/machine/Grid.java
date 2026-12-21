@@ -15,6 +15,8 @@ public final class Grid {
 	public final List<Cart> carts = new ArrayList<>();
 	/** The mob of a spawner block, where it is known. */
 	public final Map<Pos, String> spawners = new HashMap<>();
+	/** Animals, villagers and golems seen in it, by kind. They do things here that the simulator does not play. */
+	public final Set<String> living = new TreeSet<>();
 	/** Cells whose chunk was not loaded: never taken for air. */
 	public final Set<Pos> unseen = new HashSet<>();
 	private final Map<String, String> facts = new TreeMap<>();
@@ -46,6 +48,10 @@ public final class Grid {
 	public Pos low() { int x = Integer.MAX_VALUE, y = x, z = x; for (Pos p : cells.keySet()) { x = Math.min(x, p.x()); y = Math.min(y, p.y()); z = Math.min(z, p.z()); } return cells.isEmpty() ? Pos.ORIGIN : new Pos(x, y, z); }
 	public Pos high() { int x = Integer.MIN_VALUE, y = x, z = x; for (Pos p : cells.keySet()) { x = Math.max(x, p.x()); y = Math.max(y, p.y()); z = Math.max(z, p.z()); } return cells.isEmpty() ? Pos.ORIGIN : new Pos(x, y, z); }
 	public List<Pos> all(java.util.function.Predicate<BlockState> what) { return cells.entrySet().stream().filter(e -> what.test(e.getValue())).map(Map.Entry::getKey).sorted().toList(); }
+
+	private static final Set<String> ACTS = Set.of("villager", "iron_golem", "snow_golem", "copper_golem", "chicken", "cow", "mooshroom", "sheep", "pig", "rabbit", "goat", "bee", "turtle", "frog", "armadillo", "sniffer", "allay", "hoglin", "strider", "zombie_villager", "piglin", "warden");
+	/** Notes an entity seen in the copied piece, when a machine may live on what it does. */
+	public void lives(String id) { String n = id.startsWith("minecraft:") ? id.substring(10) : id; if (ACTS.contains(n)) living.add(n); }
 
 	static boolean store(BlockState s) { String n = s.shortName(); return n.equals("chest") || n.equals("barrel") || n.endsWith("copper_chest") || n.endsWith("shulker_box"); }
 	static boolean holds(BlockState s) { String n = s.shortName(); return store(s) || n.equals("trapped_chest") || n.equals("hopper") || n.equals("dropper") || n.equals("dispenser") || n.equals("crafter") || n.equals("furnace") || n.equals("smoker") || n.equals("blast_furnace") || n.equals("composter"); }

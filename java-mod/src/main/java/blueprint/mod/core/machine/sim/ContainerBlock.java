@@ -51,7 +51,8 @@ public class ContainerBlock extends Basic {
 			Pos front = pos.offset(facing);
 			String id = c.ids[slot];
 			if (w.containerAt(front) != null) {
-				if (w.insertAt(front, id)) { c.removeOne(slot); w.event(SimEvent.Type.DISPENSED, pos, "1x " + id + " into " + front); }
+				boolean empty = w.containerAt(front).isEmpty();
+				if (w.insertAt(front, id)) { w.filled(front, empty); c.removeOne(slot); w.event(SimEvent.Type.DISPENSED, pos, "1x " + id + " into " + front); }
 				return;
 			}
 			// furnaces, crafters and composters keep their slots in the machine module (sided inventories)

@@ -99,8 +99,7 @@ final class Plants {
 			if (age < 25 && w.random.nextDouble() < GROW_CHANCE) {
 				Pos above = pos.up();
 				BlockState a = w.get(above);
-				FluidState fs = w.fluidState(above);
-				if (a.isWater() && fs.amount() == 8) {
+				if (a.isWater()) { // KelpBlock.canGrowInto: any water, a current turns into a source
 					w.setBlock(above, S.with(s, "age", age + 1), TickWorld.UPDATE_ALL);
 					w.event(SimEvent.Type.BLOCK_GROWN, above, "kelp age " + (age + 1));
 				}

@@ -24,7 +24,7 @@ known numbers exist, the tests in `src/core-test` check them.
 - **Trees, moss, grass** after bone meal have simplified shapes and no biomes.
 - **Arrows and thrown things** are used up; all they can do is hit a target block straight ahead within 16 blocks.
 - Items never merge. Lava and fire take them at once. Cactus does not destroy them.
-- Drops: no Fortune, no Silk Touch, crops drop a fixed number.
+- Drops: no Fortune, no Silk Touch.
 - Random numbers are Java's own generator, not the game's, so single events differ, averages do not.
 - The box the build stands in is closed for fluids: what would run out of it stops there and `spilled` is set.
 
@@ -41,3 +41,8 @@ A duper is placed as it was designed and nothing here says whether one works. Th
 ## Blocks that are not known
 `Known` says which names are played, which are plain, and which are neither. On the game side the real shape of an unknown block is passed on (`Grid.fact`), it then stands
 there as a plain block, and its name is in the result. A block entity or power source among them makes the run a "cannot judge".
+
+## What a copy of a running machine lacks
+The ticks its blocks wait for and the value of its comparators are not in a copy; `TickWorld.resume` books and works them out again. A run is "cannot judge" when a piston was
+moving, when nobody looked into a dispenser, crafter or furnace or into a container that a comparator reads, when animals, villagers or golems stand in the build, and when the mob
+of a spawner is not known (`SimRun.hidden`).

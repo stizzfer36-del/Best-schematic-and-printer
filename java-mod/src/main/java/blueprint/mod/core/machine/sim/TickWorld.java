@@ -132,6 +132,8 @@ public final class TickWorld {
 		SimContainer o = q == null ? null : containers.get(q);
 		return o == null ? List.of(c) : "right".equals(get(p).get("type")) ? List.of(c, o) : List.of(o, c);
 	}
+	/** Something else than a hopper filled this hopper while it was empty: it waits 8 ticks before it passes anything on. */
+	void filled(Pos p, boolean wasEmpty) { HopperTicker h = wasEmpty ? hoppers.get(p) : null; if (h != null && h.cooldown <= 8) h.cooldown = 8; }
 	boolean insertAt(Pos p, String id) { for (SimContainer c : partsAt(p)) if (c.insertOne(id)) return true; return false; }
 	/** Takes the first item that is wanted; null when there is none. */
 	String takeAt(Pos p, java.util.function.Predicate<String> wanted) {
@@ -192,6 +194,36 @@ public final class TickWorld {
 		BlockState s = get(p);
 		String k = s.get("age") != null || !S.is(s, "bamboo") ? "age" : "stage";
 		put(p, S.with(s, k, age));
+	}
+
+	/**
+	 * Lets a copy of a machine that may have been running go on: the copy has the states of the blocks, but not the ticks they wait for and not what a comparator gives.
+	 * Without this an observer copied while it was on would stay on for ever.
+	 */
+	public void resume() {
+		List<Pos> all = new ArrayList<>(blocks.keySet());
+		Collections.sort(all);
+		for (int i = 0, n = 1; i < 16 && n > 0; i++) {
+			n = 0;
+			for (Pos p : all) {
+				BlockState s = get(p);
+				if (!(behavior(s) instanceof Diode.Comparator c) || !S.bool(s, "powered")) continue;
+				int v = c.calculateOutputSignal(this, p, s);
+				if (v != comparatorOutput(p)) { setComparatorOutput(p, v); n++; }
+			}
+		}
+		for (Pos p : all) {
+			BlockState s = get(p);
+			String n = s.shortName();
+			boolean on = S.bool(s, "powered");
+			if (n.equals("observer") && on) scheduleTick(p, s.name(), 2);
+			else if (n.endsWith("_button") && on) scheduleTick(p, s.name(), 10);
+			else if ((n.equals("detector_rail") || n.equals("tripwire")) && on) scheduleTick(p, s.name(), 1);
+			else if (n.endsWith("_pressure_plate") && (on || S.num(s, "power", 0) > 0)) scheduleTick(p, s.name(), 1);
+			else if (n.equals("target") && S.num(s, "power", 0) > 0) scheduleTick(p, s.name(), 8);
+			else if (n.equals("composter") && S.num(s, "level", 0) == 7) scheduleTick(p, s.name(), 20);
+		}
+		updateAll();
 	}
 
 	/** Runs a block update on every block (a "BUD sweep"), e.g. after loading a blueprint that has pending power or fluids. */
@@ -428,6 +460,8 @@ public final class TickWorld {
 	public void scheduleTick(Pos p, String block, int delay, int priority) { blockTicks.schedule(p, block, gameTime + delay, priority); }
 	public void scheduleTick(Pos p, String block, int delay) { scheduleTick(p, block, delay, PRIORITY_NORMAL); }
 	public boolean hasScheduledTick(Pos p, String block) { return blockTicks.has(p, block); }
+	/** Java's willTickThisTick: its tick of this very game tick has not run yet. */
+	boolean willTickThisTick(Pos p, String block) { return blockTicks.isDue(p, block); }
 	void scheduleFluidTick(Pos p, String key, int delay) { fluidTicks.schedule(p, key, gameTime + delay, PRIORITY_NORMAL); }
 	public int pendingTicks() { return blockTicks.size() + fluidTicks.size(); }
 
@@ -538,7 +572,8 @@ public final class TickWorld {
 		record Tick(Pos pos, String type, long time, int priority, long seq) {}
 		record Key(Pos pos, String type) {}
 		private final TreeSet<Tick> queue = new TreeSet<>(Comparator.comparingLong(Tick::time).thenComparingInt(Tick::priority).thenComparingLong(Tick::seq));
-		private final HashSet<Key> pending = new HashSet<>();
+		/** Waiting for a later tick, and taken out for this one but not run yet. As in Java a block whose tick is about to run can already book the next one. */
+		private final HashSet<Key> pending = new HashSet<>(), due = new HashSet<>();
 		private long seq;
 
 		boolean schedule(Pos p, String type, long time, int prio) {
@@ -547,12 +582,13 @@ public final class TickWorld {
 			return true;
 		}
 		boolean has(Pos p, String type) { return pending.contains(new Key(p, type)); }
+		boolean isDue(Pos p, String type) { return due.contains(new Key(p, type)); }
 		List<Tick> collect(long now) {
 			List<Tick> out = new ArrayList<>();
-			while (!queue.isEmpty() && queue.first().time() <= now && out.size() < 65536) out.add(queue.pollFirst());
+			while (!queue.isEmpty() && queue.first().time() <= now && out.size() < 65536) { Tick t = queue.pollFirst(); Key k = new Key(t.pos(), t.type()); pending.remove(k); due.add(k); out.add(t); }
 			return out;
 		}
-		void done(Tick t) { pending.remove(new Key(t.pos(), t.type())); }
+		void done(Tick t) { due.remove(new Key(t.pos(), t.type())); }
 		int size() { return pending.size(); }
 	}
 

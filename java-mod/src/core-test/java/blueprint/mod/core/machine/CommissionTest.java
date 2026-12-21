@@ -13,7 +13,7 @@ public final class CommissionTest {
 	private static Pos p(int x, int y, int z) { return new Pos(x, y, z); }
 	private static Facts facts(double perHour, String from, String output) { return new Facts(List.of(), true, List.of(), List.of(), "", false, perHour, from, output, List.of(), List.of()); }
 
-	public static void main(String[] a) throws Exception { verdicts(); needs(); moves(); scale(); dupers(); book(); done(CommissionTest.class); }
+	public static void main(String[] a) throws Exception { verdicts(); patience(); needs(); moves(); many(); alike(); scale(); dupers(); book(); done(CommissionTest.class); }
 
 	private static void verdicts() {
 		same(180, Farm.watch(0), "not known how much"); same(Farm.LEAST, Farm.watch(1e6), "short"); same(Farm.MOST, Farm.watch(1), "never longer"); same(330, Farm.watch(60), "five items' time and a bit");
@@ -24,9 +24,29 @@ public final class CommissionTest {
 		same(Kind.CANNOT, Farm.before(new Facts(List.of("a"), false, List.of(), List.of(), "", false, 0, "", "", List.of(), List.of())).kind(), "not loaded comes first"); same(Kind.NOT_BUILT, Farm.before(new Facts(List.of("a"), true, List.of(), List.of(), "", true, 0, "", "", List.of(), List.of())).kind(), "not built right");
 		v = Farm.before(new Facts(List.of(), true, List.of(), List.of(), "", true, 0, "", "", List.of(), List.of())); that(v.kind() == Kind.CANNOT && v.text().contains(Dupers.SAYS), v.text()); same(null, Farm.before(f), "go on");
 	}
+	/** A farm that works must not be called broken because it was watched at the wrong moment or against a number that is only a bound. */
+	private static void patience() {
+		Facts rare = new Facts(List.of(), true, List.of(), List.of(), "", false, 6000, "the simulator", "chest", List.of(), List.of(), 200); same(430, Farm.watch(6000, 200), "twice its quiet time and a bit"); same(Farm.watch(6000), Farm.watch(6000, -1), "not known"); same(Farm.MOST, Farm.watch(6000, 5000), "never longer");
+		same(Kind.CANNOT, Farm.judge(rare, 60, 0, false).kind(), "between two harvests"); same(Kind.NOTHING, Farm.judge(rare, 430, 0, false).kind(), "two harvests missed"); same(Kind.WORKS, Farm.judge(rare, 60, 20, true).kind(), "little in a short look is no fault"); same(Kind.SLOW, Farm.judge(rare, 430, 20, true).kind(), "but in a long one");
+		Facts plants = facts(100_000, Farm.PLANTS, "chest"); Verdict v = Farm.judge(plants, 300, 0, false); same(Kind.CANNOT, v.kind(), v.text()); v = Farm.judge(plants, 300, 500, true); same(Kind.WORKS, v.kind(), v.text()); that(v.text().contains("at most 100,000"), v.text());
+	}
+	/** Hundreds of parts that each move now and then: some are quiet by chance. */
+	private static void many() {
+		Random r = new Random(5); Grid g = new Grid(); Map<Pos, Integer> want = new HashMap<>(), seen = new HashMap<>();
+		for (int i = 0; i < 600; i++) { Pos p = p(i, 0, 0); g.put(p, "minecraft:piston"); int a = 0, b = 0; for (int k = 0; k < 500; k++) { if (r.nextInt(100) == 0) a++; if (r.nextInt(100) == 0) b++; } want.put(p, a); seen.put(p, b); }
+		var x = Verify.compare(g, want, 12000, seen, 12000); same(true, x.ok(), x.says()); for (int i = 0; i < 600; i++) want.put(p(i, 0, 0), 60); for (int i = 0; i < 600; i++) seen.put(p(i, 0, 0), i == 7 ? 0 : 55); x = Verify.compare(g, want, 12000, seen, 12000); that(x.ok() == Boolean.FALSE && x.odd().size() == 1, x.says());
+		near(.125, Verify.chance(3, .5, 0), 1e-9, "three all on one side"); near(.5, Verify.chance(3, .5, 1), 1e-9, "at most one of three");
+		// driven by something the simulator does not know: every part moves, none was expected to
+		for (int i = 0; i < 600; i++) { want.put(p(i, 0, 0), 0); seen.put(p(i, 0, 0), 40); } x = Verify.compare(g, want, 12000, seen, 12000); same(null, x.ok(), x.says());
+	}
+	private static void alike() {
+		Grid d = new Grid().put(0, 0, 0, "minecraft:sticky_piston[extended=false,facing=east]").put(1, 0, 0, "minecraft:slime_block").put(1, 0, 1, "minecraft:observer[facing=up,powered=false]").put(0, 5, 0, "minecraft:copper_block").put(0, 6, 0, "minecraft:cut_copper_slab[type=bottom]").put(9, 0, 0, "minecraft:wheat[age=7]").put(12, 0, 0, "minecraft:stone").put(15, 0, 0, "minecraft:cobblestone").put(16, 0, 0, "minecraft:water[level=0]");
+		Grid n = new Grid().put(0, 0, 0, "minecraft:sticky_piston[extended=true,facing=east]").put(1, 0, 0, "minecraft:piston_head[facing=east,short=false,type=sticky]").put(2, 0, 0, "minecraft:slime_block").put(2, 0, 1, "minecraft:observer[facing=up,powered=false]").put(0, 5, 0, "minecraft:exposed_copper").put(0, 6, 0, "minecraft:weathered_cut_copper_slab[type=bottom]").put(12, 0, 0, "minecraft:stone").put(16, 0, 0, "minecraft:water[level=0]");
+		same(List.of(), Verify.differs(d, n), "pushed, gone green, harvested, mined from a generator"); n.cells.remove(p(12, 0, 0)); same(1, Verify.differs(d, n).size(), "a hole in the wall is one"); n.cells.remove(p(2, 0, 1)); same(2, Verify.differs(d, n).size(), "an observer that is nowhere");
+	}
 	private static void needs() {
 		Grid d = new Grid().put(0, 0, 0, "minecraft:lever[face=floor,facing=north,powered=true]").put(1, 0, 0, "minecraft:piston[extended=false,facing=up]").put(2, 0, 0, "minecraft:water[level=0]").put(3, 0, 0, "minecraft:dispenser[facing=up,triggered=false]"), n = new Grid().put(0, 0, 0, "minecraft:lever[face=floor,facing=north,powered=false]").put(1, 0, 0, "minecraft:piston[extended=true,facing=up]").put(3, 0, 0, "minecraft:dispenser[facing=up,triggered=false]");
-		Needs x = Farm.needs(d, n); same(1, x.dark().size(), "lever"); same(1, x.dry().size(), "water"); same(1, x.inputs().size(), "dispenser"); same(List.of(), Farm.needs(d, d).dark(), "as designed"); same(List.of("nothing in it gives power"), Farm.needs(new Grid().put(0, 0, 0, "minecraft:piston[extended=false,facing=up]"), new Grid().put(0, 0, 0, "minecraft:piston[extended=false,facing=up]")).dark(), "no source");
+		Needs x = Farm.needs(d, n); same(1, x.dark().size(), "lever"); same(1, x.dry().size(), "water"); same(1, x.inputs().size(), "dispenser"); same(List.of(), Farm.needs(d, d).dark(), "as designed"); same(List.of("nothing in it gives power"), Farm.needs(new Grid().put(0, 0, 0, "minecraft:piston[extended=false,facing=up]"), new Grid().put(0, 0, 0, "minecraft:piston[extended=false,facing=up]")).dark(), "no source"); d = new Grid().put(0, 0, 0, "minecraft:powered_rail[powered=true,shape=north_south]").put(1, 0, 0, "minecraft:detector_rail[powered=true,shape=north_south]").put(5, 0, 0, "minecraft:powered_rail[powered=true,shape=north_south]").put(5, -1, 0, "minecraft:redstone_block"); n = new Grid().put(0, 0, 0, "minecraft:powered_rail[powered=false,shape=north_south]").put(5, 0, 0, "minecraft:powered_rail[powered=false,shape=north_south]"); same(1, Farm.needs(d, n).dark().size(), "a rail that a cart switches may be off, one on a redstone block may not"); d = new Grid().put(0, 0, 0, "minecraft:lever[face=floor,facing=north,powered=true]").put(1, 0, 0, "minecraft:piston[extended=false,facing=up]").put(2, 0, 0, "minecraft:water[level=0]").put(3, 0, 0, "minecraft:dispenser[facing=up,triggered=false]"); n = new Grid().put(0, 0, 0, "minecraft:lever[face=floor,facing=north,powered=false]").put(1, 0, 0, "minecraft:piston[extended=true,facing=up]").put(3, 0, 0, "minecraft:dispenser[facing=up,triggered=false]");
 		same(List.of(), Verify.differs(d, n).stream().filter(s -> !s.contains("water")).toList(), "what moves by itself is no difference"); n.cells.put(p(1, 0, 0), BlockState.parse("minecraft:piston[extended=false,facing=down]")); that(Verify.differs(d, n).stream().anyMatch(s -> s.contains("facing down, not up")), "turned round"); n.cells.remove(p(1, 0, 0)); that(Verify.differs(d, n).stream().anyMatch(s -> s.contains("missing")), "gone");
 	}
 	private static void moves() {
