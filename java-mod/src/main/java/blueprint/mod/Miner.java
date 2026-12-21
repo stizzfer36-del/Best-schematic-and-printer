@@ -178,12 +178,16 @@ final class Miner {
 	}
 	/** Notes why a way was given up. */
 	private boolean off(String why) { pick.no(why); return false; }
-	private void glance(BlockPos c) { Vec3 d = Vec3.atCenterOf(c).subtract(j.mc.player.getEyePosition()); j.turn((float) Printer.Job.yaw(d.x, d.z), (float) Printer.Job.pitch(d), 30, 3); j.tick(); s.into(j.mc, c); }
+	private void glance(BlockPos c) { pick.breakChain(); Vec3 d = Vec3.atCenterOf(c).subtract(j.mc.player.getEyePosition()); j.turn((float) Printer.Job.yaw(d.x, d.z), (float) Printer.Job.pitch(d), 30, 3); j.tick(); s.into(j.mc, c); }
 	/** Opens these cells as far as they can be reached from here, the next one always the one that needs the least turning. True when those that matter now are open and dry. */
 	boolean clear(Collection<BlockPos> cells, Collection<BlockPos> must) {
 		List<BlockPos> left = new ArrayList<>(cells); boolean dry = true;
-		while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
-		for (BlockPos c : must) if (!shaft.open(c)) { pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
+		int need = 0; for (BlockPos c : cells) if (!shaft.open(c)) need++;
+		boolean chain = need > 2; if (chain) pick.beginChain();
+		try {
+			while (dry) { left.removeIf(shaft::open); BlockPos best = null; double turn = 1e9; for (BlockPos c : left) { BlockState b = j.level.getBlockState(c); if (b.isAir()) { glance(c); continue; } Pick.Aim a = pick.see(c); if (a == null) continue; double v = a.turn() + 8 * c.distManhattan(j.feet()) - (must.contains(c) ? 30 : 0); if (v < turn) { turn = v; best = c; } } if (best == null) break; if (!pick.cut(best)) { if (must.contains(best)) return false; left.remove(best); continue; } left.remove(best); if (pick.leak(best) != null) { leaks++; dry = pick.calm(best); if (!dry) { log.add("shut " + best.toShortString() + ": " + pick.why); if (j.level.getBlockState(best).getCollisionShape(j.level, best).isEmpty() && (s.lava(best) || pick.leak(best) != null && s.lava(pick.leak(best)))) flee(best); } } }
+			for (BlockPos c : must) if (!shaft.open(c)) { pick.why = "could not open " + c.toShortString() + (pick.why.isEmpty() ? "" : " (" + pick.why + ")"); return false; } return dry;
+		} finally { if (chain) pick.endChain(); }
 	}
 	boolean walk(BlockPos to) { for (int n = 0; n < 2; n++) { if (j.feet().equals(to)) return true; var f = Planner.flood(j.level, j.feet(), j.feet(), 26, null, 1, j::breathe); if (!f.contains(to)) return off("no way to walk to " + to.toShortString()); boolean ok = j.walk(to, f); if (ok && j.feet().equals(to)) return true; } pick.why = "did not arrive at " + to.toShortString(); return false; }
 	/** To this cell, on known ways when there are any, through the rock when that is shorter. */

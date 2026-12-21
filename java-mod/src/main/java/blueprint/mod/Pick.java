@@ -29,6 +29,15 @@ final class Pick {
 
 	final Printer.Job j; final Sight s; /** The latest blocks it broke, newest first: what a new hole can have opened. */ final ArrayDeque<BlockPos> recent = new ArrayDeque<>(); final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
+	// ---- attack chaining: hold Attack across batches of more than two blocks ----
+	private boolean chaining, linkedAttack;
+	/** A batch of more than two blocks may keep Attack down between blocks (face aiming, look and ticks stay as they are). */
+	void beginChain() { chaining = true; }
+	void endChain() { chaining = false; linkedAttack = false; if (!j.dead) j.release(j.mc.options.keyAttack); }
+	/** Something else is about to happen: let go, the next cut presses again when the crosshair is on its block. */
+	void breakChain() { linkedAttack = false; if (!j.dead) j.release(j.mc.options.keyAttack); }
+	/** Attack was left down by the last block of a batch: only carry it if the next block is already under the crosshair. */
+	private void joinChain(BlockPos p) { if (!linkedAttack) return; linkedAttack = false; if (!hit(p)) j.release(j.mc.options.keyAttack); }
 	boolean no(String w) { why = w; com.google.gson.JsonObject o = new com.google.gson.JsonObject(); o.addProperty("not", w); o.addProperty("feet", j.feet().toShortString()); o.addProperty("looks", String.format(Locale.ROOT, "%.1f %.1f at %s", j.mc.player.getYRot(), j.mc.player.getXRot(), j.mc.hitResult instanceof BlockHitResult h ? h.getBlockPos().toShortString() : "-")); j.chose(o); return false; }
 
 	// ---- tools ----
@@ -83,23 +92,24 @@ final class Pick {
 	// ---- breaking ----
 	/** Breaks this block from where the character stands. Gravel that comes down into its place is taken out too. Never the block underfoot; overhead only the one that is in the way of a step up, and no gravel. */
 	boolean cut(BlockPos p) {
-		BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column"); var attack = j.mc.options.keyAttack;
+		joinChain(p); boolean keep = false; var attack = j.mc.options.keyAttack;
 		try {
+			BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column");
 			for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
 				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
-				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { j.release(attack); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
+				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
 				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
 					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
 				}
 				if (j.level.getBlockState(p).getBlock() == b.getBlock()) return no(Printer.name(b) + " did not break");
-				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); recent.addFirst(p.immutable()); if (recent.size() > 64) recent.removeLast(); s.touch(p); s.into(j.mc, p);
-				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; j.release(attack); j.tick(); s.touch(p); }
+				brokeAt = j.age; broken++; if (Care.worn(j.mc.player.getMainHandItem())) forget(); /* the next block is costed with the spare */ dug.add(p.immutable()); recent.addFirst(p.immutable()); if (recent.size() > 64) recent.removeLast(); s.touch(p); s.into(j.mc, p); keep = chaining;
+				for (int n = 0; n < 30 && (s.falls(p.above()) || falling(p)) && gone(p); n++) { if (n > 4 && !falling(p)) break; breakChain(); keep = false; j.tick(); s.touch(p); }
 			}
 			return no("it keeps falling in");
-		} finally { if (!j.dead) { j.release(attack); j.aiming = false; } }
+		} finally { if (!j.dead) { if (keep && chaining) linkedAttack = true; else j.release(attack); j.aiming = false; } }
 	}
 
 	// ---- shutting ----
@@ -109,6 +119,7 @@ final class Pick {
 	}
 	/** Keeps what was just opened dry: puts a block into every lava and water cell beside it, or into the hole itself. False: the hole is shut again. */
 	boolean calm(BlockPos p) {
+		breakChain();
 		for (int n = 0; n < 8; n++) {
 			BlockPos l = leak(p); if (l == null) return true; boolean lava = s.lava(l); j.say(lava ? "shut out lava" : "shut out water", l.toShortString());
 			if (put(l)) { BlockPos at = l; j.until(() -> j.level.getFluidState(at).isEmpty(), lava ? 2 : 8); s.into(j.mc, p); s.touch(p); continue; } // until the cell it shut holds no fluid, not a fixed wait
@@ -122,7 +133,7 @@ final class Pick {
 		if (!want.getCollisionShape(j.level, c).isEmpty() && new AABB(c).intersects(j.mc.player.getBoundingBox())) return no("the character stands there"); BlockState was = j.level.getBlockState(c); if (!was.canBeReplaced()) return no("something is there");
 		for (int again = 0; again < 2; again++) {
 			Planner.Click a = Planner.aimFrom(j.level, j.mc.player, j.bag().get(slot), c, want, j.feet(), j.mc.player.getEyePosition(), Planner.REACH, false); if (a == null) return no("no place to click for " + c.toShortString());
-			j.release(j.mc.options.keyAttack); Item it = j.bag().get(slot).getItem(); if (!take(slot)) return false; ItemStack hand = j.mc.player.getMainHandItem(); if (!hand.is(it)) return no("not in hand"); slot = j.mc.player.getInventory().getSelectedSlot();
+			breakChain(); Item it = j.bag().get(slot).getItem(); if (!take(slot)) return false; ItemStack hand = j.mc.player.getMainHandItem(); if (!hand.is(it)) return no("not in hand"); slot = j.mc.player.getInventory().getSelectedSlot();
 			for (int n = 0; n < 30 && !j.hits(a, hand, want, c); n++) { j.look(a.yaw(), a.pitch()); j.tick(); }
 			j.aiming = false; if (!j.hits(a, hand, want, c)) continue; j.pr().clicks++; j.click(j.mc.options.keyUse);
 			for (int n = 0; n < 10 && j.level.getBlockState(c).getBlock() != want.getBlock(); n++) j.tick(); s.touch(c); if (j.level.getBlockState(c).getBlock() == want.getBlock()) return true;
