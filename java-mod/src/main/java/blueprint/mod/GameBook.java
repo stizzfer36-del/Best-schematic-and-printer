@@ -16,6 +16,8 @@ final class GameBook implements Cookbook {
 	private static GameBook plain;
 	private static Object level;
 	private static int stamp;
+	/** The job that asked last. */
+	private static java.lang.ref.WeakReference<Printer.Job> asked = new java.lang.ref.WeakReference<>(null);
 
 	/** Called on the worker thread. */
 	static GameBook of(Printer.Job j) {
@@ -41,6 +43,10 @@ final class GameBook implements Cookbook {
 			last = b;
 			level = j.level;
 			stamp = now;
+		}
+		if (asked.get() != j) { // another job: what failed twice gets one more try, or a mob at the wrong moment would mean no pickaxe until the next login
+			asked = new java.lang.ref.WeakReference<>(j);
+			last.failed.replaceAll((r, n) -> Math.min(n, 1));
 		}
 		return last;
 	}
@@ -128,7 +134,7 @@ final class GameBook implements Cookbook {
 		return failed.isEmpty() ? l : l.stream().filter(r -> failed.getOrDefault(r, 0) < 2).toList();
 	}
 	@Override public int stack(String item) { return stacks.computeIfAbsent(item, i -> Math.max(1, new ItemStack(BlueprintAccounting.item(i)).getMaxStackSize())); }
-	/** Once may be bad luck (a mob, a busy server); after the second time it is not tried again. */
+	/** Once may be bad luck (a mob, a busy server); after the second time this job does not try it again. */
 	void failed(Recipe r) { failed.merge(r, 1, Integer::sum); }
 	void worked(Recipe r) { failed.remove(r); }
 }

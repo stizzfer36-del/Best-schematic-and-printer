@@ -80,7 +80,8 @@ final class ApiMake implements MakeApi {
 		for (int n = 0; n < 40 && j.count(it) - before < additional; n++) {
 			int had = j.count(it), left = additional - (had - before);
 			if (!j.survival.recipe(it, Math.min(64, (left + each - 1) / each), g) || j.count(it) <= had) break;
-			parts(g).forEach((k, q) -> Mind.reserve.used(c.owner(), ApiKit.id(k), q));
+			int done = Math.max(1, (j.count(it) - had) / each);
+			parts(g).forEach((k, q) -> Mind.reserve.used(c.owner(), ApiKit.id(k), q * done));
 		}
 		int made = j.count(it) - before;
 		return new Result(made >= additional, made, made >= additional ? "" : "the table gave only " + made);
@@ -110,7 +111,7 @@ final class ApiMake implements MakeApi {
 		String no = no(raw, out, total);
 		if (no != null) return ApiKit.no(no);
 		int before = j.count(out);
-		boolean ok = c.knowing(true, () -> j.survival.smelt(raw, out, total));
+		boolean ok = c.knowing(true, () -> j.survival.as(c.owner(), () -> j.survival.smelt(raw, out, total)));
 		return new Result(ok, Math.max(0, j.count(out) - before), ok ? "" : j.pr().doing);
 	}
 	@Override public Result startSmelting(String id, int total) {
@@ -122,7 +123,7 @@ final class ApiMake implements MakeApi {
 		int need = total - j.count(out);
 		if (need <= 0) return ApiKit.ok(0, "the bag holds enough");
 		if (need > 64) return ApiKit.no("one load is 64 at most, " + need + " are missing");
-		boolean ok = c.knowing(true, () -> j.survival.startSmelt(raw, out, total));
+		boolean ok = c.knowing(true, () -> j.survival.as(c.owner(), () -> j.survival.startSmelt(raw, out, total)));
 		return ok ? ApiKit.ok(need, "back in " + need * 10 + " s") : j.count(out) >= total ? ApiKit.ok(0, "the bag holds enough now") : ApiKit.no(j.pr().doing);
 	}
 	@Override public boolean collectSmelted() { return c.knowing(true, () -> c.j.survival.take()); }

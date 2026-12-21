@@ -341,7 +341,7 @@ final class Projects {
  /** A job of the queue comes back for what this furnace makes. */
  static boolean fetches(BlockPos f){
   String at=text(f);
-  for(Task t:queue)for(Work w:t.project.works)if(w.kind.equals("SMELT")&&w.phase==1&&!w.over()&&List.of(w.place.split("/")).contains(at))return true;
+  for(Task t:queue.toArray(Task[]::new))if(t!=null)for(Work w:t.project.works)if(w.kind.equals("SMELT")&&w.phase==1&&!w.over()&&List.of(w.place.split("/")).contains(at))return true;
   return false;
  }
  static String smelt(Printer.Job j,Task t){
@@ -353,10 +353,11 @@ final class Projects {
     for(String at=w.place;!at.isEmpty();w.place=at){ // several for a big load
      int cut=at.indexOf('/');BlockPos f=pos(cut<0?at:at.substring(0,cut));int had=j.count(t.item);
      boolean gone=f==null||j.level.hasChunkAt(f)&&!j.level.getBlockState(f).is(Blocks.FURNACE);
-     if(!gone&&!j.survival.resume(f,t.item,had+64))return "cannot get at the furnace at "+f.toShortString();
-     if(f!=null)Mind.reserve.over(Survival.oven(f));
+     boolean out=gone||j.survival.resume(f,t.item,had+64);
      j.until(()->j.count(t.item)>had,10);
-     got+=j.count(t.item)-had;w.gained+=j.count(t.item)-had;
+     got+=j.count(t.item)-had;w.gained+=j.count(t.item)-had; // also when only a part of it found room in the bag
+     if(!out)return "cannot empty the furnace at "+f.toShortString();
+     if(f!=null)Mind.reserve.over(Survival.oven(f));
      at=cut<0?"":at.substring(cut+1);
     }
     w.phase=0;w.place="";w.rounds=got>0?0:w.rounds+1;
