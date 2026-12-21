@@ -32,4 +32,6 @@ public final class Ledger {
 	public synchronized int size() { return all.size(); }
 	/** The balance as the server last said it, or NaN. */
 	public synchronized double balance() { for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).kind == Kind.BALANCE) return all.get(i).money; return Double.NaN; }
+	/** What must be there now: the balance as it was last said, and all that was booked since. NaN when it was never said. */
+	public synchronized double money() { double sum = 0; for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).kind == Kind.BALANCE) return all.get(i).money + sum; else sum += all.get(i).money; return Double.NaN; }
 }

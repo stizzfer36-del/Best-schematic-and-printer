@@ -13,7 +13,7 @@ import net.minecraft.world.item.*;
 
 /**
  * Prices, money and trades for plugins. Everything goes through Shop and MarketActions with their own gates; on top of that stands the limit the player set for the build.
- * What is bought counts on that limit in Shop itself, before each click that pays. Orders are paid in advance and Shop does not see them: they are counted here (Allowance), with all they may cost.
+ * What is bought counts on that limit in Shop itself, before each click that pays. Orders are paid in advance and count there too, right before the click (MarketActions). Allowance only still holds what older versions had counted by themselves.
  */
 final class ApiMarket implements MarketApi, TradeApi {
 	private final ApiContext c;
@@ -75,17 +75,18 @@ final class ApiMarket implements MarketApi, TradeApi {
 	}
 	@Override public double balance() {
 		c.check();
-		double known = Mind.ledger.balance();
+		double known = Mind.ledger.money();
+		if (!Double.isNaN(known)) return known; // with what was paid since it was read
 		Shopper s = BlueprintMod.shop.shopper();
 		if (s != null && s.after != null) return s.after;
-		return s != null && s.balance != null ? s.balance : known;
+		return s != null && s.balance != null ? s.balance : Double.NaN;
 	}
 	@Override public double limitLeft() {
 		c.check();
 		if (BlueprintMod.placement == null) return 0;
 		double limit = BlueprintMod.shop.limit(), spent = BlueprintMod.shop.spent();
 		// in the middle of a purchase the shop gives back what a click did not cost: that must not look like a limit the player began anew, or the orders would be forgotten
-		return BlueprintMod.printer.on() ? Math.max(0, limit - spent - allowance().used(build())) : allowance().left(build(), limit, spent);
+		return BlueprintMod.printer.on() || MarketActions.busy() ? Math.max(0, limit - spent - allowance().used(build())) : allowance().left(build(), limit, spent);
 	}
 	@Override public List<OfferView> offers() { c.check(); return BlueprintMod.shop.list().stream().map(l -> new OfferView(l.id(), l.need(), l.can(), l.cost(), l.highest())).toList(); }
 	@Override public List<String> answer() { c.check(); return MarketActions.busy() || BlueprintMod.shop.answer.isEmpty() ? List.of(MarketActions.status()) : List.copyOf(BlueprintMod.shop.answer); }
@@ -191,10 +192,6 @@ final class ApiMarket implements MarketApi, TradeApi {
 		if (have - Economy.RESERVE <= 0) return ApiKit.no("the balance is down to the reserve");
 		return null;
 	}
-	private boolean reserve(double cap) {
-		try { allowance().take(build(), cap); return true; }
-		catch (IOException e) { BlueprintMod.LOG.warn("plugin money: nothing is bought, the limit cannot be written: {}", e.getMessage()); return false; }
-	}
 	@Override public Result askBalance() { String no = notNow(); return no != null ? ApiKit.no(no) : begun(BlueprintMod.shop.remoteBalance()); }
 	@Override public Result quote(Map<String, Integer> items) {
 		String no = notNow();
@@ -228,8 +225,7 @@ final class ApiMarket implements MarketApi, TradeApi {
 		if (all > Math.min(limitLeft(), balance() - Economy.RESERVE)) return ApiKit.no("it costs " + Shopper.money(all) + " in advance, more than is left");
 		String much = Exposed.goods(c.mc).order(ApiKit.id(it), amount, all);
 		if (much != null) return ApiKit.no(much);
-		if (!reserve(all)) return ApiKit.no("the file with the limit cannot be written");
-		MarketActions.order(BlueprintAccounting.name(it), amount, priceEach); // paid in advance: it stays counted, whether it is filled or not
+		MarketActions.order(BlueprintAccounting.name(it), amount, priceEach, true); // paid in advance: it stays counted, whether it is filled or not
 		started.run();
 		return ApiKit.ok(amount, "started");
 	}
