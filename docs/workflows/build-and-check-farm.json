@@ -1,0 +1,18 @@
+{
+  "about": "Builds the wheat starter farm, repairs what is missing, and checks that it gives something",
+  "steps": [
+    { "wait_for": "day", "within": "15m" },
+    { "gather": "bread", "have": 16, "on_fail": "skip" },
+    { "build": "wheat-starter.litematic", "within": "6h", "tries": 3, "on_fail": [
+      { "say": "the build stopped, trying a repair" },
+      { "repair": "loaded", "within": "2h" }
+    ] },
+    { "if": "built < 100", "then": [ { "stop": "the farm is not complete, look at it first" } ] },
+    { "repeat": 3, "steps": [
+      { "wait": "10m" },
+      { "check_farm": "loaded", "within": "30m", "on_fail": "skip" },
+      { "if": "failed", "then": [ { "repair": "loaded", "on_fail": "skip" } ] }
+    ] },
+    { "if": "farm_per_hour > 0", "then": [ { "done": "the farm works" } ], "else": [ { "stop": "the farm gives nothing yet" } ] }
+  ]
+}

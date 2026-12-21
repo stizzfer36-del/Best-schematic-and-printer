@@ -1,0 +1,25 @@
+{
+  "about": "Mines iron by day, smelts it, puts 256 ingots into the marked chests and offers one spare stack",
+  "steps": [
+    { "read": "chests", "on_fail": [ { "stop": "mark a supply chest first, then press Start again" } ] },
+    { "until": "chests iron_ingot >= 256", "at_most": 12, "steps": [
+      { "if": { "any": ["night", "health < 12"] }, "then": [
+        { "rest": true, "on_fail": "skip" },
+        { "wait_for": { "all": ["day", "health >= 12"] }, "within": "15m" }
+      ] },
+      { "eat": true, "on_fail": "skip" },
+      { "mine": "raw_iron", "count": 64, "within": "40m", "tries": 3, "on_fail": "skip" },
+      { "if": "count raw_iron > 0", "then": [
+        { "smelt": "iron_ingot", "count": 64, "within": "30m" },
+        { "store": "iron_ingot" }
+      ], "else": [
+        { "say": "no iron on this trip" }
+      ] },
+      { "read": "chests" }
+    ] },
+    { "fetch": "iron_ingot", "have": 64, "on_fail": "skip" },
+    { "read": "money", "on_fail": "skip" },
+    { "sell": "iron_ingot", "stacks": 1, "on_fail": [ { "store": "iron_ingot" } ] },
+    { "done": "the shift is over" }
+  ]
+}

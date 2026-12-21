@@ -1,6 +1,7 @@
 package blueprint.mod;
 
 import blueprint.mod.api.*;
+import blueprint.mod.core.run.ScriptPlugin;
 import com.google.gson.*;
 import java.io.IOException;
 import java.net.URL;
@@ -17,7 +18,7 @@ import net.minecraft.world.item.Items;
 
 /**
  * Plugin loader and host for autonomous workflows. Built-in workflow is "ocean-build"; further plugins are jar files
- * dropped into config/blueprintmod/workflows/ with a META-INF/services/blueprint.mod.api.WorkflowPlugin entry.
+ * dropped into config/blueprintmod/workflows/ with a META-INF/services/blueprint.mod.api.WorkflowPlugin entry, or .json files there with a list of steps (docs/WORKFLOW-FILES.md).
  * The active plugin is stored in config/blueprintmod/workflows.json and loaded with one game start.
  */
 public final class WorkflowPlugins {
@@ -70,6 +71,8 @@ public final class WorkflowPlugins {
 				}
 			} catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugins not loaded: {}", t.toString()); }
 		}
+		for (WorkflowPlugin p : ScriptPlugin.load(DIR, ENTRIES.stream().map(e -> e.plugin().id()).toList())) ENTRIES.add(new Entry(p, "workflow file"));
+		for (String s : ScriptPlugin.problems()) BlueprintMod.LOG.warn("workflow file not loaded: {}", s);
 		ENTRIES.sort(Comparator.comparingInt((Entry e) -> -e.plugin().priority()));
 		loaded = true;
 		BlueprintMod.LOG.info("workflow plugins ready: {}", ENTRIES.stream().map(e -> e.plugin().id()).toList());
@@ -198,6 +201,7 @@ public final class WorkflowPlugins {
 			if (p == active) b.append(" *active");
 			if (!p.description().isEmpty()) b.append(" - ").append(p.description());
 		}
+		for (String s : ScriptPlugin.problems()) b.append(" | not loaded: ").append(s);
 		return b.toString();
 	}
 
