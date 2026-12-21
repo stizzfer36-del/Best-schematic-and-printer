@@ -76,7 +76,11 @@ final class Supply {
 	private boolean has(Set<Item> ask) { for (Item i : ask) if (j.count(i) > 0) return true; return false; }
 	private int sum(Set<Item> ask) { int n = 0; for (Item i : ask) n += j.count(i); return n; }
 	private boolean usable(BlockPos c) { return !trouble.containsKey(c); }
-	private boolean unseen() { for (BlockPos c : marks) if (usable(c) && !seen.containsKey(c)) return true; return false; }
+	private boolean unseen() { for (BlockPos c : marks) if (usable(c) && !fresh(c)) return true; return false; }
+	/** So long the count of the last look is good enough, also from an earlier job: the chest is not opened again just to see what is in it. */
+	private static final long GOOD = 10 * 60_000;
+	/** Open in this run, or a short time ago in another one. */
+	private boolean fresh(BlockPos c) { return seen.containsKey(c) || System.currentTimeMillis() - book().at(Survival.cell(c)) < GOOD; }
 	/** How many the marked chests hold, as far as is known. */
 	int stock(Item i) { int n = 0; for (BlockPos c : marks) if (usable(c)) n += holds(c).getOrDefault(i, 0); return n; }
 
@@ -213,13 +217,13 @@ final class Supply {
 		if (!r.stops().isEmpty() && (known || !still)) return Survival.pos(r.stops().getFirst().at());
 		if (still || !r.missing().isEmpty()) { // nobody knows of any more: into the ones never opened, then those not opened in this run, where somebody may have put some since
 			if (!r.unknown().isEmpty()) return Survival.pos(r.unknown().getFirst());
-			BlockPos c = nearest(fresh(all)); if (c != null) return c;
+			BlockPos c = nearest(unseen(all)); if (c != null) return c;
 		}
 		if (!still || !must) return null;
 		all.removeIf(c -> j.age - when.getOrDefault(c, -999L) < 200); return nearest(all);
 	}
 	private BlockPos nearest(Collection<BlockPos> l) { BlockPos f = j.feet(), best = null; for (BlockPos c : l) if (best == null || c.distSqr(f) < best.distSqr(f)) best = c; return best; }
-	private Set<BlockPos> fresh(Set<BlockPos> all) { Set<BlockPos> r = new LinkedHashSet<>(all); r.removeAll(seen.keySet()); return r; }
+	private Set<BlockPos> unseen(Set<BlockPos> all) { Set<BlockPos> r = new LinkedHashSet<>(all); r.removeIf(this::fresh); return r; }
 
 	private void visit(BlockPos c, Set<Item> ask, int least) {
 		String bad = goOpen(c); if (bad != null) { lost(c, bad); return; }
@@ -248,16 +252,21 @@ final class Supply {
             return now;
         }finally{if(open!=null)close();}
     }
+	/** The same from memory when it was open a short time ago (what this mod puts in and takes out is counted at once); only else it is opened. For chests nobody else is at work in. */
+	Map<Item, Integer> inspectOwn(BlockPos c) {
+		if (!marks.contains(c)) return null;
+		return usable(c) && fresh(c) && j.level.hasChunkAt(c) && chest(j.level.getBlockState(c)) ? Map.copyOf(holds(c)) : inspectStock(c);
+	}
 	/** items: all these chests together, a double chest once. unread: could not be looked into, so items may be too little. */
 	record Stores(Map<String, Integer> items, List<BlockPos> unread) {}
-	/** Opens every one of these marked chests, the nearest first, and counts. */
+	/** Counts what these marked chests hold, the nearest first. Those that were open a short time ago are not opened again. */
 	Stores reconcile(Collection<BlockPos> chests) {
 		Map<String, Integer> items = new LinkedHashMap<>(); List<BlockPos> unread = new ArrayList<>(); Set<BlockPos> left = new LinkedHashSet<>(chests), done = new HashSet<>();
 		while (!left.isEmpty()) {
 			BlockPos c = nearest(left); left.remove(c); if (done.contains(c)) continue;
 			if (!j.level.hasChunkAt(c)) { unread.add(c); continue; }
 			done.add(c); done.add(half(c, j.level.getBlockState(c)));
-			Map<Item, Integer> now = inspectStock(c); if (now == null) unread.add(c); else ids(now).forEach((i, n) -> items.merge(i, n, Integer::sum));
+			Map<Item, Integer> now = inspectOwn(c); if (now == null) unread.add(c); else ids(now).forEach((i, n) -> items.merge(i, n, Integer::sum));
 		}
 		return new Stores(items, unread);
 	}
@@ -307,8 +316,10 @@ final class Supply {
 		}
 	}
 	/** On the way back from gathering: the surplus goes into the nearest marked chest when that is no more than this many blocks away. True when something was put away. Does not walk back. */
-	boolean dropOff(int most) {
-		Map<Item, Integer> stays = new LinkedHashMap<>(); surplus(Set.of()).forEach((i, n) -> stays.put(i, j.count(i) - n)); if (stays.isEmpty() || !over(stays)) return false;
+	boolean dropOff(int most) { return dropOff(most, Set.of()); }
+	/** hold: these stay in the bag all the same. */
+	boolean dropOff(int most, Set<Item> hold) {
+		if (!any()) return false; Map<Item, Integer> stays = new LinkedHashMap<>(); surplus(hold).forEach((i, n) -> stays.put(i, j.count(i) - n)); if (stays.isEmpty() || !over(stays)) return false;
 		List<BlockPos> near = new ArrayList<>(marks); near.removeIf(c -> !usable(c) || c.distManhattan(j.feet()) > most); return !near.isEmpty() && store(stays, near) > 0;
 	}
 	/** Drops beside the way back that the build or a plan can use are picked up. */
@@ -372,8 +383,8 @@ final class Supply {
 	/** A way over open country. With a drop of one it also works in the other direction; two only when the caller allows it and there is no other. */
 	private Planner.Flood way(BlockPos from, BlockPos to, int drops, java.util.function.Predicate<Planner.Flood> good) {
 		for (int drop = 1; drop <= drops; drop++) for (int m : new int[]{6, 24, 48}) {
-			Planner.Flood f; Planner.travel = true;
-			try { f = Planner.flood(j.level, from, Math.min(Math.min(from.getX(), to.getX()), j.x0) - m, Math.max(Math.max(from.getX(), to.getX()), j.x1) + m, Math.min(Math.min(from.getZ(), to.getZ()), j.z0) - m, Math.max(Math.max(from.getZ(), to.getZ()), j.z1) + m, null, drop, j::breathe); } finally { Planner.travel = false; }
+			Planner.Flood f; Planner.travel = true; var known = Planner.seen; Planner.seen = null; // gathering and mining only count ground they have seen; the player marked the chest, so the way to it need not be explored
+			try { f = Planner.flood(j.level, from, Math.min(Math.min(from.getX(), to.getX()), j.x0) - m, Math.max(Math.max(from.getX(), to.getX()), j.x1) + m, Math.min(Math.min(from.getZ(), to.getZ()), j.z0) - m, Math.max(Math.max(from.getZ(), to.getZ()), j.z1) + m, null, drop, j::breathe); } finally { Planner.travel = false; if (!j.dead) Planner.seen = known; }
 			if (good.test(f)) return f;
 		}
 		return null;

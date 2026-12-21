@@ -48,9 +48,10 @@ final class Ready {
 		int n = ore != null && ore == Miner.target ? Math.clamp(Miner.amount, 1, 4096) : 16;
 		return Math.min(3600, 240 + Mind.meter.seconds("mine", ore == null ? "" : BlueprintAccounting.id(ore.drop), n, n * 25));
 	}
+	/** Seconds of the trip that are spent on the way, for the food. */ static final double WAY = 120;
 	/** Pieces of food the bag should hold for so long under ground: fewer than six when they are filling enough for the time, never more. */
 	private static int meals(Printer.Job j, double seconds) {
-		Rations.Pack p = Rations.pack(j.survival.foodFor(Rations.Work.MINE, seconds, 120), j.survival.foods());
+		Rations.Pack p = Rations.pack(j.survival.foodFor(Rations.Work.MINE, seconds, WAY), j.survival.foods());
 		return p.enough() ? Math.clamp(p.pieces(), 1, 6) : 6;
 	}
 
@@ -64,7 +65,7 @@ final class Ready {
 	/** homeSeconds: the way home. dig: blocks that have to be broken on it. blocks: how many it needs to bridge gaps and shut holes. */
 	static String turnBack(Printer.Job j, double homeSeconds, int dig, int blocks, double next, Rations.Work work) {
 		var p = j.mc.player;
-		boolean mining = work == Rations.Work.MINE, open = j.level.canSeeSky(j.feet());
+		boolean mining = work == Rations.Work.MINE, open = !mining && j.level.canSeeSky(j.feet()); // a miner is safer below than on the way home, whatever the hour
 		int free = (int) j.bag().stream().filter(ItemStack::isEmpty).count();
 		var v = Retreat.decide(new Retreat.State(homeSeconds, p.getHealth(), p.getMaxHealth(), p.getFoodData().getFoodLevel(), p.getFoodData().getSaturationLevel(), Rations.carried(j.survival.foods()),
 			mining ? j.miner.pick.left() : 1 << 20, dig, mining ? j.miner.pick.plugCount() : 1 << 20, blocks, free, j.survival.light(), open), work, next);
