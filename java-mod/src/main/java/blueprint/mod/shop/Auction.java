@@ -52,8 +52,8 @@ public final class Auction {
 	}
 	/** The prices on the page go up from the first offer to the last: per listing or per piece. */
 	static boolean ascending(Page p, Known k) {
-		List<Page.Offer> l = p.offers.stream().filter(Page.Offer::fits).sorted(Comparator.comparingInt(Page.Offer::at)).toList(); if (l.size() < 3) return false; boolean a = true, b = true;
-		for (int i = 1; i < l.size(); i++) { a &= l.get(i).stated() >= l.get(i - 1).stated() * .999; b &= l.get(i).one(k.each()) >= l.get(i - 1).one(k.each()) * .999; } return a || b;
+		List<Page.Offer> l = p.offers.stream().filter(Page.Offer::fits).sorted(Comparator.comparingInt(Page.Offer::at)).toList(); if (l.size() < 6) return false; boolean a = true, b = true;
+		for (int i = 1; i < l.size(); i++) { a &= l.get(i).stated() >= l.get(i - 1).stated() * .999; b &= l.get(i).one(k.each()) >= l.get(i - 1).one(k.each()) * .999; } return (a && l.getLast().stated() > l.getFirst().stated()) || (b && l.getLast().one(k.each()) > l.getFirst().one(k.each()));
 	}
 	/** The sort button: by its name, by a list of orders in its text, or the one that worked here before. */
 	static Slot button(Page p, Known k) {
@@ -67,7 +67,7 @@ public final class Auction {
 		Set<String> states = new HashSet<>();
 		for (int n = 0; n < 8 && v != null && v.open(); n++) {
 			Page p = s.page(v); boolean up = ascending(p, s.k);
-			if (p.offers.size() >= 6 && up) { s.cheapest = true; s.note("sort", "cheapest first: the prices on the page go up"); return v; }
+			if (up && button(p, s.k) == null) { s.cheapest = true; s.note("sort", "cheapest first: the prices on the page go up"); return v; }
 			Slot b = button(p, s.k); if (b == null) { s.note("sort", n == 0 ? "no sort button on \"" + Text.clean(v.title()) + "\", reading the prices as they come" : "the sort button is gone"); return v; }
 			Boolean m = mode(b.item()); String state = Page.say(b.item());
 			if (Boolean.TRUE.equals(m) || m == null && up && p.offers.size() >= 6) { s.cheapest = true; s.k.learn("sort", Page.sign(b.item()), .7); s.note("sort", "cheapest first: \"" + Text.clean(b.item().name()) + "\"" + (m == null ? ", seen by the prices going up" : "")); return v; }

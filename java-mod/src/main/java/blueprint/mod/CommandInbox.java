@@ -50,7 +50,7 @@ public final class CommandInbox {
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (Minecraft.getInstance().level != null) reply(m.getString()); });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (Minecraft.getInstance().level != null && BlueprintMod.permission.allowed()) reply(m.getString()); });
 	}
 
 	static void log(String s) { reply(s); }
@@ -63,8 +63,9 @@ public final class CommandInbox {
 		} catch (IOException e) { if (errors++ % 200 == 0) BlueprintMod.LOG.warn("command inbox reply log: {}", e.getMessage()); }
 	}
 
-	static void tick(Minecraft mc) {
-		if (mc.player == null || mc.level == null || mc.getConnection() == null) { offset = -1; return; }
+	static void discardPending(){ offset=-1; }
+    static void tick(Minecraft mc) {
+		if (!BlueprintMod.permission.allowed() || mc.player == null || mc.level == null || mc.getConnection() == null) { offset = -1; return; }
 		try {
 			Files.createDirectories(DIR);
 			if (offset < 0) { // start after what was already in the file when this world was joined
@@ -79,8 +80,9 @@ public final class CommandInbox {
 				if (all[i] != '\n') continue;
 				int end = i; if (end > from && all[end - 1] == '\r') end--;
 				String line = new String(all, from, end - from, StandardCharsets.UTF_8).trim();
-				from = i + 1; sent++;
+				from = i + 1; sent++; offset=from;
 				if (!line.isEmpty() && !line.startsWith("#")) { if (line.startsWith("@")) action(mc, line); else send(mc, line); }
+                if(offset<0)return;
 			}
 			offset = from;
 		} catch (IOException e) { if (errors++ % 200 == 0) BlueprintMod.LOG.warn("command inbox: {}", e.getMessage()); }
@@ -144,20 +146,20 @@ public final class CommandInbox {
 					if (a.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
 					int amt; double pr;
 					try { amt = Integer.parseInt(a[1]); pr = Double.parseDouble(a[2]); } catch (NumberFormatException e) { reply("! order amount/price must be numbers"); return; }
-					if (amt <= 0 || pr <= 0) { reply("! order amount/price must be positive"); return; }
+					if (amt <= 0 || !Double.isFinite(pr) || pr <= 0) { reply("! order amount/price must be positive"); return; }
 					String[] p4 = line.substring(1).trim().split("\\s+", 4);
 					if (p4.length < 4) { reply("! usage @order <amount> <price> <item name>"); return; }
 					String nm = p4[3].trim();
-					MarketActions.order(nm, amt, pr); reply("order dialog workflow started: " + nm + " x" + amt + " @" + pr);
+					if(BlueprintMod.busy()){reply("! another job is active");return;} MarketActions.order(nm, amt, pr); reply("order dialog workflow started: " + nm + " x" + amt + " @" + pr);
 				}
 				case "ahlist" -> {
 					// @ahlist <price> <item_id_or_name>
 					if (a.length < 3) { reply("! usage @ahlist <price> <item_id_or_name>"); return; }
 					double pr; try { pr = Double.parseDouble(a[1]); } catch (NumberFormatException e) { reply("! price must be a number"); return; }
-					if (pr <= 0) { reply("! price must be positive"); return; }
+					if (!Double.isFinite(pr) || pr <= 0) { reply("! price must be positive"); return; }
 					String raw = a[2].toLowerCase(Locale.ROOT), id = raw.contains(":") ? raw : "minecraft:" + raw;
 					Identifier key = Identifier.tryParse(id); if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) { reply("! unknown item: " + a[2]); return; }
-					MarketActions.ahList(id, pr); reply("AH GUI listing workflow started: " + id + " @" + pr);
+					if(BlueprintMod.busy()){reply("! another job is active");return;} MarketActions.ahList(id, pr); reply("AH GUI listing workflow started: " + id + " @" + pr);
 				}
 				case "commands" -> reply(commandTree());
 				case "diag" -> reply(WorkflowPlugins.diagnose(mc) + (Workflow.active() ? " | " + Workflow.diagnose(mc) : ""));
@@ -165,7 +167,7 @@ public final class CommandInbox {
 				case "workflow" -> {
 					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
 					if (sub.equals("start") || sub.equals("resume")) reply(WorkflowPlugins.startOrResume() ? "workflow started: " + WorkflowPlugins.statusLine() : "workflow did not start: " + WorkflowPlugins.statusLine());
-					else if (sub.equals("stop")) { WorkflowPlugins.stop("console stop"); BlueprintMod.printer.stop("console stop"); reply("workflow stopped: " + WorkflowPlugins.statusLine()); }
+					else if (sub.equals("stop")) { BlueprintMod.stopAll("console stop"); reply("workflow stopped: " + WorkflowPlugins.statusLine()); }
 					else if (sub.equals("plugins") || sub.equals("list")) reply(WorkflowPlugins.pluginList());
 					else if (sub.equals("reload")) reply(WorkflowPlugins.reload());
 					else if (sub.equals("use")) {
@@ -177,7 +179,7 @@ public final class CommandInbox {
 				}
 				case "printer" -> {
 					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
-					if (sub.equals("stop")) { BlueprintMod.printer.stop("remote stop"); reply("printer stopped: " + BlueprintMod.printer.status); }
+					if (sub.equals("stop")) { BlueprintMod.stopAll("remote stop"); reply("printer stopped: " + BlueprintMod.printer.status); }
 					else if (sub.equals("status")) reply("printer=" + BlueprintMod.printer.status);
 					else reply("printer=" + BlueprintMod.printer.status);
 				}

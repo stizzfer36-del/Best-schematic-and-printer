@@ -1,5 +1,5 @@
 {
-  "key.blueprintmod.demo":"Preview next Run Coach build", "key.blueprintmod.repeat":"Repeat recorded build (1/2/4/8)", "blueprintmod.g.tasks":"Task queue", "blueprintmod.tasks":"Manage tasks", "blueprintmod.tasks.tip":"Queue survival jobs and builds, set limits and track progress.", "blueprintmod.g.mine": "Mining",
+  "key.blueprintmod.demo":"Preview next Run Coach build", "key.blueprintmod.repeat":"Repeat recorded build (1/2/4/8)", "blueprintmod.workflowStart":"Run workflow (may trade)", "blueprintmod.workflowStart.tip":"Run the selected plugin. Ocean build can spend your balance, sell items and issue server commands.", "blueprintmod.g.tasks":"Task queue", "blueprintmod.tasks":"Manage tasks", "blueprintmod.tasks.tip":"Queue survival jobs and builds, set limits and track progress.", "blueprintmod.g.mine": "Mining",
   "blueprintmod.mineOre": "Ore: %s",
   "blueprintmod.mineOre.tip": "What to look for. It only goes for ore it has really seen, never for what is hidden in the rock.",
   "blueprintmod.mineWay": "Way: %s",

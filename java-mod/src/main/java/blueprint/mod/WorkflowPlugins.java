@@ -52,7 +52,8 @@ public final class WorkflowPlugins {
 	}
 
 	static synchronized void load() {
-		ENTRIES.clear(); ENTRIES.add(new Entry(BUILTIN, "built-in"));
+		if(loader!=null){try{loader.close();}catch(IOException e){BlueprintMod.LOG.warn("closing workflow loader",e);} loader=null;}
+        ENTRIES.clear(); ENTRIES.add(new Entry(BUILTIN, "built-in"));
 		try { Files.createDirectories(DIR); } catch (IOException e) { BlueprintMod.LOG.warn("workflow plugin folder: {}", e.getMessage()); }
 		List<URL> urls = new ArrayList<>();
 		try (DirectoryStream<Path> ds = Files.newDirectoryStream(DIR, "*.jar")) {
@@ -83,7 +84,7 @@ public final class WorkflowPlugins {
 				JsonObject o = JsonParser.parseString(Files.readString(SELECT, StandardCharsets.UTF_8)).getAsJsonObject();
 				if (o.has("active")) return o.get("active").getAsString();
 			}
-		} catch (Exception e) { BlueprintMod.LOG.warn("workflows.json: {}", e.getMessage()); }
+		} catch (Exception e) { BlueprintMod.LOG.warn("workflows.json: {}", e.getMessage()); return ""; }
 		return "ocean-build";
 	}
 
@@ -100,7 +101,9 @@ public final class WorkflowPlugins {
 		ensureLoaded();
 		if (active == BUILTIN) { if (Workflow.active()) return true; active = null; activeHost = null; }
 		else if (active != null) return true;
-		Entry e = find(selectedId()); if (e == null) e = find("ocean-build"); if (e == null) return false;
+		if (!BlueprintMod.permission.allowed() || BlueprintMod.busy()) { lastStatus="workflow unavailable: check permission and active jobs"; return false; }
+        Entry e = find(selectedId());
+        if(e==null){lastStatus="Selected plugin unavailable";return false;}
 		WorkflowPlugin p = e.plugin(); HostImpl host = new HostImpl(p.id());
 		active = p; activeHost = host;
 		boolean ok;

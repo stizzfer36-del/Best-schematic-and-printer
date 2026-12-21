@@ -22,15 +22,20 @@ final class MarketActions {
 	private static double price;
 
 	private MarketActions() {}
-	static boolean busy() { return !kind.isEmpty(); }
+	private static int discarded;
+    static void cancel(String reason){
+        if(!busy())return;
+        kind=state=""; wait=0; lastStatus="Cancelled: "+reason;
+    }
+    static boolean busy() { return !kind.isEmpty(); }
 	static String status() { return lastStatus; }
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); while (MSGS.size() > 300) MSGS.remove(0); } });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); if (MSGS.size() > 300) {MSGS.remove(0);discarded++;} } });
 	}
-	private static List<String> since(int n) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(n, 0, MSGS.size()), MSGS.size())); } }
-	private static int count() { synchronized (MSGS) { return MSGS.size(); } }
+	private static List<String> since(int n) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(n-discarded, 0, MSGS.size()), MSGS.size())); } }
+	private static int count() { synchronized (MSGS) { return discarded+MSGS.size(); } }
 
 	static void order(String itemName, int amount, double price) {
 		if (busy()) { CommandInbox.log("! market action already running: " + kind + "/" + state); return; }

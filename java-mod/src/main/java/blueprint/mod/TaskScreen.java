@@ -59,7 +59,7 @@ final class TaskScreen extends Screen {
   btn(0,3,"Earlier",!running&&selected>0,()->move(-1));
   btn(1,3,"Priority +",!running&&!queue.isEmpty(),()->{var t=queue.remove(selected);t.priority=(t.priority+1)%3;add(t);selected=queue.indexOf(t);});
   btn(2,3,"Later",!running&&selected+1<queue.size(),()->move(1));y+=21;
-  btn(0,3,running?"Pause":"Run queue",running||!queue.isEmpty()&&!BlueprintMod.printer.on(),()->{
+  btn(0,3,running?"Pause":"Run queue",running||!queue.isEmpty()&&!BlueprintMod.busy(),()->{
    if(running)pause();else{running=true;onClose();}
   });
   btn(1,3,"Clear",!running&&(!queue.isEmpty()||home!=null),()->{queue.clear();home=null;status="Ready";});

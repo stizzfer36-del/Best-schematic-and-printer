@@ -66,16 +66,17 @@ public final class Workflow {
 		ClientReceiveMessageEvents.GAME.register((m, overlay) -> hear(m == null ? "" : m.getString()));
 	}
 
-	private static void hear(String line) { if (line == null || line.isBlank()) return; synchronized (MSGS) { MSGS.add(line.replace('\r', ' ')); while (MSGS.size() > 1500) MSGS.remove(0); } }
-	private static int msgCount() { synchronized (MSGS) { return MSGS.size(); } }
-	private static List<String> since(int from) { synchronized (MSGS) { int a = Math.clamp(from, 0, MSGS.size()); return new ArrayList<>(MSGS.subList(a, MSGS.size())); } }
+	private static void hear(String line) { if (line == null || line.isBlank()) return; synchronized (MSGS) { MSGS.add(line.replace('\r', ' ')); if (MSGS.size() > 1500) {MSGS.remove(0);discarded++;} } }
+	private static int discarded;
+    private static int msgCount() { synchronized (MSGS) { return discarded+MSGS.size(); } }
+	private static List<String> since(int from) { synchronized (MSGS) { int a = Math.clamp(from-discarded, 0, MSGS.size()); return new ArrayList<>(MSGS.subList(a, MSGS.size())); } }
 
 	private static BlockPos feet(Minecraft mc) {
 		BlockPos b = BlockPos.containing(mc.player.getX(), mc.player.getY() + .01, mc.player.getZ());
 		return Planner.low(mc.level, b.above()) ? b.above() : b;
 	}
 
-	private static String key(Placement p) { return p == null ? "" : p.file.toAbsolutePath() + "|" + p.origin.toShortString() + "|" + p.rotation.name() + "|" + p.mirror.name(); }
+	private static String key(Placement p) { return p == null ? "" : BlueprintMod.permission.here().id()+"|"+Minecraft.getInstance().level.dimension().identifier()+"|"+(p.file==null?p.bp.name:p.file.toAbsolutePath()) + "|" + p.origin.toShortString() + "|" + p.rotation.name() + "|" + p.mirror.name(); }
 
 	/** Called by BlueprintMod when Start print is pressed (or again while paused). */
 	public static boolean startOrResume() {
@@ -83,7 +84,7 @@ public final class Workflow {
 		if (mc.player == null || mc.level == null || p == null || p.visible.isEmpty()) { statusText = "workflow: no blueprint"; return false; }
 		if (active) return true;
 		State loaded = load();
-		if (loaded != null && key(p).equals(loaded.key) && !loaded.phase.equals(Phase.DONE.name()) && !loaded.phase.equals(Phase.FAILED.name())) { s = loaded; s.sub = ""; }
+		if (loaded != null && key(p).equals(loaded.key) && !loaded.phase.equals(Phase.DONE.name()) && !loaded.phase.equals(Phase.FAILED.name())) { s = loaded; s.sub = ""; if(Phase.ECONOMY.name().equals(s.phase))s.phase=Phase.SCAN.name(); }
 		else {
 			s = new State(); s.key = key(p); s.referenceY = mc.player.blockPosition().getY(); s.phase = Phase.PRECHECK.name();
 			BlockPos f = feet(mc); s.anchorFeetX = f.getX(); s.anchorFeetY = f.getY(); s.anchorFeetZ = f.getZ();
@@ -126,7 +127,7 @@ public final class Workflow {
 		if (!active || mc.player == null || mc.level == null) return;
 		if (BlueprintMod.placement == null || !key(BlueprintMod.placement).equals(s.key)) { fail("blueprint changed or missing"); return; }
 		try {
-			if (!mc.player.isAlive()) { if (BlueprintMod.printer.on()) BlueprintMod.printer.stop("died"); if (!Phase.RECOVERY.name().equals(s.phase)) { s.resumePhase = s.phase; setPhase(Phase.RECOVERY); s.sub = "wait_respawn"; } }
+			if (!mc.player.isAlive()) { cmdTag=""; cmdFail=""; jobPending=jobFinished=false; if (BlueprintMod.printer.on()) BlueprintMod.printer.stop("died"); if (!Phase.RECOVERY.name().equals(s.phase)) { s.resumePhase = s.phase; setPhase(Phase.RECOVERY); s.sub = "wait_respawn"; } }
 			if (!cmdTag.isEmpty()) { pollCommand(mc); return; }
 			if (jobPending) {
 				if (BlueprintMod.printer.on()) { jobTicks++; return; }
@@ -628,7 +629,8 @@ public final class Workflow {
 		Item item = BlueprintAccounting.item(actionItem);
 		actionBefore = item == null ? 0 : BlueprintAccounting.count(mc, item);
 		List<Shopper.Wish> w = List.of(new Shopper.Wish(t.id(), BlueprintAccounting.name(item), t.amount()));
-		double cap = Math.max(1, t.cost() * 1.3 + 100);
+		double cap = Math.min(t.cost(), s.rawBalance - Economy.RESERVE);
+        if (!Double.isFinite(cap) || cap <= 0 || cap < t.cost() || t.amount() <= 0) { fail("purchase outside available budget"); return; }
 		jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; s.sub = "buy_wait"; save();
 		boolean ok = BlueprintMod.shop.remoteBuy(w, cap);
 		if (!ok) {
@@ -646,8 +648,8 @@ public final class Workflow {
 			// the scanned lot is used up for planning either way; a new scan can price any remainder later
 			s.buyUnit.remove(actionItem); s.buyCost.remove(actionItem); s.buyCan.remove(actionItem);
 			if (gain <= 0) {
-				log("buy brought nothing for " + actionItem + "; will harvest it instead");
-				s.sub = ""; setPhase(Phase.ECONOMY); return;
+				log("no delivery confirmed for " + actionItem + "; refresh balance before further spending");
+                s.sub = "buy_balance"; save(); send(mc, "balance", "balance"); return;
 			}
 			log("bought " + gain + " " + actionItem + " (wanted lot " + actionNeed + ")");
 			if (!s.chests.isEmpty()) { s.sub = "buy_deposit"; save(); startErrand(mc, "buy_deposit", j -> WorkflowStorage.depositAll(j, chestList(), Set.of("minecraft:dirt", "minecraft:bucket", "minecraft:water_bucket"), s.stored)); return; }
@@ -765,7 +767,8 @@ public final class Workflow {
 			if (BlueprintMod.printer.on()) return; if (!jobFinished) return; jobFinished = false;
 			String st = lastJobStatus == null ? "" : lastJobStatus;
 			log("real build stopped: " + st);
-			if (st.equals("complete") || st.startsWith("complete") || st.startsWith("complete except")) { setPhase(Phase.DONE); active = false; statusText = "workflow complete"; save(); return; }
+			if(st.startsWith("complete except")){fail("build has skipped blocks: "+st);return;}
+            if (st.equals("complete")) { setPhase(Phase.DONE); active = false; statusText = "workflow complete"; save(); return; }
 			if (st.startsWith("needs more") || st.startsWith("incomplete")) {
 				s.buildFails++; if (s.buildFails > 12) { fail("build stalled: " + st); return; }
 				s.sub = ""; setPhase(Phase.SCAN); return;
