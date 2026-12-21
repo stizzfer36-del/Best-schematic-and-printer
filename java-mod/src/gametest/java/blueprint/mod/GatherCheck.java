@@ -105,7 +105,7 @@ public record GatherCheck(ClientGameTestContext ctx, TestSingleplayerContext w, 
 			check.is("craft_preview",output.result().equals("stick")&&output.count()==4,output);
 			var smelt=Forecast.furnace("raw_iron",12,0,0,1600,64);
 			check.is("smelt_preview",smelt.count()==8&&smelt.ticks()==1600,smelt);
-			check.is("dispense_preview",Forecast.dispenser("water_bucket",true,false).result().equals("water")&&Forecast.dispenser("water_bucket",false,false).count()==0,"water");
+			check.is("dispense_preview",Forecast.dispenser("water_bucket",true,false).result().equals("water")&&Forecast.dispenser("water_bucket",false,false).result().equals("eject water bucket"),Forecast.dispenser("water_bucket",true,false)+" "+Forecast.dispenser("water_bucket",false,false));
 			check.is("compost_preview",Forecast.compost(0,7,1)==1&&Forecast.compost(0,6,1)==0&&Forecast.compost(6,1,.5)==.5,"7 layers");
 			check.is("bone_meal_preview",Forecast.ripe(2,7,1)==.25&&Forecast.ripe(0,7,4)==1,"wheat");
 			Gather.a=new BlockPos(-3,-60,2);Gather.b=new BlockPos(1,-60,2);Gather.auto=true;
