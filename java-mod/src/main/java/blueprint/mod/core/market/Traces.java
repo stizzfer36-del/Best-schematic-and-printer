@@ -59,12 +59,14 @@ public final class Traces {
 		double p = o.get("price").getAsDouble();
 		return o.has("each") && o.get("each").getAsBoolean() ? p : p / Math.max(1, o.get("count").getAsInt());
 	}
-	/** Enchanted and filled things are other things and stay out, as everywhere in the decisions. */
-	private static boolean plain(JsonObject o) { return !text(o, "item").isEmpty() && text(o, "extra").isEmpty() && o.has("price") && o.has("count"); }
+	private Map<JsonObject, String> keys = Map.of();
+	/** Worn, enchanted, filled and custom things are other things and stay out, as everywhere in the decisions. The key of a plain one is its id. */
+	private boolean plain(JsonObject o) { return o.has("price") && o.has("count") && !text(o, "item").isEmpty() && text(o, "item").equals(keys.get(o)); }
 
 	/** scans: the saved pages, the oldest first. me: the player's name. book: his own purchases are no demand of others. */
 	public static Traces of(List<JsonObject> scans, String server, String me, List<Ledger.Entry> book) {
 		Traces r = new Traces();
+		r.keys = Variant.keys(scans, server);
 		List<Sweep> sweeps = new ArrayList<>();
 		Map<String, Sweep> now = new HashMap<>();
 		for (JsonObject c : scans) {
@@ -87,6 +89,7 @@ public final class Traces {
 		}
 		r.orders(sweeps, me);
 		r.auctions(sweeps, me, book);
+		r.keys = Map.of(); // the pages are not kept
 		return r;
 	}
 

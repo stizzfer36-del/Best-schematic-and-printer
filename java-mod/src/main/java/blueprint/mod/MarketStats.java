@@ -24,32 +24,11 @@ public final class MarketStats {
 
 	private record Sweep(String base, long start, long[] end, Map<Integer, JsonObject> pages) { boolean whole() { int n = pages.values().iterator().next().has("pages") ? pages.values().iterator().next().get("pages").getAsInt() : 0; return n > 0 && IntStream.rangeClosed(1, n).allMatch(pages::containsKey); } }
 	private static String s(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
-	private static String item(JsonObject o) { return s(o, "item") + (s(o, "extra").isEmpty() ? "" : " [" + s(o, "extra") + "]"); }
-	/** The key of every offer on this server's pages: a custom, worn or enchanted one is a thing of its own. Offers from before variants were written down keep the key they had. */
-	private static Map<JsonObject, String> keys(List<JsonObject> scans, String server) {
-		Map<JsonObject, Variant.Row> rows = new IdentityHashMap<>(); Map<JsonObject, String> kinds = new IdentityHashMap<>(); Map<String, Variant.House> houses = new HashMap<>();
-		for (JsonObject c : scans) {
-			if (!s(c, "server").equals(server)) continue;
-			List<JsonObject> page = new ArrayList<>(); List<List<String>> lore = new ArrayList<>();
-			for (JsonElement e : c.getAsJsonArray("items")) {
-				JsonObject o = e.getAsJsonObject(); List<String> l = new ArrayList<>();
-				if (o.has("lore")) o.getAsJsonArray("lore").forEach(x -> l.add(x.getAsString()));
-				page.add(o); lore.add(l);
-			}
-			boolean[] notes = Variant.notes(lore); Variant.House h = houses.computeIfAbsent(s(c, "kind"), k -> new Variant.House());
-			for (int i = 0; i < page.size(); i++) {
-				JsonObject o = page.get(i); boolean told = o.has("variant") && o.has("own");
-				Variant.Row r = new Variant.Row(s(o, "item"), told ? s(o, "variant") : item(o), told ? s(o, "own") : null, s(o, "name"), o.has("data") ? s(o, "data") : null, notes[i]);
-				h.see(r); rows.put(o, r); kinds.put(o, s(c, "kind"));
-			}
-		}
-		Map<JsonObject, String> m = new IdentityHashMap<>(); rows.forEach((o, r) -> m.put(o, houses.get(kinds.get(o)).key(r))); return m;
-	}
 	static double unit(JsonObject o) { double p = o.get("price").getAsDouble(); return o.get("each").getAsBoolean() ? p : p / Math.max(1, o.get("count").getAsInt()); }
 	private static double median(List<Double> l) { if (l.isEmpty()) return 0; List<Double> m = l.stream().sorted().toList(); int n = m.size(); return n % 2 == 1 ? m.get(n / 2) : (m.get(n / 2 - 1) + m.get(n / 2)) / 2; }
 
 	static MarketStats of(List<JsonObject> scans, String server) {
-		MarketStats r = new MarketStats(); List<Sweep> sweeps = new ArrayList<>(); Map<String, Sweep> now = new HashMap<>(); Map<JsonObject, String> keys = keys(scans, server);
+		MarketStats r = new MarketStats(); List<Sweep> sweeps = new ArrayList<>(); Map<String, Sweep> now = new HashMap<>(); Map<JsonObject, String> keys = Variant.keys(scans, server);
 		for (JsonObject c : scans) {
 			if (!s(c, "server").equals(server)) continue; r.scans++; long t = c.get("t").getAsLong(); r.until = Math.max(r.until, t); int page = c.has("page") ? c.get("page").getAsInt() : 1;
 			String base = s(c, "kind") + "|" + s(c, "title").replaceAll("\\d+", "#"); Sweep w = now.get(base);

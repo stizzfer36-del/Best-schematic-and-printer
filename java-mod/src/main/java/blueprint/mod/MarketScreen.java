@@ -13,7 +13,8 @@ public final class MarketScreen extends Screen {
 	public MarketScreen() { super(BlueprintMod.t("market")); }
 	@Override public boolean isPauseScreen() { return false; }
 	private static final String[][] HEAD = {{"Item", "item"}, {"Low", "low"}, {"Order", "order"}, {"Gain", "gain"}, {"Median", "median"}, {"Change", "change"}, {"Gone", "gone"}, {"Hours", "hours"}};
-	private Button b(String key, Runnable r, Object... a) { return Button.builder(BlueprintMod.t(key, a), q -> { r.run(); if (minecraft.gui.screen() == this) { clearWidgets(); init(); } }).tooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))).size(10, 18).build(); }
+	private Button b(String key, Runnable r, Object... a) { return Button.builder(BlueprintMod.t(key, a), q -> { r.run(); if (minecraft.gui.screen() == this) anew(); }).tooltip(Tooltip.create(BlueprintMod.t(key + ".tip"))).size(10, 18).build(); }
+	private void anew() { clearWidgets(); init(); }
 	private <T extends AbstractWidget> T put(T w, int x, int y) { w.setPosition(x, y); return addRenderableWidget(w); }
 	/** For each piece after fees, by whole lots and only for what the orders still take; where nothing is to be earned, the bare difference shows by how much. Worked out once for a list. */
 	private static final Map<MarketStats.Row, Double> gains = new WeakHashMap<>();
@@ -35,12 +36,24 @@ public final class MarketScreen extends Screen {
 			if (over) { List<net.minecraft.network.chat.Component> t = new ArrayList<>(); for (int i = 0; i < 8; i++) t.add(net.minecraft.network.chat.Component.literal(i == 0 ? v[0] : HEAD[i][0] + ": " + v[i])); for (String more : again(q)) t.add(net.minecraft.network.chat.Component.literal(more)); g.setComponentTooltipForNextFrame(font, t, Mc.mouseX(g), Mc.mouseY(g)); }
 		}), m, y + 12);
 	}
+	/** What the pages add up to, the place and the size of the file it was worked out for, and why it could not be. Worked out beside the game: there can be thousands of pages. */
+	private static volatile MarketStats all; private static volatile String allFor = "", trouble = ""; private static String asking = "";
+	private void read(String id, String as) {
+		if (!asking.isEmpty()) return;
+		asking = as; var mc = minecraft;
+		java.util.concurrent.CompletableFuture.runAsync(() -> {
+			MarketStats s = null; String no = "";
+			try { s = MarketStats.of(Market.load(), id); } catch (java.io.IOException | RuntimeException e) { BlueprintMod.LOG.warn("market", e); no = "Could not read the saved pages: " + e.getMessage(); }
+			all = s; trouble = no; allFor = as;
+		}).whenComplete((v, e) -> mc.execute(() -> { asking = ""; if (mc.gui.screen() instanceof MarketScreen m && allFor.equals(as)) m.anew(); }));
+	}
 	private void load() {
 		try {
-			var here = BlueprintMod.permission.here(); MarketStats s = MarketStats.of(Market.load(), here == null ? "" : here.id()); List<MarketStats.Row> l = new ArrayList<>(s.rows.values());
+			var here = BlueprintMod.permission.here(); String id = here == null ? "" : here.id(), as = id + "|" + Market.size(); if (!as.equals(allFor)) read(id, as);
+			MarketStats s = allFor.startsWith(id + "|") ? all : null; if (s == null) { rows = List.of(); if (!note.startsWith("Saved")) note = as.equals(allFor) ? trouble : "Reading the saved pages..."; return; } List<MarketStats.Row> l = new ArrayList<>(s.rows.values());
 			Comparator<MarketStats.Row> c = switch (sort) { case 0 -> Comparator.comparingDouble(q -> Double.isNaN(gain(q)) ? Double.MAX_VALUE : -gain(q)); case 1 -> Comparator.comparingDouble(q -> -Math.abs(q.jump())); case 2 -> Comparator.comparingInt(q -> -q.gone); default -> Comparator.comparing(q -> q.item); }; l.sort(c); rows = l; resale = Exposed.resales(minecraft);
 			if (!note.startsWith("Saved")) note = s.scans == 0 ? "Nothing saved here yet. Open /ah or /orders yourself and look through the pages." : s.scans + " pages saved. \"Gone\" needs every page looked at twice; it can mean sold, cancelled or removed.";
-		} catch (java.io.IOException | RuntimeException e) { BlueprintMod.LOG.warn("market", e); rows = List.of(); note = "Could not read the saved pages: " + e.getMessage(); }
+		} catch (RuntimeException e) { BlueprintMod.LOG.warn("market", e); rows = List.of(); note = "Could not read the saved pages: " + e.getMessage(); }
 	}
 	void export() {
 		try { List<com.google.gson.JsonObject> all = Market.load(); var here = BlueprintMod.permission.here(); Files.createDirectories(Market.dir); Files.writeString(Market.dir.resolve("summary.csv"), MarketStats.of(all, here == null ? "" : here.id()).csv(Exposed.resales(minecraft))); Files.writeString(Market.dir.resolve("listings.csv"), MarketStats.listings(all)); note = "Saved summary.csv and listings.csv in config/blueprint-market"; }
