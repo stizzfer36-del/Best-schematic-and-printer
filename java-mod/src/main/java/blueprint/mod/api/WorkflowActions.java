@@ -46,4 +46,19 @@ public interface WorkflowActions {
 	String depositAll(List<int[]> chests, Set<String> skipIds);
 	/** Brings wanted items (item id -> count) from the marked supply chests into the backpack. */
 	String withdraw(Map<String, Integer> wanted);
+
+	// ---- by subject. Each is the same object for the whole errand; use it only on the errand's own thread. An older host has none of them. ----
+	default BodyApi body() { throw new UnsupportedOperationException(); }
+	default BlocksApi blocks() { throw new UnsupportedOperationException(); }
+	default WorldApi world() { throw new UnsupportedOperationException(); }
+	default MeApi me() { throw new UnsupportedOperationException(); }
+	default BagApi bag() { throw new UnsupportedOperationException(); }
+	default MakeApi make() { throw new UnsupportedOperationException(); }
+	default StoreApi store() { throw new UnsupportedOperationException(); }
+	default SurviveApi survive() { throw new UnsupportedOperationException(); }
+	default MarketApi market() { throw new UnsupportedOperationException(); }
+	default BlueprintApi blueprint() { throw new UnsupportedOperationException(); }
+	default PredictApi predict() { throw new UnsupportedOperationException(); }
+	default MemoryApi memory() { throw new UnsupportedOperationException(); }
+	default RunActions run() { throw new UnsupportedOperationException(); }
 }

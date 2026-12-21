@@ -48,7 +48,7 @@ public final class WorkflowPlugins {
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (m == null) return; String line = m.getString(); synchronized (MSGS) { MSGS.add(line); if(MSGS.size()>1500){MSGS.remove(0);discarded++;} } });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (m == null) return; String line = m.getString(); if (!overlay) Senses.heard(line); synchronized (MSGS) { MSGS.add(line); if(MSGS.size()>1500){MSGS.remove(0);discarded++;} } });
 		load();
 	}
 
@@ -105,6 +105,9 @@ public final class WorkflowPlugins {
 		if (!BlueprintMod.permission.allowed() || BlueprintMod.busy()) { lastStatus="workflow unavailable: check permission and active jobs"; return false; }
         Entry e = find(selectedId());
         if(e==null){lastStatus="Selected plugin unavailable";return false;}
+		return begin(e);
+	}
+	private static boolean begin(Entry e) {
 		WorkflowPlugin p = e.plugin(); HostImpl host = new HostImpl(p.id());
 		active = p; activeHost = host;
 		boolean ok;
@@ -112,13 +115,14 @@ public final class WorkflowPlugins {
 		catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} start failed", p.id(), t); host.status = "plugin error: " + t; ok = false; }
 		if (!ok) {
 			lastStatus = host.status.isEmpty() || host.status.equals("idle") ? "workflow did not start: " + p.id() : host.status;
-			active = null; activeHost = null; host.cancelJob("workflow start failed"); return false;
+			active = null; activeHost = null; host.cancelJob("workflow start failed"); host.letGo("workflow start failed"); return false;
 		}
 		lastStatus = p == BUILTIN ? Workflow.statusLine() : host.statusLine();
 		return true;
 	}
 
 	public static void tick(Minecraft mc) {
+		ApiMarket.settle();
 		WorkflowPlugin p = active;
 		if (p == null) return;
 		if (p == BUILTIN) {
@@ -127,15 +131,22 @@ public final class WorkflowPlugins {
 			return;
 		}
 		HostImpl h = activeHost;
+		h.before();
 		try { p.tick(h); }
 		catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} tick failed", p.id(), t); h.status = "plugin error: " + t; h.stopRequested = true; h.stopReason = "plugin error"; }
-		if (h.completed && !h.stopRequested) { lastStatus = h.statusLine(); active = null; activeHost = null; }
+		if (h.completed && !h.stopRequested) { lastStatus = h.statusLine(); active = null; activeHost = null; h.letGo("workflow complete"); }
 		else if (h.stopRequested) {
 			String why = h.stopReason;
 			active = null; activeHost = null;
 			h.cancelJob(why);
             try { p.stop(h, why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
+			h.letGo(why);
 			h.status = "paused: " + why; lastStatus = h.statusLine();
+			Entry then = h.next == null ? null : find(h.next);
+			if (then != null) {
+				if (BlueprintMod.permission.allowed() && !BlueprintMod.busy()) begin(then);
+				else lastStatus = "workflow unavailable: check permission and active jobs";
+			}
 		}
 	}
 
@@ -145,6 +156,7 @@ public final class WorkflowPlugins {
 		active = null; activeHost = null;
 		if(h!=null)h.cancelJob(why);
         try { p.stop(h, why == null ? "" : why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
+		if (h != null) h.letGo(why);
 		lastStatus = p == BUILTIN ? Workflow.statusLine() : (h != null ? h.statusLine() : "workflow paused: " + why);
 	}
 
@@ -155,6 +167,8 @@ public final class WorkflowPlugins {
 		else if (Workflow.active()) Workflow.worldChanged();
 	}
 
+	/** One that is not built in: the only ones that ask through the plugin API. */
+	static boolean pluginActive() { return active != null && active != BUILTIN; }
 	public static boolean active() { return active != null && (active != BUILTIN || Workflow.active()); }
 
 	public static String statusLine() {
@@ -201,13 +215,48 @@ public final class WorkflowPlugins {
 
 	private static final class HostImpl implements WorkflowHost {
 		final String id; final Path stateFile;
-		String status = "idle"; String lastResult = ""; volatile boolean stopRequested, completed;
+		String status = "idle"; volatile String lastResult = ""; volatile boolean stopRequested, completed;
         private boolean ownsJob;
         private boolean live(){return activeHost==this && !stopRequested && !completed && BlueprintMod.permission.allowed();}
         private void cancelJob(String why){if(ownsJob && BlueprintMod.printer.on())BlueprintMod.printer.stop(why);ownsJob=false;}
         String stopReason = "";
+		/** The plugin that takes over when this one has stopped. */
+		String next;
+		/** What this plugin began outside its errands: it ends with the plugin. */
+		private boolean queue, trade;
+		/** The errand at work: which one, for how long, and how long it may take (0: no limit). */
+		private volatile int errand; private boolean errandOn; private int errandTicks, errandLimit;
+		private final List<RunControl.Listener> ears = new ArrayList<>();
+		private final ApiContext context;
+		private final ApiMe me; private final ApiWorld world; private final ApiBag bag; private final ApiMake make; private final ApiStore store;
+		private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiRun run;
 
-		HostImpl(String id) { this.id = id; this.stateFile = CONFIG.resolve("workflows").resolve(id.replaceAll("[^A-Za-z0-9._-]", "_") + ".json"); }
+		HostImpl(String id) { this.id = id; this.stateFile = CONFIG.resolve("workflows").resolve(id.replaceAll("[^A-Za-z0-9._-]", "_") + ".json");
+			context = new ApiContext(id, null, this::live);
+			me = new ApiMe(context); world = new ApiWorld(context); bag = new ApiBag(context); make = new ApiMake(context); store = new ApiStore(context);
+			market = new ApiMarket(context, () -> { if (BlueprintMod.printer.on()) ownsJob = true; else trade = true; });
+			blueprint = new ApiBlueprint(context); predict = new ApiPredict(context); memory = new ApiMemory(context); run = new ApiRun(context, ears, () -> queue = true);
+		}
+
+		/** Every tick, before the plugin's own. */
+		void before() {
+			if (!MarketActions.busy()) trade = false;
+			if (!Tasks.running && !Tasks.waiting) queue = false;
+			if (!BlueprintMod.printer.on()) {
+				ownsJob = false;
+				if (errandOn && lastResult.isEmpty()) lastResult = "stopped: " + BlueprintMod.printer.status; // by a safety rule, the player or an error
+				errandOn = false;
+			} else if (errandOn && errandLimit > 0 && ++errandTicks > errandLimit) stopErrand("not done after " + errandLimit + " ticks");
+			run.deliver();
+		}
+		/** Everything of this plugin that would go on without it. */
+		void letGo(String why) {
+			for (RunControl.Listener l : List.copyOf(ears)) l.off();
+			Mind.reserve.drop(context.owner());
+			if (queue && Tasks.running) Tasks.pause();
+			if (trade && MarketActions.busy()) MarketActions.cancel(why);
+			queue = trade = false;
+		}
 
 		String statusLine() { return "Plugin " + id + " - " + status; }
 
@@ -217,20 +266,62 @@ public final class WorkflowPlugins {
 		@Override public String playerName() { Minecraft mc = Minecraft.getInstance(); return mc.player == null ? "" : mc.player.getName().getString(); }
 		@Override public boolean printerOn() { return BlueprintMod.printer.on(); }
 		@Override public String printerStatus() { return BlueprintMod.printer.status; }
-		@Override public boolean startPrinter() { Minecraft mc = Minecraft.getInstance(); if(!live() || printerOn() || mc.player==null || BlueprintMod.placement==null)return false; return ownsJob=BlueprintMod.printer.start(BlueprintMod.placement); }
-		@Override public boolean runErrand(String kind, WorkflowErrand body) {
-			if(!live() || printerOn())return false;
+		@Override public boolean startPrinter() { Minecraft mc = Minecraft.getInstance(); if(!live() || printerOn() || MarketActions.busy() || mc.player==null || BlueprintMod.placement==null || twice())return false; return ownsJob=BlueprintMod.printer.start(BlueprintMod.placement); }
+		private boolean toldTwice;
+		/** The build's own buying does not know what the plugin has bought from the same limit. */
+		private boolean twice() {
+			if (!BlueprintMod.shop.restock() || BlueprintMod.shop.why() != null || !ApiMarket.usedLimit()) return false;
+			if (!toldTwice) log("the build is not started: plugin purchases have used part of its limit, and buying while building would spend that part again. Switch buying while building off.");
+			toldTwice = true;
+			return true;
+		}
+		@Override public boolean runErrand(String kind, WorkflowErrand body) { return errand(null, kind, 0, body); }
+		@Override public boolean runErrand(String kind, int maxTicks, WorkflowErrand body) { return errand(null, kind, ApiKit.in(maxTicks, 20, 1_728_000, "maxTicks"), body); }
+		@Override public boolean runBuildErrand(String kind, int maxTicks, WorkflowErrand body) {
+			ApiKit.in(maxTicks, 20, 1_728_000, "maxTicks");
+			if (BlueprintMod.placement == null) { lastResult = "not started: no blueprint is loaded"; return false; }
+			if (twice()) { lastResult = "not started: plugin purchases have used part of the limit of this build"; return false; }
+			return errand(BlueprintMod.placement, kind, maxTicks, body);
+		}
+		private boolean errand(Placement plan, String kind, int maxTicks, WorkflowErrand body) {
+			if(!live() || printerOn() || MarketActions.busy())return false;
             lastResult = "";
-            boolean ok = BlueprintMod.printer.errand(null, j -> {
+			int number = ++errand; // one that was stopped must not write over the result of the next
+            boolean ok = BlueprintMod.printer.errand(plan, j -> {
+				j.shopping = false; j.caring = false; // as for a task: it cares for itself, and a shop screen has no business here
 				if (j.home == null) j.home = j.feet();
-				try { String r = body.run(new ActionsImpl(j)); lastResult = r == null ? "ok" : r; return lastResult; }
-				catch (Printer.Stopped | Printer.Halt stop) { throw stop; }
-                catch (Throwable t) { BlueprintMod.LOG.warn("plugin {} errand {}", id, kind, t); lastResult = "error: " + t; return lastResult; }
+				String end;
+				try { String r = body.run(new ActionsImpl(id, j, () -> queue = true)); end = r == null ? "ok" : r; }
+				catch (Printer.Stopped stop) { throw stop; }
+				catch (Printer.Halt stop) { if (errand == number) lastResult = "stopped: " + stop.getMessage(); throw stop; }
+                catch (Throwable t) { BlueprintMod.LOG.warn("plugin {} errand {}", id, kind, t); end = "error: " + t; }
+				if (errand == number && !j.dead) lastResult = end;
+				return end;
 			});
-			ownsJob=ok;
+			ownsJob = errandOn = ok; errandTicks = 0; errandLimit = maxTicks;
             if (!ok) lastResult = "not started: " + BlueprintMod.printer.status;
 			return ok;
 		}
+		@Override public void stopErrand(String why) {
+			if (!ownsJob || !printerOn()) return;
+			boolean mine = errandOn; String because = why == null || why.isBlank() ? "by the plugin" : why;
+			cancelJob(because); errandOn = false;
+			if (mine) { errand++; lastResult = "stopped: " + because; }
+		}
+		@Override public boolean handOver(String pluginId) {
+			if (!live() || pluginId == null || pluginId.equals(id) || find(pluginId) == null) return false;
+			next = pluginId; stop("handed over to " + pluginId); return true;
+		}
+		@Override public MeApi me() { return me; }
+		@Override public WorldApi world() { return world; }
+		@Override public BagReads backpack() { return bag; }
+		@Override public MakeReads recipes() { return make; }
+		@Override public StoreReads stores() { return store; }
+		@Override public TradeApi trade() { return market; }
+		@Override public BlueprintEdits blueprints() { return blueprint; }
+		@Override public PredictApi predict() { return predict; }
+		@Override public MemoryApi memory() { return memory; }
+		@Override public RunControl control() { return run; }
 		@Override public String lastErrandResult() { return lastResult; }
 		@Override public void log(String message) { BlueprintMod.LOG.info("[{}] {}", id, message); CommandInbox.log("[" + id + "] " + message); }
 		@Override public void reply(String message) { CommandInbox.log(message); }
@@ -266,8 +357,14 @@ public final class WorkflowPlugins {
         private final BlockPos start;
         private final Thread worker;
 
-        ActionsImpl(Printer.Job j) {
+		private final ApiBody body; private final ApiBlocks blocks; private final ApiWorld world; private final ApiMe me; private final ApiBag bag; private final ApiMake make; private final ApiStore store;
+		private final ApiSurvive survive; private final ApiMarket market; private final ApiBlueprint blueprint; private final ApiPredict predict; private final ApiMemory memory; private final ApiRun run;
+
+        ActionsImpl(String plugin, Printer.Job j, Runnable queueStarted) {
             this.j = j;
+			ApiContext c = new ApiContext(plugin, j, () -> !j.dead);
+			body = new ApiBody(c); blocks = new ApiBlocks(c); world = new ApiWorld(c); me = new ApiMe(c); bag = new ApiBag(c); make = new ApiMake(c); store = new ApiStore(c);
+			survive = new ApiSurvive(c, world); market = new ApiMarket(c, () -> { }); blueprint = new ApiBlueprint(c); predict = new ApiPredict(c); memory = new ApiMemory(c); run = new ApiRun(c, List.of(), queueStarted);
             start = j.feet().immutable();
             worker = Thread.currentThread();
         }
@@ -276,6 +373,20 @@ public final class WorkflowPlugins {
             if (Thread.currentThread() != worker) throw new IllegalStateException("Actions require the errand worker");
             if (j.dead || !BlueprintMod.permission.allowed()) throw new Printer.Stopped();
         }
+
+		@Override public BodyApi body() { return body; }
+		@Override public BlocksApi blocks() { return blocks; }
+		@Override public WorldApi world() { return world; }
+		@Override public MeApi me() { return me; }
+		@Override public BagApi bag() { return bag; }
+		@Override public MakeApi make() { return make; }
+		@Override public StoreApi store() { return store; }
+		@Override public SurviveApi survive() { return survive; }
+		@Override public MarketApi market() { return market; }
+		@Override public BlueprintApi blueprint() { return blueprint; }
+		@Override public PredictApi predict() { return predict; }
+		@Override public MemoryApi memory() { return memory; }
+		@Override public RunActions run() { return run; }
 
         private static BlockPos block(Position p) { return new BlockPos(p.x(), p.y(), p.z()); }
 
@@ -297,10 +408,7 @@ public final class WorkflowPlugins {
         }
         @Override public boolean collectDrops(Position near) { checkWorker(); return j.gather.collect(block(near)); }
         @Override public boolean excavate(Position first, Position second) {
-            checkWorker();
-            Excavate work = new Excavate(j);
-            work.box(block(first), block(second));
-            return work.cleared();
+            return blocks.excavate(first, second).ok();
         }
         @Override public boolean smelt(String outputId, int targetCount) {
             checkWorker();
@@ -363,9 +471,10 @@ public final class WorkflowPlugins {
 
 		private static Item item(String id) { try { Item it = BlueprintAccounting.item(id); return it == null ? Items.AIR : it; } catch (Exception e) { return Items.AIR; } }
 
-		@Override public int count(String itemId) { Item it = item(itemId); return it == Items.AIR ? 0 : j.count(it); }
+		@Override public int count(String itemId) { checkWorker(); Item it = item(itemId); return it == Items.AIR ? 0 : j.count(it); }
 
 		@Override public boolean supply(String itemId, int totalTarget) {
+			checkWorker();
 			Item it = item(itemId); if (it == Items.AIR) return false;
 			j.survival.active = true; j.gather.busy = true; j.gather.bulk = true;
 			try {
@@ -380,6 +489,7 @@ public final class WorkflowPlugins {
 		}
 
 		@Override public boolean obtain(String itemId, int totalTarget) {
+			checkWorker();
 			Item it = item(itemId); if (it == Items.AIR) return false;
 			j.gather.busy = true; j.gather.bulk = true;
 			try {
@@ -394,12 +504,14 @@ public final class WorkflowPlugins {
 		}
 
 		@Override public String depositAll(List<int[]> chests, Set<String> skipIds) {
+			checkWorker();
 			List<BlockPos> list = new ArrayList<>();
 			if (chests != null) for (int[] c : chests) if (c != null && c.length >= 3) list.add(new BlockPos(c[0], c[1], c[2]));
 			return WorkflowStorage.depositAll(j, list, skipIds == null ? Set.of() : skipIds, new LinkedHashMap<>());
 		}
 
 		@Override public String withdraw(Map<String, Integer> wanted) {
+			checkWorker();
 			return WorkflowStorage.withdraw(j, wanted == null ? Map.of() : wanted, new LinkedHashMap<>());
 		}
 	}

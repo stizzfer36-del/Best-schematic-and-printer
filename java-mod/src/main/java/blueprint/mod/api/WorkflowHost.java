@@ -40,4 +40,25 @@ public interface WorkflowHost {
 	Map<String, Integer> bag();
 	Map<String, Integer> blueprintNeed();
 	int count(String itemId);
+
+	/** The same as runErrand, and it is stopped after this many ticks (20 to 1728000, a day of play). lastErrandResult then begins with "stopped: ". */
+	default boolean runErrand(String kind, int maxTicks, WorkflowErrand body) { throw new UnsupportedOperationException(); }
+	/** An errand with the loaded blueprint at hand: only in this one can blueprint().build build. */
+	default boolean runBuildErrand(String kind, int maxTicks, WorkflowErrand body) { throw new UnsupportedOperationException(); }
+	/** Ends the errand or build this plugin started, with all keys let go. The plugin goes on and may start another. */
+	default void stopErrand(String why) { throw new UnsupportedOperationException(); }
+	/** Ends this plugin and starts another one, "ocean-build" for instance. False when there is none of that id. */
+	default boolean handOver(String pluginId) { throw new UnsupportedOperationException(); }
+
+	// ---- the subjects of WorkflowActions that can be read between errands. Only on the game's own thread: in start, tick, stop and event listeners. ----
+	default MeApi me() { throw new UnsupportedOperationException(); }
+	default WorldApi world() { throw new UnsupportedOperationException(); }
+	default BagReads backpack() { throw new UnsupportedOperationException(); }
+	default MakeReads recipes() { throw new UnsupportedOperationException(); }
+	default StoreReads stores() { throw new UnsupportedOperationException(); }
+	default TradeApi trade() { throw new UnsupportedOperationException(); }
+	default BlueprintEdits blueprints() { throw new UnsupportedOperationException(); }
+	default PredictApi predict() { throw new UnsupportedOperationException(); }
+	default MemoryApi memory() { throw new UnsupportedOperationException(); }
+	default RunControl control() { throw new UnsupportedOperationException(); }
 }

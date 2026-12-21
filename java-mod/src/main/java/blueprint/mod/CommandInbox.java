@@ -38,12 +38,14 @@ import net.minecraft.world.phys.AABB;
  *   @shop status / @status             -> write current mod state into replies.log
  *   @screen / @close                   -> describe or close the open screen
  *   @printer stop                      -> stop the Printer
+ *   @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint
+ *                                      -> what the mod knows, for a program outside: one line "api <word> <JSON>"; reads only
  * Empty lines and lines starting with # are ignored. Replies are written to config/blueprintmod/replies.log.
  * Only local files are used; there is no network listener. Server permissions still apply.
  */
 public final class CommandInbox {
 	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
-	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
+	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
 	private CommandInbox() {}
@@ -183,10 +185,44 @@ public final class CommandInbox {
 					else if (sub.equals("status")) reply("printer=" + BlueprintMod.printer.status);
 					else reply("printer=" + BlueprintMod.printer.status);
 				}
+				case "api" -> api(mc, a);
 				default -> reply("! unknown @ action: " + cmd);
 			}
 		} catch (Throwable t) { reply("! @ action failed: " + t); }
 	}
+
+	private static ApiContext reads; private static ApiWorld seen; private static ApiMe me; private static ApiMarket market; private static ApiBlueprint plan; private static ApiMemory memory;
+	/** The same reads as a plugin has between errands, as one line of JSON. Nothing here acts. */
+	private static void api(Minecraft mc, String[] a) {
+		if (reads == null) {
+			reads = new ApiContext("command inbox", null, () -> false); seen = new ApiWorld(reads); me = new ApiMe(reads); market = new ApiMarket(reads, () -> { });
+			plan = new ApiBlueprint(reads); memory = new ApiMemory(reads);
+		}
+		String what = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "state", arg = a.length > 2 ? a[2] : "";
+		Object out;
+		switch (what) {
+			case "state" -> {
+				Map<String, Object> m = new LinkedHashMap<>();
+				m.put("tick", Mind.now()); m.put("at", me.feet()); m.put("yaw", me.yaw()); m.put("pitch", me.pitch()); m.put("health", me.health()); m.put("hunger", me.hunger()); m.put("mode", me.gameMode());
+				m.put("dimension", seen.dimension()); m.put("time", seen.timeOfDay()); m.put("printer", BlueprintMod.printer.status); m.put("doing", BlueprintMod.printer.on() ? BlueprintMod.printer.doing : "");
+				m.put("workflow", WorkflowPlugins.statusLine()); m.put("queue", Tasks.status); m.put("danger", me.danger()); m.put("bag", BlueprintAccounting.bag(mc));
+				out = m;
+			}
+			case "seen" -> { int n = whole(a, 3, 50, 256); out = arg.isEmpty() ? seen.tally(32) : seen.find(arg, n).stream().map(b -> List.of(b.at().x(), b.at().y(), b.at().z(), b.state())).toList(); }
+			case "skills" -> out = memory.skills();
+			case "ledger" -> out = memory.books(arg.isEmpty() ? 0 : System.currentTimeMillis() - whole(a, 2, 24, 87_600) * 3_600_000L);
+			case "reserve" -> out = Mind.reserve.all();
+			case "events" -> out = ApiRun.recentEvents(whole(a, 2, 50, 512));
+			case "tasks" -> out = ApiRun.queue();
+			case "prices" -> { if (arg.isEmpty()) { reply("! usage @api prices <item_id>"); return; } out = market.price(arg); if (out == null) { reply("! no price of " + arg + (market.pricesReady() ? " was seen on a page yet" : " yet: the pages are being read, ask again")); return; } }
+			case "places" -> out = memory.places();
+			case "blueprint" -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("loaded", plan.loaded()); m.put("progress", plan.progress()); m.put("lacking", plan.lacking()); m.put("seconds", plan.estimateSeconds()); out = m; }
+			default -> { reply("! usage @api state|seen [block_id] [n]|skills|ledger [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint"); return; }
+		}
+		reply("api " + what + " " + blueprint.mod.core.Disk.GSON.toJson(out));
+	}
+	/** A number from 1 to most in this place of the line, or the usual one when there is none. */
+	private static int whole(String[] a, int i, int usual, int most) { return a.length > i ? ApiKit.in(Integer.parseInt(a[i]), 1, most, "the number") : usual; }
 
 	private static void shop(Minecraft mc, String[] a) {
 		String what = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";

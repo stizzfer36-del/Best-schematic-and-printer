@@ -23,6 +23,8 @@ final class Mind {
 	}
 	static void save() { try { meter.save(); } catch (java.io.IOException e) { BlueprintMod.LOG.warn("skill times not saved: {}", e.getMessage()); } Recall.save(); }
 	private static int ticks;
+	/** The clock of the events: client ticks since the game started. */
+	static long now() { return ticks; }
 	/** Every client tick: what was learned goes to disk about once a minute. */
 	static void tick() { if (++ticks % 1200 == 0) save(); }
 	/** Measures one piece of work: Mind.Run r = Mind.begin("mine", id, j.age); ... r.end(ok, pieces, cost, j.age). */
