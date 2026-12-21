@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.Events;
+import blueprint.mod.core.run.Urgency.Danger;
 import com.google.gson.*;
 import java.lang.reflect.Field;
 import java.nio.file.*;
@@ -331,8 +332,7 @@ public final class Printer {
 		}
 		int dugBlocks;
 		private boolean dig(List<BlockPos> cells, String what) {
-			Mind.Run run = Mind.begin("dig", "ground", age); Excavate x = new Excavate(this); int n = x.ground(cells, what); if (n == 0) return false;
-			run.end(true, n, 0, age); dugBlocks += n;
+			Excavate x = new Excavate(this); int n = x.ground(cells, what); if (n == 0) return false; dugBlocks += n; // Excavate measures it, once
 			for (BlockPos p : x.dug) { why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 			return true;
 		}
@@ -838,12 +838,21 @@ public final class Printer {
 			List<Coming.Slot<Item>> bar = new ArrayList<>(); for (int i = 0; i < 9; i++) { ItemStack s = mc.player.getInventory().getItem(i); bar.add(new Coming.Slot<>(s.getItem(), s.isEmpty(), s.getItem() instanceof BlockItem && !Care.plain(s))); }
 			return Coming.giveUp(bar, coming, 48, keep);
 		}
-		/** The bag is open for one item: up to two more that come soon are brought up with it. */
+		/** What to bring up so that the bag stays shut for the longest stretch of the coming work (Hotbar). Tools, food and the like stay where the player keeps them, and so do the helper blocks. first: also wanted, before everything else. */
+		private Hotbar.Plan barFor(List<Item> coming, List<Item> first) {
+			List<ItemStack> l = bag(); List<Hotbar.Slot> now = new ArrayList<>(); Set<String> keep = new HashSet<>(Set.of(BlueprintAccounting.id(HELPER.asItem()))), lasting = new HashSet<>(); List<String> next = new ArrayList<>();
+			for (int i = 0; i < l.size(); i++) {
+				ItemStack s = l.get(i); if (s.isEmpty()) { now.add(Hotbar.Slot.EMPTY); continue; } String id = BlueprintAccounting.id(s.getItem()); now.add(new Hotbar.Slot(id, s.getCount()));
+				if (i < 9 && !(s.getItem() instanceof BlockItem && !Care.plain(s))) keep.add(id); if (s.isDamageableItem()) lasting.add(id);
+			}
+			for (Item i : first) next.add(BlueprintAccounting.id(i)); for (Item i : coming) next.add(BlueprintAccounting.id(i));
+			return Hotbar.plan(now, next, keep, lasting);
+		}
+		/** The bag is open for one item: up to four more stacks are brought up with it, those that are needed first, each to the place that is needed last. */
 		private void stage(List<Item> coming, Item got) {
-			var inv = mc.player.getInventory(); List<Item> first = Coming.first(coming, 6); Set<Item> keep = new HashSet<>(first); keep.add(got); keep.add(HELPER.asItem()); int more = 0;
-			for (Item i : first) {
-				if (more >= 2) return; boolean here = false; int from = -1; for (int k = 0; k < 36; k++) if (inv.getItem(k).is(i)) { if (k < 9) here = true; else if (from < 0) from = k; } if (here || from < 0) continue;
-				int to = placeFor(coming, keep); if (to < 0) return; final int a = from, b = to; more++; input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag() / 2.0, 1, age)); until(() -> inv.getItem(b).is(i), 10);
+			var inv = mc.player.getInventory(); int more = 0;
+			for (Hotbar.Swap s : barFor(coming, List.of(got)).swaps()) {
+				if (more++ >= 4) return; final int a = s.from(), b = s.to(); Item i = inv.getItem(a).getItem(); input(); forGameThread.add(() -> mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, a, b, ContainerInput.SWAP, mc.player)); ticks(rhythm.ticks(feel().bag() / 2.0, 1, age)); until(() -> inv.getItem(b).is(i), 10);
 			}
 		}
 		/** What the stops after this one need most: at this stop it goes last, and is in hand for the next. */
@@ -858,11 +867,13 @@ public final class Printer {
 		void tell(String s) { if (told.add(s)) problems.add(s); }
 		/** A look every tick, and only where the character stands safely. Whatever was going on continues afterwards with the same keys, hand and view. */
 		void care() { if (mc.player.isCreative()) return; // nothing to eat, wear or sort: Creative needs none of it, and the bag there is the creative inventory
-			var p = mc.player; Care c = BlueprintMod.care; if (dead || p == null || inventory || leaping || signed > 0 || !p.onGround() || mc.gui.screen() != null) return;
-			boolean totem = c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) >= 0, low = c.rest() && p.getHealth() <= c.restAt(), look = false; if (age - caredAt > 20) { caredAt = age; look = c.armour() && piece() != null; }
-			if (!totem && !low && !look) return; caring = true; Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
+			var p = mc.player; Care c = BlueprintMod.care; if (dead || p == null || inventory || leaping || signed > 0 || !p.onGround() || mc.gui.screen() != null || miner.perils.acting()) return;
+			// The one answer to low health: whatever comes before it (breath, lava, fire, a fall) is dealt with by Perils and a mob by Fight; then it rests here, or, with resting switched off, a character that lives by itself at least eats.
+			if (unhealed && (!miner.on || p.getHealth() > c.restAt())) unhealed = false; boolean hurt = !unhealed && !resting && !miner.perils.before(Danger.LOW_HEALTH), feed = hurt && survival.active && !c.rest() && p.getHealth() <= 6 && age - fedAt > 200;
+			boolean totem = c.totem() && !Care.saves(p.getOffhandItem()) && find(Care::saves) >= 0, low = hurt && c.rest() && p.getHealth() <= c.restAt(), look = false; if (age - caredAt > 20) { caredAt = age; look = c.armour() && piece() != null; }
+			if (!totem && !low && !look && !feed) return; caring = true; Set<KeyMapping> keys = new LinkedHashSet<>(held); int slot = p.getInventory().getSelectedSlot(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = toYaw, tp = toPitch; boolean was = aiming; aiming = false; String what = doing;
 			try {
-				if (totem) totem(); if (look) armour(); if (low) rest(); releaseAll(); if (p.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]);
+				if (totem) totem(); if (look) armour(); if (low) rest(); if (feed) { fedAt = age; BlockPos at = feet(); eat(); backTo(at); } releaseAll(); if (p.getInventory().getSelectedSlot() != slot) click(mc.options.keyHotbarSlots[slot]);
 				if (keys.contains(mc.options.keyShift)) hold(mc.options.keyShift); if (Math.abs(Mth.wrapDegrees(p.getYRot() - yaw)) + Math.abs(p.getXRot() - pitch) > .05) turn(yaw, pitch, 40, .1);
 			} finally { caring = false; }
 			for (KeyMapping k : keys) if (k != mc.options.keyUse) hold(k); toYaw = ty; toPitch = tp; aiming = was; doing = what;
@@ -909,17 +920,34 @@ public final class Printer {
 			for (int n = 0; n < 4; n++) { Piece q = piece(); if (q == null) break; boolean had = !mc.player.getItemBySlot(BODY[q.body]).isEmpty(); bagClick(place(q.from), 0, ContainerInput.PICKUP); bagClick(5 + q.body, 0, ContainerInput.PICKUP); if (had || !mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(q.from), 0, ContainerInput.PICKUP); }
 			closeBag();
 		}
-		/** Low health: stay put, eat, wait for it to come back. Goes back towards the start when it still falls, and ends the run when nothing helps. */
+		/** Resting did not help, on this low health: it is not tried again before the health is back. */ private boolean unhealed, resting; private long fedAt = -999;
+		boolean unhealed() { return unhealed; }
+		/** Low health: stay put, eat, wait for it to come back. Goes back towards the start when it still falls, looks for food when it does not rise, and ends the run when nothing helps. */
 		void rest() {
-			Care c = BlueprintMod.care; float was = mc.player.getHealth(); int still = 0, falls = 0; BlueprintMod.LOG.info("care: resting at {} health, {} food", was, mc.player.getFoodData().getFoodLevel()); releaseAll(); hold(mc.options.keyShift);
+			if (resting) return; resting = true; try { rest1(); } finally { resting = false; }
+		}
+		/** Nothing helps here. A miner does not stay down there but goes home with what is left; everybody else stops and says so. */
+		private void noRest(String why) { if (!miner.on) throw new Halt(why); unhealed = true; say("rest", why + ": going home"); }
+		/** Nothing in the bag brings the health back: out of a marked chest, or what lives and grows near by. Only from the ground, and back to the same place. */
+		private boolean findFood() {
+			if (!BlueprintMod.care.eat() || miner.on || home == null || raised > 0 || aloft || deck != null) return false; var f = mc.player.getFoodData(); BlockPos at = feet(); releaseAll();
+			boolean ok = food(f.getFoodLevel(), f.getSaturationLevel()) || (gather.busy && survival.active ? survival.huntFood() : gather.food()); backTo(at); hold(mc.options.keyShift);
+			return ok && Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed) != null;
+		}
+		private void backTo(BlockPos at) { if (feet().equals(at)) return; release(mc.options.keyShift); Planner.Flood way = around(feet(), null, at); if (way.contains(at)) walk(at, way); }
+		private void rest1() {
+			Care c = BlueprintMod.care; float was = mc.player.getHealth(); int still = 0, falls = 0, looks = 0, fights = fight.times; BlueprintMod.LOG.info("care: resting at {} health, {} food", was, mc.player.getFoodData().getFoodLevel()); releaseAll(); hold(mc.options.keyShift);
 			while (mc.player.getHealth() < Math.min(c.goOnAt(), mc.player.getMaxHealth())) {
 				say("rest", "health " + (int) Math.ceil(mc.player.getHealth()) + " of " + (int) mc.player.getMaxHealth()); var f = mc.player.getFoodData();
 				if (c.totem() && !Care.saves(mc.player.getOffhandItem()) && find(Care::saves) >= 0) { totem(); hold(mc.options.keyShift); }
 				if (c.eat() && f.getFoodLevel() < 20) { ItemStack s = Care.food(bag(), f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null && (f.getFoodLevel() < 18 || f.getSaturationLevel() < 1 && Care.worth(s, f.getFoodLevel(), f.getSaturationLevel()) > 0)) bite(s.getItem()); }
-				tick(); float now = mc.player.getHealth(); if (now > was) { still = 0; was = now; } else if (now < was) { was = now; still = 0; falls++; } else still++;
-				if (falls > 0 && now <= 4 && !Care.saves(mc.player.getOffhandItem()) || falls > 4) { say("step back", "health is down to " + (int) Math.ceil(now) + " and still falling"); falls = 0; }
+				tick(); float now = mc.player.getHealth(); if (now > was) { still = looks = 0; was = now; } else if (now < was) { was = now; still = 0; if (fights != fight.times) fights = fight.times; /* that was a mob, and Fight has answered it */ else if (!mc.player.hasEffect(net.minecraft.world.effect.MobEffects.POISON)) falls++; /* poison wears off and never kills */ } else still++;
+				if (falls > 0 && now <= 4 && !Care.saves(mc.player.getOffhandItem()) || falls > 4) { noRest("health is down to " + (int) Math.ceil(now) + " and still falling"); return; }
 				if (falls == 2) { falls++; say("step back", "something here hurts"); Planner.Flood way = around(feet(), null, home); if (way.contains(home)) walk(home, way); hold(mc.options.keyShift); }
-				if (still > 200) { say("rest", "health is " + (int) Math.ceil(now) + " and has not come back: still trying"); still = 0; }
+				if (still > 200) { // whoever is not hungry heals twice in that time
+					still = 0; looks++; boolean found = findFood(); if (looks > 6 || !found && looks >= (survival.active && !miner.on ? 5 : 1)) { noRest("health is " + (int) Math.ceil(now) + " and does not come back: bring food"); return; }
+					say("rest", "health is " + (int) Math.ceil(now) + " and has not come back: " + (found ? "there is food now" : "still trying"));
+				}
 			}
 			BlueprintMod.LOG.info("care: going on at {} health", mc.player.getHealth());
 		}
@@ -934,16 +962,18 @@ public final class Printer {
 		/** Before a layer: what it needs goes to the hotbar in one go, half stacks are joined, marked junk goes out. Opens the bag only when there is enough to do. */
 		void layOut() {
 			Care c = BlueprintMod.care; if (!c.sort() || age - laidOut < 200) return; var l = bag();
-			List<Item> first = Coming.first(comingItems(250), 8); if (count(HELPER.asItem()) > 0 && !first.contains(HELPER.asItem())) first.add(HELPER.asItem());
+			List<Item> coming = comingItems(250), first = new ArrayList<>(); if (count(HELPER.asItem()) > 0) first.add(HELPER.asItem());
 			// while the bag is open anyway: the food for the next hunger, and the tool for the ground that is dug next
-			List<Item> also = new ArrayList<>(); var f = mc.player.getFoodData(); if (c.eat() && f.getFoodLevel() <= 14) { ItemStack s = Care.food(l, f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null) also.add(s.getItem()); }
-			if (digFirst && things != null && dugOut.size() < things.order.size()) { int t = miner.pick.tool(Blocks.STONE.defaultBlockState()); if (t >= 9) also.add(l.get(t).getItem()); }
-			List<Item> bring = new ArrayList<>(); for (Item i : first) { boolean here = false; for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) bring.add(i); } int blocks = bring.size(); for (Item i : also) { boolean here = first.contains(i); for (int k = 0; k < 9; k++) here |= l.get(k).is(i); if (!here) { bring.add(i); first.add(i); } } int junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
+			var f = mc.player.getFoodData(); if (c.eat() && f.getFoodLevel() <= 14) { ItemStack s = Care.food(l, f.getFoodLevel(), f.getSaturationLevel(), this::needed); if (s != null) first.add(s.getItem()); }
+			if (digFirst && things != null && dugOut.size() < things.order.size()) { int t = miner.pick.tool(Blocks.STONE.defaultBlockState()); if (t >= 9) first.add(l.get(t).getItem()); }
+			// not before it is needed: while the quick slots serve the next 64 blocks, the bag stays shut for this
+			Hotbar.Plan plan = barFor(coming, first); int blocks = plan.reach() >= first.size() + 64 ? 0 : plan.swaps().size(), junk = 0; for (ItemStack s : l) if (c.isJunk(s)) junk++; int halves = halves();
 			if (blocks < 2 && junk == 0 && halves < 3 || !junkAway(junk) || !openBag("order for the coming layer")) return; laidOut = age;
 			for (int i = 0; i < l.size(); i++) if (c.isJunk(l.get(i))) bagClick(place(i), 1, ContainerInput.THROW);
 			for (int i = l.size() - 1; i > 0; i--) { for (int j = 0; j < i; j++) { ItemStack s = l.get(i), t = l.get(j); if (s.isEmpty() || s.getCount() >= s.getMaxStackSize()) break; if (t.isEmpty() || t.getCount() >= t.getMaxStackSize() || !ItemStack.isSameItemSameComponents(s, t)) continue; bagClick(place(i), 0, ContainerInput.PICKUP); bagClick(place(j), 0, ContainerInput.PICKUP); if (!mc.player.inventoryMenu.getCarried().isEmpty()) bagClick(place(i), 0, ContainerInput.PICKUP); } }
-			for (Item i : bring) { int from = -1, to = -1; for (int k = 9; k < 36 && from < 0; k++) if (l.get(k).is(i)) from = k; if (from < 0) continue; for (int k = 0; k < 9 && to < 0; k++) if (l.get(k).isEmpty()) to = k; for (int k = 8; k >= 0 && to < 0; k--) if (l.get(k).getItem() instanceof BlockItem && !first.contains(l.get(k).getItem())) to = k; if (to < 0) break; bagClick(from, to, ContainerInput.SWAP); } // tools and food stay where the player keeps them
-			closeBag(); BlueprintMod.LOG.info("care: laid out {} items, threw out {} junk stacks, {} half stacks before, {} now", bring.size(), junk, halves, halves());
+			plan = barFor(coming, first); // the stacks lie elsewhere now
+			for (Hotbar.Swap s : plan.swaps()) bagClick(s.from(), s.to(), ContainerInput.SWAP);
+			closeBag(); BlueprintMod.LOG.info("care: laid out {} stacks for the next {} blocks, threw out {} junk stacks, {} half stacks before, {} now", plan.swaps().size(), plan.covered(), junk, halves, halves());
 		}
 		/** Thrown things fly where the character looks: away from the build, so that they are not picked up again. */
 		private boolean junkAway(int junk) { if (junk > 0) { releaseAll(); turn((float) Math.toDegrees(Math.atan2(-(mc.player.getX() - (x0 + x1 + 1) / 2.0), mc.player.getZ() - (z0 + z1 + 1) / 2.0)), -20, 40, 3); } return true; }
@@ -1407,6 +1437,7 @@ public final class Printer {
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
 				if (!sent.isEmpty() && (t == null || t.getY() != floor || helped)) { settleSent(); continue; }
 				if (deck != null && (t == null || things.of.get(t) != deck)) { clearKept("before coming down"); comeDown(); continue; }
+				if (t != null && things != null && laidFor != null && things.of.get(t) != laidFor && between()) continue; // it was away: what comes next is chosen from where it stands now
 				if (t != null && (t.getY() != floor || things != null && things.of.get(t) != laidFor)) layOut(); if (t != null) { floor = t.getY(); if (things != null) laidFor = things.of.get(t); }
 				if (t == null && outs < 5 && !around(feet(), null, feet()).contains(home)) { outs++; boolean out = false; for (int i = 0; i < 4 && !out; i++) { out = escape(); if (!out) moved(5); } if (out) { triedAt.clear(); helpedAt.clear(); bad.clear(); continue; } }
 				if (t == null && !lastly && mend()) continue; // nothing is taken out any more once the TNT stands
@@ -1436,6 +1467,11 @@ public final class Printer {
 			settleSent(); stopClock(); current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
+		}
+		/** Between two objects of the build, from the ground: the furnace and the field, when they are due. True: something was done there. Not counted as work on the object. */
+		private boolean between() {
+			if (mc.player.isCreative() || aloft || deck != null || raised > 0 || !sent.isEmpty()) return false;
+			long from = age; boolean did = survival.tendIfDue(); clockAt += age - from; return did;
 		}
 		/** Nothing is short, or it was got: out of the ground that is to be dug, from the chests, from the land, from the shop. */
 		private boolean supplied() {
