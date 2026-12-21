@@ -59,6 +59,8 @@ public class ModTest implements FabricClientGameTest {
 					importIt("tiny.nbt",false); menu(); if(!ctx.computeOnClient(client->BlueprintMod.permission.allowed()))press("I've confirmed");closeMenu();
 					new blueprint.mod.GatherCheck(ctx,w,this::check).run();
 				}
+			} else if (TEST.equals("newest")) {
+				newest(env("BP_PART", ""));
 			} else if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client
 		} catch (Throwable e) { check("exception", false, e); e.printStackTrace(); }
 		result.addProperty("test", TEST); if (TEST.equals("wildfarm")) result.addProperty("worldSeed", env("BP_WORLD_SEED", "821")); result.addProperty("ticksPerSecond", RATE); result.addProperty("speed", Speed.X); System.out.println("BPINFO speed " + Speed.X + ": " + Speed.now() / 1_000_000_000 + " game seconds in " + (System.nanoTime() - wall) / 1_000_000_000 + " s"); result.addProperty("passed", failed.isEmpty());
@@ -73,6 +75,16 @@ public class ModTest implements FabricClientGameTest {
 	TestSingleplayerContext world() {
 		TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create();
 		w.getConnection().waitForChunksRender(); w.getServer().runCommand("time set noon"); w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X); return w;
+	}
+	/** The newer parts, a short run each: names in NewestCheck. */
+	private void newest(String parts) throws Exception {
+		try (TestSingleplayerContext w = world()) {
+			importIt("tiny.nbt", false);
+			menu();
+			if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed");
+			closeMenu();
+			new blueprint.mod.NewestCheck(ctx, w, this::check).run(parts);
+		}
 	}
 	private void shop(TestSingleplayerContext w) throws Exception {
 		importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
@@ -181,7 +193,7 @@ public class ModTest implements FabricClientGameTest {
 	/** Several tests in one client start, gates first: BP_LIST = gates supply tools redstone.nbt ... */
 	private void round() throws Exception {
 		String game = net.minecraft.SharedConstants.getCurrentVersion().id(), asked = env("BP_MC", ""); check("game_version", asked.isBlank() || asked.equals(game), "Minecraft " + game + ", mod " + net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("blueprintmod").orElseThrow().getMetadata().getVersion());
-		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("turned")) turned(); else if (x.equals("living")) living(); else if (x.equals("fight")) new FightTest(this, ctx).run(); else if (x.equals("skills")) new SkillTest(this).run(); else if (x.equals("part")) part(System.getenv("BP_FILE")); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
+		for (String x : env("BP_LIST", "gates supply tools").split("[ ,]+")) { System.out.println("BPROUNDTEST " + x); try { if (x.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (x.equals("supply")) new SupplyTest(this, ctx).run(); else if (x.equals("tools")) tools(); else if (x.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (x.equals("newest")) newest(""); else if (x.equals("turned")) turned(); else if (x.equals("living")) living(); else if (x.equals("fight")) new FightTest(this, ctx).run(); else if (x.equals("skills")) new SkillTest(this).run(); else if (x.equals("part")) part(System.getenv("BP_FILE")); else { name = x + ":"; build(x); name = ""; } } catch (Throwable e) { check(x + "_exception", false, e); e.printStackTrace(); } }
 	}
 	private void feel() throws Exception {
 		Printer pr = BlueprintMod.printer; int n = 0;
@@ -348,14 +360,22 @@ public class ModTest implements FabricClientGameTest {
 			w.getServer().runCommand("item replace entity @a weapon.offhand with minecraft:air"); w.getServer().runCommand("tp @a ~60 ~ ~60"); ctx.waitTicks(20); for (int i = 0; i < 1; i++) { c.eat(false); c.rest(false); c.totem(false); c.armour(false); c.sort(false); }
 			w.getServer().runCommand("item replace entity @a armor.head with minecraft:air"); w.getServer().runCommand("give @a minecraft:iron_helmet"); importIt("staircase.schem", false); give(w, 0); hunger(w, 6, 0); player(w, p -> { p.setHealth(7); return 0; }); menu(); press("Start Printer"); waitPrinter(6000);
 			check("switches_off", pr.status.equals("complete") && pr.eaten == 0 && player(w, p -> on(p, OFF).isEmpty() && on(p, HEAD).isEmpty() && has(p, net.minecraft.world.item.Items.TOTEM_OF_UNDYING) == 1), pr.status + ", eaten " + pr.eaten);
-			// No food and nothing to heal with: it says so and stops, instead of building on until the character dies.
-			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); waitPrinter(1200);
-			check("stops_when_health_does_not_come_back", pr.status.startsWith("stopped: health is") && idle(), pr.status + ", placed " + pr.placed);
-			hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); for (int i = 0; i < 12 && pr.on(); i++) { w.getServer().runCommand("damage @p 4 minecraft:generic"); ctx.waitTicks(25); }
-			check("stops_when_health_keeps_falling", pr.status.startsWith("stopped: health is down") && player(w, p -> p.isAlive()), pr.status + ", health " + player(w, p -> p.getHealth()));
+			// No food and nothing to heal with: it does not build on, and it does not give up either. As soon as health is back it goes on.
+			c.eat(true); c.rest(true); c.totem(true); c.armour(true); c.sort(true); for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 12, 0); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(6); return 0; }); ctx.waitTicks(20); int held = pr.placed; ctx.waitTicks(500);
+			check("waits_when_health_does_not_come_back", pr.on() && pr.placed <= held + 1 && player(w, p -> p.isAlive()), pr.status + ", doing " + pr.doing + ", placed " + held + " -> " + pr.placed); player(w, p -> { p.setHealth(20); return 0; }); hunger(w, 20, 5); waitPrinter(6000); check("goes_on_when_health_is_back", pr.status.equals("complete"), pr.status + ", placed " + pr.placed);
+			for (String s : List.of("clear @a", "tp @a ~60 ~ ~60")) w.getServer().runCommand(s); ctx.waitTicks(20); importIt("staircase.schem", false); give(w, 0); hunger(w, 20, 5); player(w, p -> { p.setHealth(20); return 0; }); menu(); press("Start Printer"); ctx.waitTicks(3); waitPlaced(3); player(w, p -> { p.setHealth(9); return 0; }); for (int i = 0; i < 5 && pr.on(); i++) { w.getServer().runCommand("damage @p 1 minecraft:generic"); ctx.waitTicks(25); }
+			check("steps_back_when_health_keeps_falling", pr.on() && player(w, p -> p.isAlive()), pr.status + ", doing " + pr.doing + ", health " + player(w, p -> p.getHealth())); player(w, p -> { p.setHealth(20); return 0; }); waitPrinter(6000); check("goes_on_after_the_falling", pr.status.equals("complete"), pr.status + ", placed " + pr.placed);
 		}
 	}
 
+	/** One check of several: when it breaks off, that is a failure of its own, and the next one still runs. */
+	private void step(String what, Runnable r) { try { r.run(); } catch (Throwable e) { check(what + "_broke_off", false, e); e.printStackTrace(); } }
+	/** Printer off, window in front, no screen, allowed, nothing built yet and all the material in the bag. */
+	private void fresh(TestSingleplayerContext w, Map<BlockPos, BlockState> want) {
+		ctx.runOnClient(c -> { if (BlueprintMod.printer.on()) BlueprintMod.printer.stop("next check"); }); focus(true); ctx.setScreen(() -> null); ctx.waitTicks(3);
+		w.getServer().runOnServer(s -> want.keySet().forEach(p -> w.getConnection().getServerLevel().setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2 | 16))); w.getServer().runCommand("clear @a"); ctx.waitTicks(5); give(w, 0);
+		if (!ctx.computeOnClient(c -> BlueprintMod.permission.allowed())) { menu(); press("I've confirmed"); closeMenu(); }
+	}
 	private void gates() {
 		Printer pr = BlueprintMod.printer; int inputsBeforeVisit = pr.inputs; TestWorldSave saveA; String file = "tiny.nbt"; Map<BlockPos, BlockState> want;
 		try (TestSingleplayerContext a = world()) {
@@ -370,11 +390,15 @@ public class ModTest implements FabricClientGameTest {
 			boolean noOp = ctx.computeOnClient(c -> c.player.permissions() == net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS), slips = ctx.computeOnClient(c -> pr.mistakesOff() == null);
 			check("mistakes_and_guard_without_operator", noOp && slips && ctx.computeOnClient(c -> pr.guard()) && pr.on(), "client has no operator permission: " + noOp + ", mistakes allowed: " + slips + ", guard: " + pr.status);
 			ctx.waitTicks(2); ctx.runOnClient(c -> pr.stop("test done")); resetOperator(a); ctx.waitTicks(3); ctx.runOnClient(c -> pr.feel.mistakes(false));
-			menu(); press("Start Printer"); waitPlaced(1); focus(false); ctx.waitTicks(2); check("focus_loss_stops", !pr.on() && idle(), pr.status + ", placed=" + pr.placed);
-			focus(true); ctx.waitTicks(5); System.out.println("BPINFO screen after focus loss: " + ctx.computeOnClient(c -> String.valueOf(c.gui.screen()))); ctx.setScreen(() -> null); ctx.waitTicks(5); check("focus_back_does_not_restart", !pr.on() && idle(), pr.status);
-			menu(); press("Start Printer"); waitPlaced(1); boolean was = pr.on(); menu(); check("opening_a_menu_stops", was && !pr.on(), pr.status); closeMenu();
-			menu(); press("Start Printer"); ctx.waitTicks(8); was = pr.on(); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(2); check("stop_key_stops", was && !pr.on() && idle(), pr.status);
-			menu(); press("Start Printer"); ctx.waitTicks(8); was = pr.on(); ctx.runOnClient(c -> BlueprintMod.permission.set(false)); ctx.waitTicks(2); check("removing_permission_stops", was && !pr.on() && idle(), pr.status);
+			// each for itself on an empty site, so that one that goes wrong does not take the others with it
+			step("focus", () -> { // another window in front: it goes on, that is meant so
+				fresh(a, want); menu(); press("Start Printer"); waitPlaced(1); boolean was = pr.on(); focus(false); ctx.waitTicks(4); boolean on = pr.on() || pr.status.equals("complete"); check("focus_loss_goes_on", was && on, pr.status + ", placed=" + pr.placed);
+				int at = pr.placed; focus(true); ctx.waitTicks(5); System.out.println("BPINFO screen after focus loss: " + ctx.computeOnClient(c -> String.valueOf(c.gui.screen())) + ", " + pr.status); until(400, () -> pr.placed > at || !pr.on()); check("focus_back_goes_on_too", pr.status.equals("complete") || pr.on() && pr.placed > at, pr.status + ", placed=" + at + " -> " + pr.placed);
+			});
+			step("menu", () -> { fresh(a, want); menu(); press("Start Printer"); waitPlaced(1); boolean was = pr.on(); menu(); check("opening_a_menu_stops", was && !pr.on(), pr.status); closeMenu(); });
+			step("stop_key", () -> { fresh(a, want); menu(); press("Start Printer"); ctx.waitTicks(8); boolean was = pr.on(); ctx.getInput().pressKey(BlueprintMod.stopKey); ctx.waitTicks(2); check("stop_key_stops", was && !pr.on() && idle(), pr.status); });
+			step("permission", () -> { fresh(a, want); menu(); press("Start Printer"); ctx.waitTicks(8); boolean was = pr.on(); ctx.runOnClient(c -> BlueprintMod.permission.set(false)); ctx.waitTicks(2); check("removing_permission_stops", was && !pr.on() && idle(), pr.status); });
+			step("site_before_closing", () -> fresh(a, want));
 			menu(); if (!ctx.computeOnClient(c0 -> BlueprintMod.permission.allowed())) press("I've confirmed"); press("Start Printer"); ctx.waitTicks(12); check("running_when_world_closes", pr.on(), pr.status + ", placed this time=" + pr.placed);
 		}
 		ctx.waitTicks(3); int n = pr.inputs; check("world_close_stops", !pr.on(), pr.status);

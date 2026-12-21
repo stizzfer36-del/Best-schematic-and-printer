@@ -26,7 +26,7 @@ import net.minecraft.world.scores.*;
 
 /**
  * The learner's eyes and hands in the real game. Reads whatever screen is open into the one description, and answers it only with what a player can do there: click a slot, a button or a link, type, close.
- * Runs on the Printer's worker in step with the game ticks, so the permission, the Stop key and the loss of focus end it before any next action.
+ * Runs on the Printer's worker in step with the game ticks, so a permission taken back and the Stop key end it before any next action.
  */
 final class ShopHands implements Hands {
 	private final Minecraft mc = Minecraft.getInstance(); /** Null while it only watches the player. */ Printer.Job j; private final BiConsumer<String, String> log;

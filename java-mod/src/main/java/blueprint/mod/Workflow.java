@@ -74,6 +74,10 @@ public final class Workflow {
 	}
 
 	public static boolean active() { return active; }
+	/** It is at the sell screen or finds out what that paid. */
+	static boolean selling() { return active && s.sub != null && (s.sub.equals("do_sell") || s.sub.startsWith("sell_")); }
+	/** A listing was sold: that too is what the work brings in. */
+	static void earned(double money) { if (active) s.earned += money; }
 	public static Phase phase() { return Phase.valueOf(s.phase); }
 	public static String statusLine() { return active ? "Workflow " + s.phase + (s.sub.isEmpty() ? "" : " / " + s.sub) + (s.lastError.isEmpty() ? "" : " - " + s.lastError) : (s.lastError.isEmpty() ? "Workflow idle" : "Workflow " + s.phase + ": " + s.lastError); }
 	public static String statusText() { return statusText; }
@@ -194,7 +198,7 @@ public final class Workflow {
 			case "balance" -> {
 				Double v = null; for (String l : cmdLines) { Double x = Sell.parseBalance(l); if (x != null) { v = x; s.balanceStep = Sell.balanceStep(l); } }
 				if (anyFail(cmdLines)) finishCmd(false, String.join(" / ", cmdLines));
-				else if (v != null) { s.rawBalance = v; book(Ledger.Kind.BALANCE, "", 0, v, "", 0, "/balance"); finishCmd(true, ""); }
+				else if (v != null) { s.rawBalance = v; MarketActions.balance(v, s.balanceStep, true, "/balance"); finishCmd(true, ""); }
 				else if (cmdTicks > 80) finishCmd(false, "balance not seen");
 			}
 			case "rtp" -> {
@@ -489,13 +493,15 @@ public final class Workflow {
 			urgent.addAll(WorkflowStorage.missingItems(mc, currentLayout(mc), s.stored).keySet());
 			if (helperDirt(mc) < DIRT_HELP) urgent.add(BlueprintAccounting.id(Items.DIRT));
 		} else if (deficits.containsKey(s.blocker)) urgent.add(s.blocker);
-		c.get.urgent = urgent; c.balance = s.rawBalance; c.surplus = pureSurplus(mc); c.sellUnit = s.sellUnit; c.sellFailed = s.tries.unsold; c.unlisted = s.tries.unlisted;
+		c.get.urgent = urgent; c.balance = s.rawBalance; c.cap = BlueprintMod.shop.room(); c.surplus = pureSurplus(mc); c.sellUnit = s.sellUnit; c.sellFailed = s.tries.unsold; c.unlisted = s.tries.unlisted;
 		c.listing = s.tries.mayList() && BlueprintMod.permission.allowed() && BlueprintMod.shop.why() == null;
 		c.stack = id -> { Item it = BlueprintAccounting.item(id); return it == null ? 64 : Math.max(1, new ItemStack(it).getMaxStackSize()); };
 		c.pick = pick(mc); return c;
 	}
 	private static String jobName() { return "workflow " + (BlueprintMod.placement == null ? "" : BlueprintMod.placement.bp.name); }
 	private static void book(Ledger.Kind kind, String item, int n, double money, String id, double seconds, String note) { Mind.ledger.add(System.currentTimeMillis(), kind, item, n, money, id, jobName(), seconds, note); }
+	/** Books the balance once more after something that it holds already, so that the next one is compared with this. */
+	private static void again() { Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BALANCE, "", 0, s.rawBalance, "", "", 0, "the same, after what was booked late"); }
 	private static double taken() { return (s.activeTicks - actionFrom) / 20.0; }
 
 	/** Short diagnostic line for the local command inbox (@diag). */
@@ -582,7 +588,7 @@ public final class Workflow {
 		jobResult = ""; jobTicks = 0; s.sub = "shop_scan";
 		if (wishes.isEmpty()) { log("no prices needed: all of it is got by hand"); asked = Map.of(); jobResult = "nothing to scan"; jobFinished = true; return; }
 		jobPending = true; jobFinished = false;
-		boolean ok = BlueprintMod.shop.remote(wishes, false, 1e12);
+		boolean ok = BlueprintMod.shop.remote(wishes, false, 1e12, true);
 		if (!ok) { jobPending = false; fail("shop scan did not start: " + String.join(" / ", BlueprintMod.shop.answer)); }
 	}
 
@@ -655,6 +661,8 @@ public final class Workflow {
 
 	// ---- economy actions ----
 	private static void doSell(Minecraft mc, Economy.Task t) {
+		// something else may keep some of it since the plan was made
+		actionNeed = Math.min(actionNeed, pureSurplus(mc).getOrDefault(actionItem, 0)); if (actionNeed <= 0) { log("sell: " + actionItem + " is needed by now"); s.sub = ""; save(); return; }
 		sellPhase = "open"; transferred = 0; sellBalanceBefore = s.rawBalance; sellMsgs = ""; save();
 	}
 
@@ -736,12 +744,12 @@ public final class Workflow {
 		if (s.sub.equals("sell_balance")) {
 			if (!cmdFail.isEmpty()) { String f = cmdFail; cmdFail = ""; fail("balance after sell failed: " + f); return; }
 			if (!cmdTag.isEmpty()) return;
-			double after = s.rawBalance, before = sellBalanceBefore, proceeds = after - before;
+			double after = s.rawBalance, before = sellBalanceBefore, proceeds = after - before - Listings.lately(Mind.ledger.all());
 			if (transferred <= 0 || proceeds <= 0) {
 				s.tries.sold(actionItem, false); if (transferred > 0) book(Ledger.Kind.LOSS, actionItem, -transferred, 0, "", taken(), "went into /sell and brought nothing");
 				log("sell produced nothing: item=" + actionItem + " transferred=" + transferred + " balance " + before + " -> " + after + " msgs=" + sellMsgs);
 			} else {
-				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit); s.earned += proceeds; s.tries.sold(actionItem, true); book(Ledger.Kind.SELL, actionItem, -transferred, proceeds, "", taken(), "/sell"); Mind.meter.add("sell", actionItem, true, transferred, taken(), 0, System.currentTimeMillis());
+				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit); s.earned += proceeds; s.tries.sold(actionItem, true); book(Ledger.Kind.SELL, actionItem, -transferred, proceeds, "", taken(), "/sell"); again(); Mind.meter.add("sell", actionItem, true, transferred, taken(), 0, System.currentTimeMillis());
 				s.sellVerified=true; s.sellForm="sell_gui";
 				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ")");
 			}
@@ -763,7 +771,7 @@ public final class Workflow {
 	private static void doBuy(Minecraft mc, Economy.Task t) {
 		Item item = BlueprintAccounting.item(t.id());
 		List<Shopper.Wish> w = List.of(new Shopper.Wish(t.id(), BlueprintAccounting.name(item), t.amount()));
-		double cap = Math.min(t.cost(), s.rawBalance - Economy.RESERVE);
+		double cap = Math.min(t.cost(), Math.min(BlueprintMod.shop.room(), s.rawBalance - Economy.RESERVE));
         if (!Double.isFinite(cap) || cap <= 0 || cap < t.cost() - 1e-6 || t.amount() <= 0) { fail("purchase outside available budget"); return; }
 		if (s.open != null) { fail("the last purchase is not settled"); return; }
 		Delivery.Open o = new Delivery.Open(); o.id = jobName() + "#" + Long.toString(System.currentTimeMillis(), 36) + "-" + ++s.seq; o.item = t.id(); o.place = here();
@@ -771,7 +779,7 @@ public final class Workflow {
 		s.open = o; s.stoppedAt = false; s.sub = "buy_wait"; buyMsg = msgCount();
 		if (!save()) { s.open = null; fail("the workflow file cannot be written, so nothing is bought"); return; } // money that may go must be on record first
 		jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0;
-		boolean ok = BlueprintMod.shop.remoteBuy(w, cap, o.id);
+		boolean ok = BlueprintMod.shop.remoteBuy(w, cap, o.id, true);
 		if (!ok) {
 			jobPending = false; s.open = null; log("buy did not start: " + String.join(" / ", BlueprintMod.shop.answer));
 			quotes.remove(actionItem); s.tries.unpaid(actionItem);
@@ -823,7 +831,7 @@ public final class Workflow {
 		double sure = booked(o), seconds = workTicks / 20.0;
 		switch (next) {
 			case BOOK -> {
-				if (Double.isNaN(sure)) Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BUY, o.item, r.got(), -r.paid(), o.id, o.id, seconds, "settled afterwards");
+				if (Double.isNaN(sure)) { Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BUY, o.item, r.got(), -r.paid(), o.id, o.id, seconds, "settled afterwards"); if (fresh) again(); }
 				else { int came = 0; for (Ledger.Entry e : Mind.ledger.since(o.at - 1000)) if (o.id.equals(e.job()) && e.kind() == Ledger.Kind.BUY) came += e.n(); if (r.got() > came) Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BUY, o.item, r.got() - came, 0, o.id, o.id, 0, "came after all, paid before"); }
 				if (workTicks > 0) Mind.meter.add("buy", "", true, 1, seconds, r.paid(), System.currentTimeMillis());
 				s.tries.bought(o.item); if (!o.item.equals(PICK) && !currentNeed(mc).containsKey(o.item)) s.parts.merge(o.item, r.got(), Integer::sum); // an ingredient: kept until it is used
@@ -837,7 +845,7 @@ public final class Workflow {
 			case CLAIM -> { o.claimed = true; s.sub = "settle_claim"; save(); jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; if (!BlueprintMod.shop.claim(o.item, o.want - r.got())) { jobPending = false; s.sub = "settle"; save(); } }
 			case ASK -> { o.asked++; s.sub = "settle_rest"; waitTicks = 0; save(); }
 			case LOST -> {
-				if (Double.isNaN(sure)) Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.LOSS, o.item, r.got(), -(r.paid() > 0 ? r.paid() : o.cost), o.id, o.id, seconds, r.why());
+				if (Double.isNaN(sure)) { Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.LOSS, o.item, r.got(), -(r.paid() > 0 ? r.paid() : o.cost), o.id, o.id, seconds, r.why()); if (fresh) again(); }
 				else Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.NOTE, o.item, r.got(), 0, o.id, o.id, seconds, "given up as lost: " + r.why());
 				s.tries.lost(o.item); quotes.remove(o.item); s.open = null; s.stoppedAt = false; s.sub = ""; workTicks = 0; save();
 				CommandInbox.log("workflow: " + o.want + " " + o.item + " were paid for and did not come. Look in your mail or claim page. It is not bought again.");
@@ -863,6 +871,8 @@ public final class Workflow {
 		if (s.sub.equals("list_withdraw")) { if (BlueprintMod.printer.on() || !jobFinished) return; jobFinished = false; s.sub = "list_open"; listPhase = "again"; save(); return; }
 		switch (listPhase) {
 			case "stack", "again" -> {
+				actionNeed = Math.min(actionNeed, pureSurplus(mc).getOrDefault(actionItem, 0)); // something else may keep some of it since the plan was made
+				if (actionNeed <= 0) { log("no listing: " + actionItem + " is needed by now"); s.sub = ""; save(); return; }
 				listCount = 0; for (ItemStack st : mc.player.getInventory().getNonEquipmentItems()) if (saleStack(st) && st.getCount() <= actionNeed) listCount = Math.max(listCount, st.getCount());
 				if (listCount == 0 && listPhase.equals("stack") && s.stored.getOrDefault(actionItem, 0) > 0) { s.sub = "list_withdraw"; save(); int n = Math.min(actionNeed, s.stored.get(actionItem)); String id = actionItem; startErrand(mc, "list_withdraw", j -> WorkflowStorage.withdraw(j, Map.of(id, n), s.stored)); return; }
 				// the same gates as for every other step at the market
@@ -977,7 +987,7 @@ public final class Workflow {
 		if (it == null || it == Items.AIR) { fail("cannot price unknown item " + id); return; }
 		quotes.remove(id);
 		s.sub = "rescan_wait"; jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; save();
-		boolean ok = BlueprintMod.shop.remote(List.of(new Shopper.Wish(id, BlueprintAccounting.name(it), Math.max(1, lastDeficits.getOrDefault(id, actionNeed)))), false, 1e12);
+		boolean ok = BlueprintMod.shop.remote(List.of(new Shopper.Wish(id, BlueprintAccounting.name(it), Math.max(1, lastDeficits.getOrDefault(id, actionNeed)))), false, 1e12, true);
 		if (!ok) { jobPending = false; fail("price scan for " + id + " did not start: " + String.join(" / ", BlueprintMod.shop.answer)); }
 	}
 
