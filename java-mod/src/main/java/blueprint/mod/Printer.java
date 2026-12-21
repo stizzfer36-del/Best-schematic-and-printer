@@ -21,7 +21,7 @@ import net.minecraft.world.phys.*;
  * The build logic is a plain sequence on its own thread, but it only ever runs while the game thread is parked inside tick().
  */
 public final class Printer {
-	private static final class Stopped extends RuntimeException { Stopped() { super(null, null, false, false); } }
+	static final class Stopped extends RuntimeException { Stopped() { super(null, null, false, false); } }
 	/** The Printer ends this run itself and says why. */
 	static final class Halt extends RuntimeException { Halt(String why) { super(why, null, false, false); } }
 	public static final Block HELPER = Blocks.DIRT;

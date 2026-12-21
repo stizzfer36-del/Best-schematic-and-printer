@@ -51,7 +51,8 @@ public final class Workflow {
 		int platformRetries;
 		int retries, harvestFails, buildFails;
 		Map<String, Double> buyUnit = new LinkedHashMap<>(), sellUnit = new LinkedHashMap<>(), buyCost = new LinkedHashMap<>();
-		Map<String, Integer> stored = new LinkedHashMap<>(), failedIds = new LinkedHashMap<>(), buyCan = new LinkedHashMap<>();
+		Map<String,Integer> protectedStock = new LinkedHashMap<>();
+        Map<String, Integer> stored = new LinkedHashMap<>(), failedIds = new LinkedHashMap<>(), buyCan = new LinkedHashMap<>();
 		Set<String> sellFailed = new LinkedHashSet<>(), rescanned = new LinkedHashSet<>();
 		List<int[]> chests = new ArrayList<>();
 	}
@@ -194,7 +195,7 @@ public final class Workflow {
 
 	private static void startErrand(Minecraft mc, String kind, java.util.function.Function<Job, String> body) {
 		jobResult = ""; jobPending = true; jobFinished = false; jobTicks = 0; s.sub = kind;
-		boolean ok = BlueprintMod.printer.errand(null, j -> { j.home = j.feet(); try { String r = body.apply(j); jobResult = r == null ? "ok" : r; return jobResult; } catch (Throwable t) { BlueprintMod.LOG.warn("workflow errand", t); jobResult = "error: " + t; return jobResult; } });
+		boolean ok = BlueprintMod.printer.errand(null, j -> { j.home = j.feet(); try { String r = body.apply(j); jobResult = r == null ? "ok" : r; return jobResult; } catch (Printer.Stopped | Printer.Halt stop) { throw stop; } catch (Throwable t) { BlueprintMod.LOG.warn("workflow errand", t); jobResult = "error: " + t; return jobResult; } });
 		if (!ok) { jobPending = false; fail("errand did not start: " + BlueprintMod.printer.status); return; }
 		log("start errand " + kind + " item=" + actionItem + " need=" + actionNeed); save();
 	}
@@ -225,7 +226,12 @@ public final class Workflow {
 
 	private static Set<String> homesBefore = new HashSet<>();
 	private static String newHomeLabel = "", sellPhase = "";
-	private static int sellStartMsg, transferred, sellStackCount;
+	private static int sellStartMsg, transferred, sellStackCount, sellSlot;
+    private static boolean saleStack(ItemStack st){
+        return !st.isEmpty() && BlueprintAccounting.id(st.getItem()).equals(actionItem)
+            && !st.isDamageableItem() && !st.has(net.minecraft.core.component.DataComponents.FOOD)
+            && ItemStack.isSameItemSameComponents(st,new ItemStack(st.getItem()));
+    }
 
 	private static void stepHome(Minecraft mc) {
 		// Actual DonutSMP home syntax: /home <name>, /sethome <name> sets an unnamed slot (Home N);
@@ -346,20 +352,19 @@ public final class Workflow {
 		WorkflowStorage.Layout l = currentLayout(mc);
 		if (s.platformBuilt) {
 			// make sure chests are marked and continue with the saved phase
-			WorkflowStorage.markChests(mc, l); setPhase(s.scanned ? Phase.ECONOMY : Phase.SCAN); return;
+			WorkflowStorage.markChests(mc, l); setPhase(Phase.SCAN); return;
 		}
 		if (s.sub.isEmpty()) {
 			Map<String, Integer> miss = WorkflowStorage.missingItems(mc, l, s.stored);
 			if (!miss.isEmpty() || helperDirt(mc) < DIRT_HELP) { // obtain station/floor/helper items first
 				s.resumePhase = Phase.PLATFORM.name(); setPhase(s.scanned ? Phase.ECONOMY : Phase.SCAN); return;
 			}
-			s.platformRetries = 0;
 			Placement syn = WorkflowStorage.synthetic(l); save(); startPrinter(mc, syn, "platform"); return;
 		}
 		if (s.sub.equals("platform")) {
 			if (BlueprintMod.printer.on()) return;
 			if (!jobFinished) return; jobFinished = false;
-			boolean ok = lastJobStatus.startsWith("complete") || lastJobStatus.startsWith("built");
+			boolean ok = lastJobStatus.equals("complete") || lastJobStatus.startsWith("built, but temporary blocks");
 			if (!ok) {
 				if (lastJobStatus.startsWith("incomplete") && s.platformRetries < 3 && WorkflowStorage.missingItems(mc, l, s.stored).isEmpty()) {
 					s.platformRetries++; layout = null; s.sub = ""; save();
@@ -370,7 +375,9 @@ public final class Workflow {
 			}
 			if (!lastJobStatus.startsWith("complete")) log("platform build note: " + lastJobStatus);
 			s.platformRetries = 0;
-			int marked = WorkflowStorage.markChests(mc, l); s.platformBuilt = true;
+			int marked = WorkflowStorage.markChests(mc, l);
+            if(marked!=l.chests.size()){ fail("platform storage incomplete");return; }
+            s.platformBuilt = true;
 			s.chests.clear(); for (BlockPos c : l.chests) s.chests.add(new int[]{c.getX(), c.getY(), c.getZ()});
 			s.sub = ""; save(); log("platform built, marked chests " + marked);
 			// deposit surplus for free slots; keep tools/food/dirt/bucket on player
@@ -379,7 +386,7 @@ public final class Workflow {
 		if (s.sub.equals("deposit")) {
 			if (BlueprintMod.printer.on()) return;
 			if (!jobFinished) return; jobFinished = false; log("after platform: " + jobResult + " stored=" + s.stored);
-			s.sub = ""; setPhase(s.scanned ? Phase.ECONOMY : Phase.SCAN); return;
+			s.sub = ""; setPhase(Phase.SCAN); return;
 		}
 	}
 
@@ -420,7 +427,7 @@ public final class Workflow {
 	/** Items the player owns that neither the blueprint nor the platform layout needs at all. */
 	private static Map<String, Integer> pureSurplus(Minecraft mc) {
 		Map<String, Integer> need = currentNeed(mc), have = new LinkedHashMap<>(BlueprintAccounting.bag(mc));
-		s.stored.forEach((k, v) -> have.merge(k, v, Integer::sum));
+		s.stored.forEach((k, v) -> have.merge(k, Math.max(0,v-s.protectedStock.getOrDefault(k,0)), Integer::sum));
 		Map<String, Integer> out = new LinkedHashMap<>();
 		for (var e : have.entrySet()) if (!need.containsKey(e.getKey()) && e.getValue() > 0) out.put(e.getKey(), e.getValue());
 		return out;
@@ -442,8 +449,42 @@ public final class Workflow {
 		return b.toString();
 	}
 
-	private static void stepScan(Minecraft mc) {
-		if (s.sub.isEmpty()) {
+	private static String readStorage(Job j) {
+        Set<BlockPos> visited=new HashSet<>();
+        Map<String,Integer> snapshot=new LinkedHashMap<>();
+        for(BlockPos chest:chestList()){
+            if(!j.level.hasChunkAt(chest))return "unloaded chest "+chest.toShortString();
+            var state=j.level.getBlockState(chest);
+            if(!Supply.chest(state))return "missing chest "+chest.toShortString();
+            if(!visited.add(chest))continue;
+            visited.add(Supply.half(chest,state));
+            var items=j.supply.inspectStock(chest);
+            if(items==null)return "cannot read marked chest "+chest.toShortString();
+            items.forEach((item,n)->snapshot.merge(BlueprintAccounting.id(item),n,Integer::sum));
+        }
+        // Only commit a complete snapshot. Newly discovered stock can be built with,
+        // but is never added to the workflow's sale allowance.
+        Map<String,Integer> reserved=new LinkedHashMap<>();
+        snapshot.forEach((id,n)->{
+            int known=Math.max(0,s.stored.getOrDefault(id,0)-s.protectedStock.getOrDefault(id,0));
+            if(n>known)reserved.put(id,n-known);
+        });
+        s.protectedStock=reserved;s.stored=snapshot;
+        return "storage checked";
+    }
+
+    private static void stepScan(Minecraft mc) {
+        if(s.sub.isEmpty() && !s.chests.isEmpty()){
+            startErrand(mc,"check_storage",Workflow::readStorage);
+            return;
+        }
+        if(s.sub.equals("check_storage")){
+            if(!jobFinished)return;
+            jobFinished=false;
+            if(!"storage checked".equals(jobResult)){fail("storage scan stopped: "+jobResult);return;}
+            s.sub="";
+        }
+        if (s.sub.isEmpty()) {
 			lastDeficits = currentDeficits(mc);
 			// subtract items already known failed for harvest? still need; leave in deficits
 			if (lastDeficits.isEmpty()) { finishScanNoDeficits(); return; }
@@ -563,28 +604,45 @@ public final class Workflow {
 				if (waitTicks > 80) fail("sell screen did not open");
 				return;
 			}
-			if (sellPhase.equals("pick") || sellPhase.equals("place") || sellPhase.equals("confirm")) {
+			if (sellPhase.equals("pick") || sellPhase.equals("place") || sellPhase.equals("verify") || sellPhase.equals("confirm")) {
 				if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> sc) || !sc.getTitle().getString().equalsIgnoreCase("Sell")) { fail("sell screen closed unexpectedly"); return; }
-				if (sellPhase.equals("pick")) {
+				if(!(sc.getMenu() instanceof net.minecraft.world.inventory.ChestMenu menu) || menu.getRowCount()!=6){
+                    fail("unexpected sell grid");return;
+                }
+                if (sellPhase.equals("pick")) {
 					if (waitTicks > 0) { waitTicks--; return; }
-					int own = -1, count = 0;
-					for (var sl : sc.getMenu().slots) if (sl.container instanceof net.minecraft.world.entity.player.Inventory && !sl.getItem().isEmpty() && BuiltInRegistries.ITEM.getKey(sl.getItem().getItem()).toString().equals(actionItem)) { own = sl.index; count = sl.getItem().getCount(); break; }
-					if (own < 0) { sellPhase = "confirm"; save(); return; }
+					if(!menu.getCarried().isEmpty()){fail("unexpected item on cursor");return;}
+                    int own = -1, count = 0;
+					for (var sl : sc.getMenu().slots) if (sl.container instanceof net.minecraft.world.entity.player.Inventory && saleStack(sl.getItem()) && sl.getItem().getCount()<=actionNeed-transferred) { own = sl.index; count = sl.getItem().getCount(); break; }
+					if(own<0 && transferred==0){
+                        ScreenControl.closeOne(mc);s.sellFailed.add(actionItem);setPhase(Phase.ECONOMY);return;
+                    }
+                    if (own < 0) { sellPhase = "confirm"; save(); return; }
 					sellStackCount = count;
 					ScreenControl.clickSlot(mc, own, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 					sellPhase = "place"; waitTicks = 3; save(); return;
 				}
 				if (sellPhase.equals("place")) {
 					if (waitTicks > 0) { waitTicks--; return; }
-					int top = -1;
+					if(!saleStack(menu.getCarried())||menu.getCarried().getCount()!=sellStackCount){fail("sale pickup changed");return;}
+                    int top = -1;
 					for (var sl : sc.getMenu().slots) if (sl.index < 53 && sl.index >= 0 && sl.getItem().isEmpty()) { top = sl.index; break; }
 					if (top < 0) { fail("sell grid is full"); return; }
 					ScreenControl.clickSlot(mc, top, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
-					transferred += sellStackCount; sellPhase = "pick"; waitTicks = 4; save(); return;
+					sellSlot=top;sellPhase="verify";waitTicks=4;return;
+                }
+                if(sellPhase.equals("verify")){
+                    if(waitTicks > 0){waitTicks--;return;}
+                    ItemStack placed=menu.getSlot(sellSlot).getItem();
+                    if(!menu.getCarried().isEmpty()||!saleStack(placed)||placed.getCount()!=sellStackCount){
+                        fail("sale transfer unconfirmed");return;
+                    }
+                    transferred+=sellStackCount;sellPhase="pick";save();return;
 				}
 				if (sellPhase.equals("confirm")) {
 					if (waitTicks > 0) { waitTicks--; return; }
-					sellStartMsg = msgCount();
+					if(!menu.getCarried().isEmpty() || transferred<=0 || transferred>actionNeed || menu.getSlot(53).getItem().isEmpty()){fail("invalid sale confirmation");return;}
+                    sellStartMsg = msgCount();
 					ScreenControl.clickSlot(mc, 53, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 					sellPhase = "confirm_wait"; waitTicks = 12; save(); return;
 				}
@@ -593,7 +651,7 @@ public final class Workflow {
 				if (waitTicks > 0) { waitTicks--; return; }
 				List<String> newMsgs = since(sellStartMsg); sellMsgs = newMsgs.toString(); log("sell result msgs=" + newMsgs);
 				if (mc.gui.screen() != null) ScreenControl.closeOne(mc);
-				s.sellVerified = true; s.sellForm = "sell_gui"; save();
+				s.sellVerified = false; save();
 				s.sub = "sell_balance"; save(); send(mc, "balance", "balance"); return;
 			}
 		}
@@ -608,7 +666,8 @@ public final class Workflow {
 				double unit = proceeds / transferred; s.sellUnit.put(actionItem, unit);
 				long ms = Math.max(1, System.currentTimeMillis() - sellStartedAt);
 				double perHour = proceeds / (ms / 3_600_000.0);
-				if (perHour > s.moneyPerHour) s.moneyPerHour = perHour;
+				s.sellVerified=true; s.sellForm="sell_gui";
+                if (perHour > s.moneyPerHour) s.moneyPerHour = perHour;
 				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ", moneyPerHour " + String.format(Locale.ROOT, "%.0f", s.moneyPerHour) + ")");
 			}
 			s.sub = "sell_home"; save(); send(mc, "home_go", "home " + s.homeName); return;
@@ -692,8 +751,7 @@ public final class Workflow {
 					for (int iter = 0; iter < 4096 && j.count(item) < target; iter++) {
 						int was = j.count(item);
 						int ask = Math.min(target, was + 64); // small batches keep furnace loads and craft grids safe
-						try { j.survival.supply(item, ask); }
-						catch (RuntimeException ex) { BlueprintMod.LOG.warn("workflow harvest {} threw", actionItem, ex); }
+						j.survival.supply(item, ask);
 						if (j.count(item) <= was) {
 							if (++stall >= 2) break;
 							j.gather.lookAround(null, false);

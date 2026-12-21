@@ -215,7 +215,8 @@ public final class WorkflowPlugins {
 			boolean ok = BlueprintMod.printer.errand(null, j -> {
 				if (j.home == null) j.home = j.feet();
 				try { String r = body.run(new ActionsImpl(j)); lastResult = r == null ? "ok" : r; return lastResult; }
-				catch (Throwable t) { BlueprintMod.LOG.warn("plugin {} errand {}", id, kind, t); lastResult = "error: " + t; return lastResult; }
+				catch (Printer.Stopped | Printer.Halt stop) { throw stop; }
+                catch (Throwable t) { BlueprintMod.LOG.warn("plugin {} errand {}", id, kind, t); lastResult = "error: " + t; return lastResult; }
 			});
 			if (!ok) lastResult = "not started: " + BlueprintMod.printer.status;
 			return ok;
@@ -265,8 +266,7 @@ public final class WorkflowPlugins {
 				int stall = 0;
 				for (int iter = 0; iter < 4096 && j.count(it) < totalTarget; iter++) {
 					int was = j.count(it);
-					try { j.survival.supply(it, Math.min(totalTarget, was + 64)); }
-					catch (RuntimeException ex) { BlueprintMod.LOG.warn("plugin supply {}: {}", itemId, ex.toString()); }
+					j.survival.supply(it, Math.min(totalTarget, was + 64));
 					if (j.count(it) <= was) { if (++stall >= 2) break; j.gather.lookAround(null, false); } else stall = 0;
 				}
 			} finally { j.gather.busy = false; j.gather.bulk = false; }
@@ -280,8 +280,7 @@ public final class WorkflowPlugins {
 				int stall = 0;
 				for (int iter = 0; iter < 4096 && j.count(it) < totalTarget; iter++) {
 					int was = j.count(it);
-					try { j.gather.obtain(it, Math.min(totalTarget, was + 4096), 0); }
-					catch (RuntimeException ex) { BlueprintMod.LOG.warn("plugin obtain {}: {}", itemId, ex.toString()); }
+					j.gather.obtain(it, Math.min(totalTarget, was + 4096), 0);
 					if (j.count(it) <= was) { if (++stall >= 2) break; j.gather.lookAround(null, false); } else stall = 0;
 				}
 			} finally { j.gather.busy = false; j.gather.bulk = false; }

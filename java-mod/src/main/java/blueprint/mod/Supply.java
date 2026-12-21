@@ -184,13 +184,20 @@ final class Supply {
 	}
 	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty()) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
 	/** The same request the game sends for a shift-click. */
-	boolean deposit(BlockPos c,Item i){
+	Map<Item,Integer> inspectStock(BlockPos c){
+        if(!marks.contains(c)||goOpen(c)!=null)return null;
+        try{
+            if(open==null||vanished||open.getMenu().getStateId()==0)return null;
+            return contents(open.getMenu(),rows*9);
+        }finally{if(open!=null)close();}
+    }
+    boolean deposit(BlockPos c,Item i){
   if(!marks.contains(c)||goOpen(c)!=null)return false;
   try{
    var m=open.getMenu();
    for(int slot=rows*9;slot<m.slots.size()&&open!=null;slot++){
     var stack=m.getSlot(slot).getItem();
-    if(!stack.is(i))continue;
+    if(!stack.is(i)||!ItemStack.isSameItemSameComponents(stack,new ItemStack(i)))continue;
     int had=j.count(i);shift(m,slot);j.countChanged(i,had,6);
    }
    seen.remove(c);

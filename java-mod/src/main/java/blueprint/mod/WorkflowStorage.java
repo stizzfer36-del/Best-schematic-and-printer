@@ -197,7 +197,7 @@ public final class WorkflowStorage {
 	public static String depositAll(Job j, List<BlockPos> chests, Set<String> skip, Map<String, Integer> stored) {
 		List<Item> items = new ArrayList<>();
 		for (ItemStack s : j.mc.player.getInventory().getNonEquipmentItems()) {
-			if (s.isEmpty()) continue; Item it = s.getItem(); String id = BlueprintAccounting.id(it);
+			if (s.isEmpty() || !ItemStack.isSameItemSameComponents(s,new ItemStack(s.getItem()))) continue; Item it = s.getItem(); String id = BlueprintAccounting.id(it);
 			if (items.contains(it) || skip.contains(id) || new ItemStack(it).isDamageableItem() || it == Items.TOTEM_OF_UNDYING || s.has(net.minecraft.core.component.DataComponents.FOOD)) continue;
 			// keep basic crafting stock on the player so later crafting/smelting errands do not need a chest trip
 			if (s.is(net.minecraft.tags.ItemTags.PLANKS) || s.is(net.minecraft.tags.ItemTags.LOGS) || it == Items.STICK || it == Items.COBBLESTONE || it == Items.REDSTONE || it == Items.COAL || it == Items.CHARCOAL) continue;
@@ -208,7 +208,7 @@ public final class WorkflowStorage {
 			int before = j.count(it); if (before <= 0) continue;
 			for (BlockPos c : chests) {
 				if (j.count(it) <= 0) break;
-				try { j.supply.deposit(c, it); } catch (RuntimeException e) { BlueprintMod.LOG.warn("deposit {}", e.getMessage()); }
+				j.supply.deposit(c, it);
 			}
 			int moved = before - j.count(it); if (moved > 0) { stored.merge(BlueprintAccounting.id(it), moved, Integer::sum); out.append(' ').append(BlueprintAccounting.id(it).replace("minecraft:", "")).append('x').append(moved); }
 		}
@@ -220,7 +220,7 @@ public final class WorkflowStorage {
 		StringBuilder out = new StringBuilder("withdraw:");
 		for (var e : wanted.entrySet()) {
 			Item it = BlueprintAccounting.item(e.getKey()); int before = j.count(it);
-			try { j.supply.bring(it, e.getValue()); } catch (RuntimeException ex) { BlueprintMod.LOG.warn("withdraw {}", ex.getMessage()); }
+			j.supply.bring(it, e.getValue());
 			int got = j.count(it) - before; if (got > 0) { int left = Math.max(0, stored.getOrDefault(e.getKey(), 0) - got); if (left == 0) stored.remove(e.getKey()); else stored.put(e.getKey(), left); out.append(' ').append(e.getKey().replace("minecraft:", "")).append('x').append(got); }
 		}
 		return out.toString();
