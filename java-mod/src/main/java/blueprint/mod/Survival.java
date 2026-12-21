@@ -196,7 +196,7 @@ final class Survival {
 	BlockPos station(Block block){
 		var at=j.feet();
 		for(var p:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,2,4)))
-			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||stations.contains(p)||Gather.ours.contains(p)))return p.immutable();
+			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||(stations.contains(p)||Gather.ours.contains(p))&&!Projects.fetches(p)))return p.immutable();
 		if(j.count(block.asItem())==0)return null;
 		// two steps away on the same level first; standing in a dug hollow, one level up or down, or one or three steps away
 		for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,1,3})for(Direction dir:Direction.Plane.HORIZONTAL){
@@ -222,7 +222,7 @@ final class Survival {
 		boolean carried=j.count(block.asItem())>0;
 		var c=Stations.choose(cell(j.feet()),l,p->{
 			BlockPos at=pos(p.at());
-			if(!j.level.hasChunkAt(at)||outOfReach.contains(at)||own&&!p.own())return false;
+			if(!j.level.hasChunkAt(at)||outOfReach.contains(at)||own&&(!p.own()||Projects.fetches(at)))return false; // one that the queue comes back for keeps what is in it
 			if(j.level.getBlockState(at).is(block))return true;
 			stood().gone(p.at());
 			return false;
@@ -246,7 +246,7 @@ final class Survival {
 	/** A furnace of its own. While one is cooking it stays that one. */
 	boolean stove(){
 		if(cooking!=null){furnace=cooking;return true;}
-		if(furnace!=null&&j.level.getBlockState(furnace).is(Blocks.FURNACE)&&furnace.distManhattan(j.feet())<=6&&!outOfReach.contains(furnace))return true;
+		if(furnace!=null&&j.level.getBlockState(furnace).is(Blocks.FURNACE)&&furnace.distManhattan(j.feet())<=6&&!outOfReach.contains(furnace)&&!Projects.fetches(furnace))return true;
 		furnace=workplace("furnace",Blocks.FURNACE,furnace);
 		return furnace!=null;
 	}
@@ -421,7 +421,7 @@ final class Survival {
 		recover();
 		int need=n-j.count(result);
 		if(need<=0||need>64||!stove())return false; // the furnace first: it may take the cobblestone that is to be smelted
-		Share share=share("craft"); // raw iron that somebody else holds is not smelted
+		Share share=share(who); // raw iron that somebody else holds is not smelted
 		if(!supply(raw,share.target(id(raw),need))){j.say("smelt","no "+raw);return false;}
 		return load(raw,result,n);
 	}
@@ -465,9 +465,9 @@ final class Survival {
 			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(1).getItem().isEmpty()&&!m.getSlot(1).getItem().is(fuel))click(1,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(0).getItem().isEmpty()||!m.getSlot(2).getItem().isEmpty()||!m.getSlot(1).getItem().isEmpty()&&!m.getSlot(1).getItem().is(fuel)){j.say("smelt","the furnace keeps what is in it (bag full?)");return false;}
+			emptied(furnace,"taken out");
 			need=n-j.count(result);if(need<=0)return false; // the leftovers were enough
-			emptied(furnace);
-			point=Journal.furnace(furnace,j.feet(),result,need);
+			Journal.furnace(furnace,j.feet(),result,need);
 			// fuel first (the recipe book does not put fuel in), then the recipe book puts the raw in
 			pieces=Fuel.pieces(burn.item(),need);
             int extra=Math.max(0,pieces-m.getSlot(1).getItem().getCount());
@@ -485,10 +485,15 @@ final class Survival {
 	}
 	/** The name under which Mind.reserve knows what is in this furnace. */
 	static String oven(BlockPos p){return "furnace "+cell(p);}
-	/** The load in the Journal: from before the first piece goes in until it is taken out. adopted: an earlier job loaded it. */
-	private String point="";private boolean adopted;
+	/** An earlier job loaded what is cooking. The Journal has every load from before the first piece goes in until it is taken out. */
+	private boolean adopted;
+	/** Furnaces of this job that did not open when it came back for them. */
+	private final Set<BlockPos> shut=new HashSet<>();
 	/** Whatever was loaded into this furnace is out of it. */
-	static void emptied(BlockPos f){for(var o:Journal.open(Journal.FURNACE))if(o.note("at").equals(Projects.text(f)))Journal.done(o.id(),"taken out");}
+	private void emptied(BlockPos f,String how){
+		Mind.reserve.over(oven(f));
+		for(var o:Journal.open(Journal.FURNACE))if(o.note("at").equals(Projects.text(f))&&Journal.near(o,j.mc))Journal.done(o.id(),how);
+	}
 	/** A load that an earlier job left near here, stopped or cut off before it came back for it, is the one that is cooking now. What the queue fetches itself is left alone. */
 	private boolean adopt(){
 		if(cooking!=null)return false;
@@ -498,15 +503,22 @@ final class Survival {
 			if(!Journal.near(o,j.mc)||!j.level.hasChunkAt(at)||at.distManhattan(j.feet())>48||outOfReach.contains(at)||Projects.fetches(at))continue;
 			if(!j.level.getBlockState(at).is(Blocks.FURNACE)){Journal.done(o.id(),"the furnace is gone");continue;}
 			int n=Journal.pieces(o);
-			cooking=at;cookingResult=result;cookingFor=j.count(result)+n;cookingFrom=Projects.pos(o.note("feet"));loading=0;point=o.id();adopted=true;
+			cooking=at;cookingResult=result;cookingFor=j.count(result)+n;cookingFrom=Projects.pos(o.note("feet"));loading=0;adopted=true;
 			cookingDone=j.age+Math.clamp(n*200L-(System.currentTimeMillis()-o.at())/50,0,n*200L);
 			j.say("smelt",n+" "+result+" from before in the furnace at "+at.toShortString());
 			return true;
 		}
 		return false;
 	}
-	/** Fetches such a load. True when there was one and it is out. */
-	boolean recover(){return adopt()&&(take()||cooking==null&&!adopted);}
+	/** Fetches all such loads: a big one was shared out over several furnaces. True when there was one and it is out. */
+	boolean recover(){
+		boolean any=false;
+		while(adopt()){ // each is closed in the Journal or left as out of reach
+			any|=take()||cooking==null&&!adopted;
+			if(cooking!=null)break;
+		}
+		return any;
+	}
 	/** Back at the loaded furnace: waits there only for what is still cooking (health and fire still stop the wait), then takes the result and any unsmelted rest. */
 	boolean take(){return take(false);}
 	/**
@@ -522,15 +534,22 @@ final class Survival {
 			return cooking==null;
 		}finally{cooking=null;} // it is no furnace of this job: the next load may go into another one
 	}
+	/** Seen to be gone: of a place too far away to see nobody knows. */
+	private boolean gone(BlockPos p){return j.level.hasChunkAt(p)&&!j.level.getBlockState(p).is(Blocks.FURNACE);}
 	/** strange: loaded by another job, so when it will be done is read off what lies in it. */
 	private boolean take(boolean strange){
 		if(cooking==null)return false;
 		ovens.empty();
 		Item result=cookingResult;int target=cookingFor;
-		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");Mind.reserve.over(oven(cooking));cooking=null;adopted=false;Journal.done(point,"the furnace is gone");return false;}
 		long from=j.age;int had=j.count(result);
-		if(cooking.distManhattan(j.feet())>16&&cookingFrom!=null)j.reach(cookingFrom); // gathering led away from it
-		if(!open(cooking,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+cooking.toShortString());if(adopted){outOfReach.add(cooking);cooking=null;}return false;} // one from before is no reason to smelt nothing: another job may get at it
+		if(cooking.distManhattan(j.feet())>16&&cookingFrom!=null&&!gone(cooking))j.reach(cookingFrom); // gathering led away from it
+		if(gone(cooking)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");emptied(cooking,"the furnace is gone");cooking=null;adopted=false;return false;}
+		if(!open(cooking,FurnaceMenu.class)){
+			j.say("smelt","cannot open the furnace at "+cooking.toShortString());
+			// one from before, or one that stays shut, is no reason to smelt nothing: it is still in the Journal, and another job may get at it
+			if(!strange&&(adopted||!shut.add(cooking))){outOfReach.add(cooking);cooking=null;}
+			return false;
+		}
 		try{
 			var m=j.mc.player.containerMenu;int need=target-j.count(result);
 			if(strange)cookingDone=j.age+m.getSlot(0).getItem().getCount()*200L;
@@ -539,14 +558,19 @@ final class Survival {
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
 				int in=m.getSlot(0).getItem().getCount();
 				if(in!=left){left=in;since=j.age;}
-				if(strange&&j.age-since>300)break; // it does not burn any more
+				if((strange||adopted)&&j.age-since>300)break; // it does not burn any more
 				if(m.getSlot(2).getItem().getCount()>=need||m.getSlot(0).getItem().isEmpty())break; // all there, or nothing left to smelt
 				j.tick();
 			}
-			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
+			if(!m.getSlot(2).getItem().isEmpty())click(2,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE); // what is left unsmelted goes back to the bag
+			if(!m.getSlot(2).getItem().isEmpty()||!m.getSlot(0).getItem().isEmpty()){ // not forgotten: it is fetched when there is room
+				j.say("smelt","the bag is full: the rest stays in the furnace at "+cooking.toShortString());
+				if(adopted){outOfReach.add(cooking);cooking=null;}
+				return false;
+			}
 			if(!strange)Mind.events.fire(blueprint.mod.core.run.Events.Type.FURNACE_DONE,j.age,id(result),cell(cooking).toString(),j.count(result)-had);
-			Mind.reserve.over(oven(cooking));emptied(cooking);cooking=null;adopted=false;
+			shut.remove(cooking);emptied(cooking,"taken out");cooking=null;adopted=false;
 		}finally{close();}
 		boolean ok=j.until(()->j.count(result)>=target,5);
 		if(!strange)new Mind.Run("smelt",id(result),from-loading).end(ok,j.count(result)-had,0,j.age); // only the time it was busy with the furnace, not what it did meanwhile
@@ -574,7 +598,7 @@ final class Survival {
 			int need=n-j.count(result);
 			if(need<=Bank.FEW||!stove())return 0; // the furnace first: it may take the cobblestone that is to be smelted
 			if(!has){
-				Share share=share("craft");
+				Share share=share(who);
 				int free=share.free(id(raw),j.count(raw)),room=(int)j.bag().stream().filter(ItemStack::isEmpty).count();
 				int want=Math.max(Math.min(need,64),Math.min(Math.min(need,free+stored(raw)),free+64*Math.max(0,room-8))); // a stack is gathered, more is only brought from the chests
 				if(!supply(raw,share.target(id(raw),want))){j.say("smelt","no "+raw);return -1;}
@@ -632,7 +656,7 @@ final class Survival {
 		/** Stands and does not burn: another job may have loaded it. */
 		private boolean idle(BlockPos p){
 			BlockState s=j.level.getBlockState(p);
-			return s.is(Blocks.FURNACE)&&s.getLightEmission()==0;
+			return s.is(Blocks.FURNACE)&&s.getLightEmission()==0&&!Projects.fetches(p);
 		}
 		/** One more, set down on top of one that stands or beside it, so that all are filled from the same spot and no way is closed. left: how many are still to come, they are made together. Null: none can be had. */
 		private BlockPos another(List<BlockPos> by,BlockPos back,int left){
@@ -735,6 +759,12 @@ final class Survival {
 	// ---- making things ----
 	private int deep;
 	private String who="craft";
+	/** Work for somebody who has things on hold under a name of its own: they are there for it. */
+	<T> T as(String me,java.util.function.Supplier<T> work){
+		String was=who;
+		who=me;
+		try{return work.get();}finally{who=was;}
+	}
 	/** Items that could not be got a moment ago: another ingredient is taken when there is one. */
 	private final Set<String> dry=new HashSet<>();
 	private Map<Item,Integer> seenLogs;
@@ -1031,7 +1061,7 @@ final class Survival {
 	/** The furnace is not waited for here, and not walked to across the country. */
 	private boolean emptyOven(){
 		if(j.age-triedOven>=600)adopt();
-		if(cooking==null||j.age<cookingDone||j.age-triedOven<600||cooking.distManhattan(j.feet())>48)return false;
+		if(cooking==null||j.age<cookingDone||j.age-triedOven<600||cooking.distManhattan(j.feet())>48||j.find(x->x.is(cookingResult)&&x.getCount()<x.getMaxStackSize())<0&&j.supply.free()==0)return false; // with a full bag the way is for nothing
 		triedOven=j.age;
 		BlockPos at=j.feet();
 		boolean ok=take();
