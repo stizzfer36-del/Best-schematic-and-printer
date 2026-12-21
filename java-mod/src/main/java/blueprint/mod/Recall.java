@@ -17,7 +17,6 @@ final class Recall {
 	private Recall() {}
 	private static WorldMemory memory = new WorldMemory(null);
 	private static Path at;
-	private static long savedAt;
 	/** The memory of the world the character is in now. */
 	static WorldMemory memory() {
 		Path here = Mind.here;
@@ -59,11 +58,12 @@ final class Recall {
 	private static int sawAt = -1;
 	private static Object sawLevel;
 	/** Every few ticks of any job: what is new since the last time goes into the memory. Costs nothing while nothing new was seen. */
-	static void survey(Printer.Job j) {
+	static void survey(Printer.Job j) { survey(j, false); }
+	static void survey(Printer.Job j, boolean atOnce) {
 		boolean night = j.level.isDarkOutside();
 		if (dark && !night) dawn = System.nanoTime();
 		dark = night;
-		if (j.age % 100 != 0) return;
+		if (!atOnce && j.age % 100 != 0) return;
 		animals(j);
 		int stamp = j.sight.stamp(Recall::worth);
 		if (sawLevel == j.level && stamp == sawAt && Objects.equals(at, Mind.here)) return;
@@ -82,7 +82,6 @@ final class Recall {
 			count.merge(k, n, Integer::sum);
 		});
 		some.forEach((k, l) -> m.see(w, k.substring(0, k.indexOf('|')), l, count.get(k), now));
-		if (now - savedAt > 60_000) { savedAt = now; save(); }
 	}
 	private static void animals(Printer.Job j) {
 		var p = j.mc.player;

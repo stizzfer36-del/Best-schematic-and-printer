@@ -228,7 +228,7 @@ final class Miner {
 		int i = 0;
 		for (int guard = 0; i < path.size() - 1 && guard < path.size() * 3; guard++) {
 			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) return off("off the way at " + me.toShortString()); i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
-			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k), next(path, k)); if (ok && onWay.now() != null) finishCut(onWay.now()); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
+			if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k), next(path, k)); BlockPos begun = onWay.held(); if (begun != null) finishCut(begun); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
 			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 3; light();
 			while (far < most && i + far + 1 < path.size() && Shaft.way(path.get(i + far), path.get(i + far + 1)) == d && path.get(i + far + 1).getY() - path.get(i + far).getY() == dy) far++;
 			LinkedHashSet<BlockPos> need = new LinkedHashSet<>(); for (int m = i; m < i + far; m++) { need.addAll(Shaft.cells(path.get(m), path.get(m + 1))); if (m + 2 < path.size() && path.get(m + 2).getY() > path.get(m + 1).getY()) need.add(path.get(m + 1).above(2)); }

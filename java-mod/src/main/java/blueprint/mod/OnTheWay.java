@@ -30,11 +30,11 @@ final class OnTheWay {
 	int broken;
 	OnTheWay(Printer.Job j) { this.j = j; }
 
-	/** What is under the crosshair and being broken now, or null. */
-	BlockPos now() { return now; }
+	/** After a walk: the block it had begun and not finished, with the button still down on it. Asked once; null when there is none. */
+	BlockPos held() { BlockPos b = now; now = null; return b; }
 	/**
 	 * Walks there like Job.walk and breaks what it can on the way. may: asked again in every tick, before the button is down. gone: told about each block that is gone, with what it was.
-	 * After it the button may still be down, on now(): the caller goes on with exactly that block, or lets go.
+	 * After it the button may still be down, on held(): the caller goes on with exactly that block, or lets go.
 	 */
 	boolean walk(BlockPos to, Planner.Flood f, List<BlockPos> blocks, Predicate<BlockPos> allowed, BiConsumer<BlockPos, BlockState> done) {
 		List<BlockPos> path = f.path(to);

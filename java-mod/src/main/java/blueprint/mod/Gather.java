@@ -116,7 +116,7 @@ final class Gather {
 		if(far>3)timed.end(ok,ok?far:0,0,j.age);
 		if(!ok)Mind.events.fire(Events.Type.PATH_BLOCKED,j.age,"walk",Recall.at(p),far);
 		taken(had);
-		pendingDrops.removeIf(q->!j.pending(q)&&items(q).isEmpty());
+		pendingDrops.removeIf(this::fetched);
 		return ok;
 	}
 	private boolean hiding;
@@ -145,6 +145,10 @@ final class Gather {
 	}
 	/** Drops of the blocks it broke that lie round this place. */
 	List<net.minecraft.world.entity.item.ItemEntity> items(BlockPos p){return j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(p).expandTowards(0,-5,0).inflate(2),e->e.isAlive());}
+	/** When each block broke: its drop may show some ticks later. */
+	private final Map<BlockPos,Long> fell=new HashMap<>();
+	/** Nothing lies round this broken block any more, and nothing is still to come. */
+	boolean fetched(BlockPos p){return j.age-fell.getOrDefault(p,-99L)>10&&!j.pending(p)&&items(p).isEmpty();}
 	/** The same way with small bends past drops that lie near it, so that they are picked up in passing. The view stays free for the work. */
 	Planner.Flood past(BlockPos to,Planner.Flood f,Collection<BlockPos> broken,java.util.function.Predicate<BlockPos> ok){
 		if(broken.isEmpty())return f;
@@ -170,6 +174,7 @@ final class Gather {
 	void taken(Map<Item,Integer> had){for(var e:bagNow().entrySet()){int n=e.getValue()-had.getOrDefault(e.getKey(),0);if(n>0)Mind.events.fire(Events.Type.DROP_TAKEN,j.age,Recall.id(e.getKey()),Recall.at(j.feet()),n);}}
 	/** A block that the character broke and that was seen gone: for the log, for the listeners and for the memory of this world. */
 	void broke(BlockPos p,BlockState was){
+		if(fell.size()>400)fell.values().removeIf(t->j.age-t>200);fell.put(p.immutable(),j.age);
 		String id=Recall.id(was);Mind.events.fire(Events.Type.BLOCK_BROKEN,j.age,id,Recall.at(p),1);Recall.took(j,p,was);
 		var o=new com.google.gson.JsonObject();var me=j.mc.player;o.addProperty("broke",Recall.at(p));o.addProperty("id",id);o.addProperty("x",me.getX());o.addProperty("y",me.getY());o.addProperty("z",me.getZ());o.addProperty("yaw",me.getYRot());o.addProperty("pitch",me.getXRot());j.chose(o);
 	}
@@ -254,7 +259,12 @@ final class Gather {
  private final List<BlockPos> pendingDrops=new ArrayList<>();
  private void flushDrops(){
   if(pendingDrops.isEmpty())return;
-  j.release(j.mc.options.keyAttack);var had=bagNow();
+  j.release(j.mc.options.keyAttack);var had=bagNow();flushing=true;
+  try{flushDrops1();}finally{flushing=false;pendingDrops.clear();}
+  taken(had);
+ }
+ private boolean flushing;
+ private void flushDrops1(){
   dropped(pendingDrops.getLast(),10);
   while(!pendingDrops.isEmpty()){
    var me=j.feet();
@@ -263,7 +273,6 @@ final class Gather {
    if(!items(p).isEmpty()&&!collect(p))
     j.say("drop not recovered",p.toShortString());
   }
-  pendingDrops.clear();taken(had);
  }
  private int runGroups(List<BlockPos> candidates,Item need,int amount,boolean quarry){
   if(candidates.isEmpty()||patch&&!quarry)return 0;
@@ -277,8 +286,8 @@ final class Gather {
   }
   int[] count={0};
   var planner=new HarvestPlan(this);
-  boolean chop=need!=null&&new ItemStack(need).is(ItemTags.LOGS);int had=need==null?0:j.count(need);
-  var timed=Mind.begin(chop?"chop":need!=null&&!candidates.isEmpty()&&stone.contains(j.level.getBlockState(candidates.getFirst()).getBlock().asItem())?"mine":"dig",need==null?"quarry":Recall.id(need),j.age);
+  int had=need==null?0:j.count(need);
+  var timed=Mind.begin(skill(need),need==null?"quarry":Recall.id(need),j.age);
   // broken while the feet are still on the way: exactly the blocks of this job, with the same checks, and only when lava behind them could be shut out
   java.util.function.Predicate<BlockPos> may=p->{
    if(!todo.contains(p)||planner.kept(p)||!safe(p)||!quarry&&(drop(j.level.getBlockState(p))!=need||j.count(need)+lying(need)>=amount)||quarry&&!insideMarked(p)||j.mc.player.getHealth()<=8)return false;
@@ -288,7 +297,7 @@ final class Gather {
   };
   java.util.function.BiConsumer<BlockPos,BlockState> gone=(p,was)->{todo.remove(p);pendingDrops.add(p);count[0]++;broke(p,was);};
   try{
-   while(!todo.isEmpty()&&(quarry||j.count(need)+lying(need)<amount)){
+   while(!todo.isEmpty()&&(quarry||!enough(need,amount))){
     if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty)||home()!=null&&turnBack(home())!=null)break;
     var nearby=new ArrayList<>(todo);
     if(quarry){
@@ -299,7 +308,7 @@ final class Gather {
     int left=quarry?0:amount-j.count(need)-lying(need);
     var group=planner.choose(nearby,quarry?5:left,quarry?HarvestPlan.COUNTS:left);
     if(group==null)break;
-    var order=new ArrayList<>(group.order());
+    var order=new ArrayList<>(group.order());int before=count[0];
     if(group.route()!=null){
      // the drops of a section are fetched before it is left; on a short step they are picked up in passing
      if(!pendingDrops.isEmpty()&&leaves(group.stand(),quarry)){flushDrops();continue;}
@@ -307,16 +316,15 @@ final class Gather {
      var work=new ArrayList<>(order);for(BlockPos p:nearby)if(work.size()<24&&!work.contains(p))work.add(p);
      approaching=order.getFirst();
      try{if(!walk(group.stand(),group.route(),work,may,gone))break;}finally{approaching=null;}
-     var held=j.miner.onWay.now();if(held!=null){order.remove(held);order.addFirst(held);} // begun on the way: the button is still down on it
+     var held=j.miner.onWay.held();if(held!=null){order.remove(held);order.addFirst(held);} // begun on the way: the button is still down on it
     }
-    int before=count[0];
     batching=true;
     try{
      for(int i=0;i<order.size();i++){
       var p=order.get(i);var state=j.level.getBlockState(p);
       if(state.isAir()){todo.remove(p);continue;}
       if(!safe(p)||!quarry&&drop(state)!=need||quarry&&!insideMarked(p))break;
-      if(!quarry&&j.count(need)+lying(need)>=amount||j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=6)break;
+      if(!quarry&&enough(need,amount)||j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=6)break;
       if(Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())==null)break;
       following=i+1<order.size()?order.get(i+1):null;
       if(!dig(p,quarry))break;
@@ -337,9 +345,19 @@ final class Gather {
   return count[0];
  }
  private int stuck;
+ /** Under which name the time for it is measured. */
+ private static String skill(Item need){return need==null?"dig":new ItemStack(need).is(ItemTags.LOGS)?"chop":Ore.of(need)!=null||stone.contains(need)?"mine":"dig";}
  /** The order the marked quarry is emptied in, for as long as clear() runs. */
  private Lanes lanes;
  private BlockPos home(){return j.home;}
+ /** In the bag and on the ground together. The drop of the last block is waited for when it may be the one that is missing. */
+ private boolean enough(Item need,int amount){
+  if(j.count(need)+lying(need)>=amount)return true;
+  if(pendingDrops.isEmpty())return false;
+  pendingDrops.removeIf(this::fetched);
+  if(pendingDrops.isEmpty()||j.count(need)+pendingDrops.size()<amount)return false;
+  j.release(j.mc.options.keyAttack);dropped(pendingDrops.getLast(),10);return j.count(need)+lying1(need)>=amount; // nothing is broken while it only waits
+ }
  /** Of this item, how many lie where it broke something and has not been yet. */
  private int lying(Item need){
   if(need==null||pendingDrops.isEmpty())return 0;
@@ -442,7 +460,7 @@ final class Gather {
 		try{return collect1(p);}finally{Planner.seen=was;}
 	}
 	private boolean collect1(BlockPos p){
-		if(!batching&&pendingDrops.isEmpty()){var had=bagNow();boolean ok=collect2(p);taken(had);return ok;}
+		if(!flushing){var had=bagNow();boolean ok=collect2(p);taken(had);return ok;}
 		return collect2(p); // whoever fetches several tells of them at the end
 	}
 	private boolean collect2(BlockPos p){
@@ -562,17 +580,20 @@ final class Gather {
 		if(ore!=null)return mine(ore);
 		busy=true;var seen=Planner.seen;Planner.seen=j.sight::knows;roam=true;
 		try{
-			int minimum=Math.max(1,j.shortBy);
-			if(j.survival.active){
-				int batch=Math.max(minimum,Math.min(16,j.survival.missing(j.shortOf)));
-				j.survival.supply(j.shortOf,batch);
-			}
-			if(j.count(j.shortOf)<minimum){
-				var also=alsoShort(); // what else is short and lies on the way comes along
-				if(also.isEmpty()?!obtain(j.shortOf,minimum,0):!obtainAll(Map.of(j.shortOf,minimum),also).isEmpty())return false;
-			}
-			j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));return true;
+			boolean ok=fetchHere(Math.max(1,j.shortBy));
+			if(trail!=null&&flat(j.feet(),Recall.pos(trail.home()))>32)backHome(); // a trip to a known place ends where the build is
+			if(ok){j.shortOf=null;j.shortBy=0;j.pr().problems.removeIf(s->s.startsWith("stairs need"));}
+			return ok;
 		}finally{busy=false;Planner.seen=seen;roam=false;}
+	}
+	private boolean fetchHere(int minimum){
+		if(j.survival.active){
+			int batch=Math.max(minimum,Math.min(16,j.survival.missing(j.shortOf)));
+			j.survival.supply(j.shortOf,batch);
+		}
+		if(j.count(j.shortOf)>=minimum)return true;
+		var also=alsoShort(); // what else is short and lies on the way comes along
+		return also.isEmpty()?obtain(j.shortOf,minimum,0):obtainAll(Map.of(j.shortOf,minimum),also).isEmpty();
 	}
 	/** Ore for the build: the miner goes for it from here and comes back to this spot. */
 	private boolean mine(Ore ore){
@@ -622,7 +643,7 @@ final class Gather {
 			for(int hop=0,stuck=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=6){there=true;return "";}
-				String stop=turnBack(home);if(stop!=null)return stop;
+				String stop=turnBack(home);if(stop!=null){backHome();return stop;}
 				if(night()&&!shelter())return "it is dark outside and there is no shelter";
 				var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
@@ -703,7 +724,7 @@ final class Gather {
 		var m=Recall.memory();String w=Recall.world(j);
 		for(var p:m.near(w,Recall.id(need),Recall.cell(j.feet()),200,6)){
 			BlockPos at=Recall.pos(p.where());
-			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=4||!triedPlaces.add(at))continue;
+			if(flat(at,j.feet())<=16||at.getY()<j.feet().getY()-12||m.dangerNear(w,p.where(),12,System.currentTimeMillis())>=2||!triedPlaces.add(at))continue;
 			j.say("seen before",Recall.id(need)+" at "+at.toShortString()+", "+p.n()+" there");
 			String no=journey(at,8);
 			if(!no.isEmpty()){j.say("not reached",no);continue;}
@@ -720,9 +741,10 @@ final class Gather {
 		Map<String,Item> items=new HashMap<>();Map<String,Integer> a=new TreeMap<>(),b=new TreeMap<>();
 		must.forEach((i,n)->{items.put(Recall.id(i),i);if(n>j.count(i))a.put(Recall.id(i),n-j.count(i));});
 		also.forEach((i,n)->{items.put(Recall.id(i),i);if(n>j.count(i)&&!must.containsKey(i))b.put(Recall.id(i),n-j.count(i));});
+		if(!ready()){lookAround();Recall.survey(j,true);} // what lies right here counts too
 		BlockPos start=j.feet(),home=j.home==null?start:j.home;String w=Recall.world(j);var m=Recall.memory();List<TripPlan.Place> places=new ArrayList<>();
-		if(!ready())for(String k:items.keySet())for(var p:m.near(w,k,Recall.cell(start),200,8))if(p.where().y()>=start.getY()-12&&m.dangerNear(w,p.where(),12,System.currentTimeMillis())<4)places.add(new TripPlan.Place(k,p.where(),p.n()));
-		var trip=TripPlan.plan(a,b,places,Recall.cell(start),Recall.cell(home),pace(),k->Mind.meter.seconds("mine",k,1,3),Math.min(600,Math.max(60,Recall.daylight(j))),6);
+		if(!ready())for(String k:items.keySet())for(var p:m.near(w,k,Recall.cell(start),200,8))if(p.where().y()>=start.getY()-12&&m.dangerNear(w,p.where(),12,System.currentTimeMillis())<2)places.add(new TripPlan.Place(k,p.where(),p.n()));
+		var trip=TripPlan.plan(a,b,places,Recall.cell(start),Recall.cell(home),pace(),k->Mind.meter.seconds(skill(items.get(k)),k,1,3),Math.min(600,Math.max(60,Recall.daylight(j))),6);
 		if(!trip.stops().isEmpty())j.say("one trip",trip.stops().size()+" stops, about "+Math.round(trip.seconds())+" s: "+trip.stops().stream().map(t->t.at()+" "+t.take()).toList());
 		for(var stop:trip.stops()){
 			if(j.bag().stream().noneMatch(ItemStack::isEmpty)||turnBack(home)!=null)break;

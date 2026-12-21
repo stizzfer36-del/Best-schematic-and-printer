@@ -228,9 +228,9 @@ final class Excavate {
 					if (way == null) { bad.add(s.at()); idle++; continue; }
 					List<BlockPos> near = creative ? List.of() : work.stream().filter(p -> p.distSqr(s.at()) <= 49 && !k.contains(p)).sorted(Comparator.comparingInt(p -> lanes.step(Recall.cell(p)))).limit(24).toList();
 					if (!near.isEmpty()) j.gather.ready(near.getFirst()); var had = j.gather.bagNow();
-					boolean there = j.miner.onWay.walk(s.at(), way, near, p -> onTheWay(p, k), this::went); j.gather.taken(had); pending.removeIf(p -> !j.pending(p) && j.gather.items(p).isEmpty());
+					boolean there = j.miner.onWay.walk(s.at(), way, near, p -> onTheWay(p, k), this::went); j.gather.taken(had); pending.removeIf(j.gather::fetched);
 					if (!there) { Mind.events.fire(Events.Type.PATH_BLOCKED, j.age, "excavate", Recall.at(s.at()), 0); bad.add(s.at()); idle++; continue; }
-					BlockPos held = j.miner.onWay.now(); if (held != null) cut(held); else { j.releaseAll(); j.stopped(2); } // begun on the way: the button stays down
+					BlockPos held = j.miner.onWay.held(); if (held != null) cut(held); else { j.releaseAll(); j.stopped(2); } // begun on the way: the button stays down
 				}
 				int n = atStance(home, s.at());
 				if (n == 0) { bad.add(s.at()); idle++; } else { idle = 0; bad.clear(); }
@@ -290,7 +290,7 @@ final class Excavate {
 	}
 	/** The drops of the last blocks, nearest first, with Gather's own pick-up walk. */
 	private void flush() {
-		if (pending.isEmpty() || j.dead) return; var had = j.gather.bagNow(); j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10);
+		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10);
 		while(!pending.isEmpty()){
             BlockPos me=j.feet();
             BlockPos p=Collections.min(pending,Comparator.comparingDouble(q->q.distSqr(me)));
@@ -298,6 +298,6 @@ final class Excavate {
 			AABB area = new AABB(p).expandTowards(0, -5, 0).inflate(2);
 			if (!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area, e -> e.isAlive()).isEmpty() && !j.gather.collect(p)) lost++;
 		}
-		pending.clear(); j.gather.taken(had);
+		pending.clear();
 	}
 }
