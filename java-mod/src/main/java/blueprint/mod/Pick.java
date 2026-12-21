@@ -51,10 +51,12 @@ final class Pick {
 		var l = j.bag(); int best = -1; double top = 1e9; boolean rich = Ore.of(b) != null; 
 		for (int i = 0; i < l.size(); i++) {
 			ItemStack t = l.get(i); if(!Tasks.allowed(t))continue; boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) && !(spend && t.getMaxDamage() - t.getDamageValue() > 2) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
-			double v = ticks(t, b) - (rich ? 1000 * level(t, Enchantments.FORTUNE) : 0) + (t.isDamageableItem() ? 0 : .5) + (i == j.mc.player.getInventory().getSelectedSlot() ? -.2 : 0); if (v < top) { top = v; best = i; }
+			double v = ticks(t, b) + Mend.spare(t) + (Care.worn(t) && Mend.dear(t) ? 5000 : 0) /* a worn enchanted tool only when nothing else gets it home */ - (rich ? 1000 * level(t, Enchantments.FORTUNE) : 0) + (t.isDamageableItem() ? 0 : .5) + (i == j.mc.player.getInventory().getSelectedSlot() ? -.2 : 0); if (v < top) { top = v; best = i; }
 		}
 		return best;
 	}
+	/** None of the tools for this block is good any more: two worn plain ones joined, when there are two. */
+	boolean mend(BlockState b) { if (!Mend.instead(j, t -> Tasks.allowed(t) && t.isCorrectToolForDrops(b), 1, null, Double.POSITIVE_INFINITY)) return false; forget(); return tool(b) >= 0; }
 	/** Blocks of rock the pickaxes in the bag are still good for. Some are kept for the way home. */
 	int left() { int n = 0; BlockState d = Blocks.DEEPSLATE.defaultBlockState(); for (ItemStack t : j.bag()) if (t.is(ItemTags.PICKAXES) && !Care.worn(t) && t.isCorrectToolForDrops(d)) n += t.isDamageableItem() ? t.getMaxDamage() - t.getDamageValue() : 9999; return n; }
 	private final Map<Block, Integer> cost = new IdentityHashMap<>(); private long costAt = -999;

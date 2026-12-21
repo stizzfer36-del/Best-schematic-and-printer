@@ -324,6 +324,11 @@ final class Supply {
 		if (!any()) return false; Map<Item, Integer> stays = new LinkedHashMap<>(); surplus(hold).forEach((i, n) -> stays.put(i, j.count(i) - n)); if (stays.isEmpty() || !over(stays)) return false;
 		List<BlockPos> near = new ArrayList<>(marks); near.removeIf(c -> !usable(c) || c.distManhattan(j.feet()) > most); return !near.isEmpty() && store(stays, near) > 0;
 	}
+	/** Would dropOff put something away here, as far as is known? */
+	boolean takes(BlockPos home, int most, Set<Item> hold) {
+		if (!any()) return false; Map<Item, Integer> stays = new LinkedHashMap<>(); surplus(hold).forEach((i, n) -> stays.put(i, j.count(i) - n));
+		return !stays.isEmpty() && over(stays) && marks.stream().anyMatch(c -> usable(c) && c.distManhattan(home) <= most);
+	}
 	/** Drops beside the way back that the build or a plan can use are picked up. */
 	private void onTheWay() {
 		if (!j.survival.active || j.home == null || free() == 0) return; Map<Item, Integer> need = stillNeeded(); List<Haul.Drop> l = new ArrayList<>(); Map<String, Integer> room = new HashMap<>();
