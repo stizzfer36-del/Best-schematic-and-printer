@@ -292,7 +292,7 @@ final class Survival {
 			}
 			if(grid&&tries>0&&m.getSlot(slot).getItem().is(it))return true;
 			int from=-1;
-			for(int i=m.slots.size()-36;i<m.slots.size()&&from<0;i++)if(m.getSlot(i).getItem().is(it))from=i;
+			for(int i=m.slots.size()-36;i<m.slots.size()&&from<0;i++)if(m.getSlot(i).getItem().is(it)&&ApiKit.plain(m.getSlot(i).getItem()))from=i;
 			if(from<0)return false;
 			click(from,0,ContainerInput.PICKUP);click(slot,1,ContainerInput.PICKUP);
 			if(!m.getCarried().isEmpty())click(from,0,ContainerInput.PICKUP);
@@ -351,7 +351,7 @@ final class Survival {
         if(amount<0||!menu.getCarried().isEmpty())return false;
         for(int k=menu.slots.size()-36;k<menu.slots.size()&&amount>0;k++){
             var source=menu.getSlot(k).getItem();
-            if(!source.is(item))continue;
+            if(!source.is(item)||!ApiKit.plain(source))continue;
             var dest=menu.getSlot(slot);
             if(!dest.mayPlace(source)||!dest.getItem().isEmpty()&&!ItemStack.isSameItemSameComponents(dest.getItem(),source))continue;
             int count=source.getCount(),move=Math.min(count,amount);

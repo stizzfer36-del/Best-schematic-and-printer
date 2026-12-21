@@ -51,8 +51,14 @@ final class ShopHands implements Hands {
 		if (s.isEnchanted() || !s.getOrDefault(DataComponents.STORED_ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).isEmpty()) odd.add("enchanted"); if (s.isDamaged()) odd.add("damaged");
 		if (s.has(DataComponents.CUSTOM_NAME)) odd.add(View.Stack.NAMED);
 		// whatever else differs from a new one: filled boxes, potions, another model, written books
-		for (TypedDataComponent<?> c : s.getComponents()) if (!LOOKS.contains(c.type()) && !c.type().equals(DataComponents.ENCHANTMENTS) && !c.type().equals(DataComponents.STORED_ENCHANTMENTS) && !c.type().equals(DataComponents.DAMAGE) && !Objects.equals(c.value(), plain.get(c.type()))) odd.add("other " + BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(c.type()).getPath().replace('_', ' '));
+		for (String p : parts(s, plain).keySet()) odd.add("other " + p.replace('_', ' '));
 		lore(s, lore); return new View.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), s.getMaxStackSize(), plain.getHoverName().getString(), s.getHoverName().getString(), lore, odd);
+	}
+	/** What differs from a plain new one besides name, lore, server data, enchantments and wear: the part's name with its value as text. */
+	static Map<String, String> parts(ItemStack s, ItemStack plain) {
+		Map<String, String> m = new LinkedHashMap<>();
+		for (TypedDataComponent<?> c : s.getComponents()) if (!LOOKS.contains(c.type()) && !c.type().equals(DataComponents.ENCHANTMENTS) && !c.type().equals(DataComponents.STORED_ENCHANTMENTS) && !c.type().equals(DataComponents.DAMAGE) && !Objects.equals(c.value(), plain.get(c.type()))) m.put(BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(c.type()).getPath(), String.valueOf(c.value()));
+		return m;
 	}
 	private static void lore(ItemStack s, List<String> to) { var l = s.get(DataComponents.LORE); if (l != null) for (Component c : l.lines()) to.add(c.getString()); }
 	@Override public List<View.Stack> bag() { return guessing() ? bagBefore : carried(); }

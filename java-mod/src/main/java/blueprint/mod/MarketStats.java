@@ -19,11 +19,31 @@ public final class MarketStats {
 	private record Sweep(String base, long start, long[] end, Map<Integer, JsonObject> pages) { boolean whole() { int n = pages.values().iterator().next().has("pages") ? pages.values().iterator().next().get("pages").getAsInt() : 0; return n > 0 && IntStream.rangeClosed(1, n).allMatch(pages::containsKey); } }
 	private static String s(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
 	private static String item(JsonObject o) { return s(o, "item") + (s(o, "extra").isEmpty() ? "" : " [" + s(o, "extra") + "]"); }
+	/** The key of every offer on this server's pages: a custom, worn or enchanted one is a thing of its own. Offers from before variants were written down keep the key they had. */
+	private static Map<JsonObject, String> keys(List<JsonObject> scans, String server) {
+		Map<JsonObject, Variant.Row> rows = new IdentityHashMap<>(); Map<JsonObject, String> kinds = new IdentityHashMap<>(); Map<String, Variant.House> houses = new HashMap<>();
+		for (JsonObject c : scans) {
+			if (!s(c, "server").equals(server)) continue;
+			List<JsonObject> page = new ArrayList<>(); List<List<String>> lore = new ArrayList<>();
+			for (JsonElement e : c.getAsJsonArray("items")) {
+				JsonObject o = e.getAsJsonObject(); List<String> l = new ArrayList<>();
+				if (o.has("lore")) o.getAsJsonArray("lore").forEach(x -> l.add(x.getAsString()));
+				page.add(o); lore.add(l);
+			}
+			boolean[] notes = Variant.notes(lore); Variant.House h = houses.computeIfAbsent(s(c, "kind"), k -> new Variant.House());
+			for (int i = 0; i < page.size(); i++) {
+				JsonObject o = page.get(i); boolean told = o.has("variant") && o.has("own");
+				Variant.Row r = new Variant.Row(s(o, "item"), told ? s(o, "variant") : item(o), told ? s(o, "own") : null, s(o, "name"), o.has("data") ? s(o, "data") : null, notes[i]);
+				h.see(r); rows.put(o, r); kinds.put(o, s(c, "kind"));
+			}
+		}
+		Map<JsonObject, String> m = new IdentityHashMap<>(); rows.forEach((o, r) -> m.put(o, houses.get(kinds.get(o)).key(r))); return m;
+	}
 	static double unit(JsonObject o) { double p = o.get("price").getAsDouble(); return o.get("each").getAsBoolean() ? p : p / Math.max(1, o.get("count").getAsInt()); }
 	private static double median(List<Double> l) { if (l.isEmpty()) return 0; List<Double> m = l.stream().sorted().toList(); int n = m.size(); return n % 2 == 1 ? m.get(n / 2) : (m.get(n / 2 - 1) + m.get(n / 2)) / 2; }
 
 	static MarketStats of(List<JsonObject> scans, String server) {
-		MarketStats r = new MarketStats(); List<Sweep> sweeps = new ArrayList<>(); Map<String, Sweep> now = new HashMap<>();
+		MarketStats r = new MarketStats(); List<Sweep> sweeps = new ArrayList<>(); Map<String, Sweep> now = new HashMap<>(); Map<JsonObject, String> keys = keys(scans, server);
 		for (JsonObject c : scans) {
 			if (!s(c, "server").equals(server)) continue; r.scans++; long t = c.get("t").getAsLong(); r.until = Math.max(r.until, t); int page = c.has("page") ? c.get("page").getAsInt() : 1;
 			String base = s(c, "kind") + "|" + s(c, "title").replaceAll("\\d+", "#"); Sweep w = now.get(base);
@@ -34,7 +54,7 @@ public final class MarketStats {
 		for (Sweep w : sweeps) {
 			Set<String> here = new HashSet<>(); Map<String, List<Double>> units = new HashMap<>(); boolean orders = w.base.startsWith("orders"); if (orders) { best.put(w.base, new HashMap<>()); asks.put(w.base, new HashMap<>()); }
 			for (JsonObject c : w.pages.values()) { Map<String, Integer> twin = new HashMap<>(); for (JsonElement e : c.getAsJsonArray("items")) {
-				JsonObject o = e.getAsJsonObject(); String it = item(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); double more = o.has("wanted") ? o.get("wanted").getAsDouble() - o.get("done").getAsDouble() : o.get("count").getAsDouble(); asks.get(w.base).computeIfAbsent(it, k -> new ArrayList<>()).add(new Past.Bid(o.get("price").getAsDouble(), (int) Math.min(Integer.MAX_VALUE, more))); Row q = r.rows.computeIfAbsent(it, k -> new Row()); q.label = s(o, "name"); q.seen = Math.max(q.seen, t); continue; }
+				JsonObject o = e.getAsJsonObject(); String it = keys.get(o); double u = unit(o); long t = c.get("t").getAsLong(); if (orders) { if (o.has("wanted") && o.get("done").getAsDouble() >= o.get("wanted").getAsDouble()) continue; best.get(w.base).merge(it, o.get("price").getAsDouble(), Math::max); double more = o.has("wanted") ? o.get("wanted").getAsDouble() - o.get("done").getAsDouble() : o.get("count").getAsDouble(); asks.get(w.base).computeIfAbsent(it, k -> new ArrayList<>()).add(new Past.Bid(o.get("price").getAsDouble(), (int) Math.min(Integer.MAX_VALUE, more))); Row q = r.rows.computeIfAbsent(it, k -> new Row()); q.label = s(o, "name"); q.seen = Math.max(q.seen, t); continue; }
 				units.computeIfAbsent(it, k -> new ArrayList<>()).add(u); String id = w.base + "|" + it + "|" + s(o, "who") + "|" + o.get("price") + "|" + o.get("count"); int n = twin.merge(id, 1, Integer::sum); id += "#" + n; here.add(id);
 				Listing l = r.open.computeIfAbsent(id, k -> { Listing x = new Listing(); x.first = t; x.fresh = began.contains(w.base); return x; }); l.item = it; l.label = s(o, "name"); l.who = s(o, "who"); l.unit = u; l.count = o.get("count").getAsInt(); l.last = t; if (o.has("left")) l.ends = t + o.get("left").getAsLong() * 1000;
 			} }
@@ -50,8 +70,8 @@ public final class MarketStats {
 		r.rows.forEach((k, q) -> { q.item = k; q.median = median(q.units); q.low = q.units.stream().min(Double::compare).orElse(0.0); List<Double> m = medians.getOrDefault(k, List.of()); q.before = m.size() > 1 ? median(m.subList(0, m.size() - 1)) : 0; if (times.containsKey(k)) q.hours = median(times.get(k)); });
 		return r;
 	}
-	/** What the pages say about each plain thing, for the decisions. Enchanted and filled ones are other things and stay out. */
-	Map<String, Past> past() { Map<String, Past> m = new HashMap<>(); rows.forEach((k, q) -> { if (!k.contains(" [")) m.put(k, q.past()); }); return m; }
+	/** What the pages say about each plain thing, for the decisions. Worn, enchanted, filled and custom ones are other things and stay out. */
+	Map<String, Past> past() { Map<String, Past> m = new HashMap<>(); rows.forEach((k, q) -> { if (Variant.kind(k) == Variant.Kind.PLAIN) m.put(k, q.past()); }); return m; }
 	/** Quoted, and a leading sign that a spreadsheet would run as a formula is made harmless. */
 	static String cell(Object o) { String v = o instanceof Double d ? d.isNaN() ? "" : new java.math.BigDecimal(d).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : String.valueOf(o); if (!(o instanceof Number) && !v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) v = "'" + v; return '"' + v.replace("\"", "\"\"") + '"'; }
 	private static String line(Object... o) { return Arrays.stream(o).map(MarketStats::cell).collect(Collectors.joining(",")) + "\r\n"; }
