@@ -25,6 +25,17 @@ public final class Disk {
 		if (Files.exists(file) && Files.size(file) > 0) try (var r = new java.io.RandomAccessFile(file.toFile(), "r")) { r.seek(r.length() - 1); cut = r.read() != '\n'; }
 		Files.writeString(file, (cut ? "\n" : "") + line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
 	}
+	/** A log over this size keeps only its newest whole lines. For the start of the game, while nobody writes to it. True: it was cut. */
+	public static boolean trim(Path file, long most, long keep) throws IOException {
+		if (!Files.exists(file) || Files.size(file) <= most) return false;
+		Path t = file.resolveSibling(file.getFileName() + ".tmp");
+		try (var in = java.nio.channels.FileChannel.open(file, StandardOpenOption.READ); var out = java.nio.channels.FileChannel.open(t, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+			long at = in.size() - keep; var b = java.nio.ByteBuffer.allocate(1 << 16);
+			for (boolean line = false; !line && at < in.size(); ) { b.clear(); int n = in.read(b, at); if (n <= 0) break; int i = 0; while (i < n && b.get(i) != '\n') i++; line = i < n; at += line ? i + 1 : n; }
+			while (at < in.size()) { long n = in.transferTo(at, in.size() - at, out); if (n <= 0) break; at += n; }
+		}
+		Files.move(t, file, StandardCopyOption.REPLACE_EXISTING); return true;
+	}
 	/** Every whole line; a line cut off by a crash is passed over. */
 	public static List<JsonObject> lines(Path file) throws IOException {
 		List<JsonObject> l = new ArrayList<>(); if (!Files.exists(file)) return l;

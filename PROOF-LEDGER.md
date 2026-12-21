@@ -87,6 +87,6 @@ Nothing below has run in the game. "Tested here" names the check in java-mod/src
 | Ledger, market brain (14, 15) | LedgerReserveTest, AcquireTest, EconomyTest and others in core/market | a workflow from an empty bag to a finished platform |
 | Safety on trips (25) | tests in core/run and core/plan | gathering at dusk, mining beside lava |
 
-Known gaps: orders cannot be cancelled by the mod, only flagged; a supplies job does not wait for ordered goods by itself; spawner farms and everything with animals are "cannot judge"; the camera stands still while the window is not in front; logs of prices grow without limit; an ocean is only learned as impassable by a failed walk.
+Known gaps: orders cannot be cancelled by the mod, only flagged; spawner farms and everything with animals are "cannot judge"; the camera stands still while the window is not in front; an ocean is only learned as impassable by a failed walk.
 
 Names no older code uses, for the first compile: `net.minecraft.util.context.ContextMap` (GameBook), `Level.isRaining()/isThundering()` and `Entity.isInvisible()` (ApiWorld), `Player.experienceLevel` (ApiMe), `BlockPos.asLong(int,int,int)` (Plot), `Direction.getSerializedName()` (Forecast), `BlockPos.north()/east()/west()` (Survival), `Mirror.LEFT_RIGHT`, `Rotation.values()` (Plot, ApiBlueprint), `LongOpenHashSet.size()` (Sight).
