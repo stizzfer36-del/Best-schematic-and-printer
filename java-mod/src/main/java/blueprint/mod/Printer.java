@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.plan.*;
 import blueprint.mod.core.run.Events;
+import blueprint.mod.core.run.Latency;
 import blueprint.mod.core.run.Urgency.Danger;
 import com.google.gson.*;
 import java.lang.reflect.Field;
@@ -448,6 +449,17 @@ public final class Printer {
 		RuntimeException end(String why) { return new Halt(why); }
 		void ticks(int n) { for (int i = 0; i < n; i++) tick(); }
 		/** Ticks until this is true, at most this many ticks. True when it came true. */ boolean until(java.util.function.BooleanSupplier done, int most) { for (int i = 0; i < most; i++) { if (done.getAsBoolean()) return true; tick(); } return done.getAsBoolean(); }
+		/** until() for something the server has to answer: learns from it how long this server takes, and waits as long as it is known to need. most: the wait while nothing is known; least: for a server known to be quick. */
+		boolean answer(Latency.Kind k, java.util.function.BooleanSupplier done, int most, int least) {
+			Latency l = Mind.timing.get();
+			int wait = l.wait(k, most, least);
+			for (int i = 0; i <= wait; i++) {
+				if (done.getAsBoolean()) { if (i > 0) l.answered(k, i); return true; } // true at once: nobody had to answer
+				if (i < wait) tick();
+			}
+			l.missed(k);
+			return false;
+		}
 		/** At least one tick, then until the body is crouched (or upright) as asked, at most this many ticks in all. Under a low ceiling it stays crouched: then it is the old wait. */ boolean crouched(boolean down, int most) { tick(); return until(() -> mc.player.isCrouching() == down, Math.max(0, most - 1)); }
 		/** Until no screen is open, at most ten ticks. */ boolean closed() { return until(() -> mc.gui.screen() == null, 10); }
 		/** Until the number of this item in the bag is no longer what it was, at most this many ticks. */ boolean countChanged(Item it, int before, int most) { return until(() -> count(it) != before, most); }
@@ -784,13 +796,17 @@ public final class Printer {
 			ease(); shot = null;
 		}
 		/** The server's answers, read later so that nothing waits for them: did each click become what was wanted? */
-		void settleSent() { if (!sent.isEmpty()) say("wait", "for the server's answers"); for (int i = 0; i < 80 && !sent.isEmpty(); i++) { confirm(); if (!sent.isEmpty()) tick(); } }
+		void settleSent() { if (!sent.isEmpty()) say("wait", "for the server's answers"); for (int i = 0; i < 20 + Mind.patience(Latency.Kind.PLACE, 60) && !sent.isEmpty(); i++) { confirm(); if (!sent.isEmpty()) tick(); } }
 		void confirm() {
+			if (sent.isEmpty()) return;
+			int most = Mind.patience(Latency.Kind.PLACE, 60), wet = Mind.patience(Latency.Kind.PLACE, 12);
 			for (var it = sent.entrySet().iterator(); it.hasNext(); ) {
 				var e = it.next(); BlockPos p = e.getKey(); long old = age - e.getValue().at; BlockState w = want.get(p), got = level.getBlockState(p); boolean pour = e.getValue().pour;
-				if (old < 4 || pour && !Steps.wet(got) && old < 12 || pending(p) && old < 60) continue; it.remove(); // rails and leaves settle one update later
-				if (pour && Steps.wet(got)) { filled++; built.add(p); why.remove(p); }
-				else if (!pour && !pending(p) && Steps.same(got, Steps.next(level, p, Blocks.AIR.defaultBlockState(), w)) || !pour && !pending(p) && w.getBlock() instanceof MultifaceBlock && Steps.canGrow(got, w)) { placed++; did(p); stands(p); why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+				if (old < 4 || pour && !Steps.wet(got) && old < wet || pending(p) && old < most) continue; it.remove(); // rails and leaves settle one update later
+				boolean good = pour ? Steps.wet(got) : !pending(p) && (Steps.same(got, Steps.next(level, p, Blocks.AIR.defaultBlockState(), w)) || w.getBlock() instanceof MultifaceBlock && Steps.canGrow(got, w));
+				if (!pour && !pending(p)) Mind.timing.get().kept(Latency.Kind.PLACE, good);
+				if (pour && good) { filled++; built.add(p); why.remove(p); }
+				else if (good) { placed++; did(p); stands(p); why.remove(p); tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
 				else { retries++; tries.merge(p, 1, Integer::sum); fail(p, "server", pour ? "the water did not go in" : pending(p) ? "the server did not confirm the click" : "the server made it " + got); }
 			}
 		}
@@ -1202,7 +1218,7 @@ public final class Printer {
 			clicks++; clicked(); if (want.containsKey(t)) clicked.add(t); long t0 = System.nanoTime(); if (w.getBlock() instanceof SignBlock) signed = 40;
 			atStart(); Heard.click(t); click(mc.options.keyUse);
 			int n = settle(t); while (signed > 0) tick(); BlockState got = level.getBlockState(t);
-			boolean ok = n >= 0 && Steps.same(got, w);
+			boolean ok = n >= 0 && Steps.same(got, w); if (n >= 0) Mind.timing.get().kept(Latency.Kind.PLACE, ok);
 			if (w.is(HELPER) && !ok) { until(() -> { for (BlockPos q : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(q) && level.getBlockState(q).is(HELPER)) return true; return false; }, 3); for (BlockPos c : BlockPos.betweenClosed(t.offset(-2, -2, -2), t.offset(2, 2, 2))) if (!had.contains(c) && level.getBlockState(c).is(HELPER) && temporary.add(c.immutable())) { strays.add(c.immutable()); BlueprintMod.LOG.info("temporary block landed at {} instead of {}", c.toShortString(), t.toShortString()); BlueprintMod.saveWork(); } }
 			if (ok && counts) { placed++; did(t); stands(t); }
 			if (!ok) retries++;
@@ -1354,7 +1370,7 @@ public final class Printer {
 		}
 
 		/** Ticks until the server answered for this block, or -1. A prediction on screen is not an answer. */
-		int settle(BlockPos t) { for (int n = 0; n < 60; n++) { if (n > 0 && !pending(t)) return n; tick(); } return -1; }
+		int settle(BlockPos t) { for (int n = 0, most = Mind.patience(Latency.Kind.PLACE, 60); n < most; n++) { if (n > 0 && !pending(t)) return n; tick(); } return -1; }
 		boolean pending(BlockPos p) { return Printer.pending(level, p); }
 
 		/** A new neighbour is a new chance for the blocks next to it. */
@@ -1482,7 +1498,7 @@ public final class Printer {
 				if (!ok && aloft) failedUp.add(t); if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
 			}
 			if (deck != null) { clearKept("before coming down"); comeDown(); } if (aloft) downFromHere("all done");
-			settleSent(); stopClock(); current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
+			settleSent(); stopClock(); current = null; writeNotes(); BlueprintMod.LOG.info("Printer time: {} clicks made on the move", onTheMove); BlueprintMod.LOG.info("Printer time: the server answers within: {}", Mind.timing.get().line()); BlueprintMod.LOG.info("Printer time: {} blocks waited {} ticks for the server to follow the look", headWaits, headTicks); BlueprintMod.LOG.info("Printer time: walking {} s, planning {} s, placing {} s, water {} s, choosing {} s", inWalk / 1000000000, inPlan / 1000000000, inSweep / 1000000000, inWater / 1000000000, inNext / 1000000000);
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
 		}
@@ -1842,7 +1858,7 @@ public final class Printer {
 			double err = turn(aim.yaw(), aim.pitch(), 60, .12); aimed(r -> r.getBlockPos().relative(r.getDirection()).equals(t), 3);
 			if (!(mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || !h.getBlockPos().relative(h.getDirection()).equals(t)) { retries++; record(t, w, aim, null, err, 0, "crosshair is on something else"); return fail(t, "aim", "the crosshair was blocked"); }
 			if (Steps.run(level, t, w, want).leak() != null) return fail(t, "aim", "it would run out now");
-			clicks++; long t0 = System.nanoTime(); click(mc.options.keyUse); for (int i = 0; i < 40 && (pending(t) || i < 3); i++) tick(); boolean ok = Steps.source(level.getBlockState(t)) && level.getBlockState(t).getBlock() == w.getBlock();
+			clicks++; long t0 = System.nanoTime(); click(mc.options.keyUse); for (int i = 0, most = Mind.patience(Latency.Kind.PLACE, 40); i < most && (pending(t) || i < 3); i++) tick(); boolean ok = Steps.source(level.getBlockState(t)) && level.getBlockState(t).getBlock() == w.getBlock();
 			record(t, w, aim, h, err, (System.nanoTime() - t0) / 1e6, ok ? null : "became " + level.getBlockState(t)); if (!ok) { retries++; return fail(t, "server", "the bucket did not empty here: " + level.getBlockState(t)); }
 			filled++; did(t); stands(t); why.remove(t); tries.remove(t); triedAt.remove(t); bad.remove(t); return true;
 		}

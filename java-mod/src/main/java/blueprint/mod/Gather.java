@@ -149,7 +149,7 @@ final class Gather {
 	/** When each block broke: its drop may show some ticks later. */
 	private final Map<BlockPos,Long> fell=new HashMap<>();
 	/** Nothing lies round this broken block any more, and nothing is still to come. */
-	boolean fetched(BlockPos p){return j.age-fell.getOrDefault(p,-99L)>10&&!j.pending(p)&&items(p).isEmpty();}
+	boolean fetched(BlockPos p){return j.age-fell.getOrDefault(p,-99L)>Mind.patience(Latency.Kind.BREAK,10)&&!j.pending(p)&&items(p).isEmpty();}
 	/** The same way with small bends past drops that lie near it, so that they are picked up in passing. The view stays free for the work. */
 	Planner.Flood past(BlockPos to,Planner.Flood f,Collection<BlockPos> broken,java.util.function.Predicate<BlockPos> ok){
 		if(broken.isEmpty())return f;
@@ -175,7 +175,7 @@ final class Gather {
 	void taken(Map<Item,Integer> had){for(var e:bagNow().entrySet()){int n=e.getValue()-had.getOrDefault(e.getKey(),0);if(n>0)Mind.events.fire(Events.Type.DROP_TAKEN,j.age,Recall.id(e.getKey()),Recall.at(j.feet()),n);}}
 	/** A block that the character broke and that was seen gone: for the log, for the listeners and for the memory of this world. */
 	void broke(BlockPos p,BlockState was){
-		if(fell.size()>400)fell.values().removeIf(t->j.age-t>200);fell.put(p.immutable(),j.age);
+		if(fell.size()>400)fell.values().removeIf(t->j.age-t>200);fell.put(p.immutable(),j.age);Heard.broke(p,was);
 		String id=Recall.id(was);Mind.events.fire(Events.Type.BLOCK_BROKEN,j.age,id,Recall.at(p),1);Recall.took(j,p,was);
 		var o=new com.google.gson.JsonObject();var me=j.mc.player;o.addProperty("broke",Recall.at(p));o.addProperty("id",id);o.addProperty("x",me.getX());o.addProperty("y",me.getY());o.addProperty("z",me.getZ());o.addProperty("yaw",me.getYRot());o.addProperty("pitch",me.getXRot());j.chose(o);
 	}
@@ -285,7 +285,7 @@ final class Gather {
 	}
 	/** All the bag holds, to see a pick-up. */ private int total(){int n=0;for(ItemStack x:j.bag())n+=x.getCount();return n;}
 	/** Until the server answered for the broken block and a drop lies round it, or something came into the bag, at most this many ticks. A block that drops nothing waits it out. */
-	boolean dropped(BlockPos p,int most){int had=total();AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);return j.until(()->!j.pending(p)&&(total()!=had||!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()),most);}
+	boolean dropped(BlockPos p,int most){int had=total();AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);return j.until(()->!j.pending(p)&&(total()!=had||!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()),Mind.patience(Latency.Kind.BREAK,most));}
 	/** Until every drop in this box lies on the ground, at most this many ticks. */
 	boolean landed(AABB area,int most){return j.until(()->j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()&&!e.onGround()).isEmpty(),most);}
 	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
@@ -548,7 +548,7 @@ final class Gather {
 		if(!(was.getBlock() instanceof CropBlock)||!j.level.getBlockState(p.below()).is(Blocks.FARMLAND)||!j.level.getBlockState(p).isAir())return;
 		Item seed=was.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:was.is(Blocks.CARROTS)?Items.CARROT:was.is(Blocks.POTATOES)?Items.POTATO:was.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
 		if(seed==null||j.count(seed)==0||!j.select(seed)||!aim(p.below()))return;
-		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).is(was.getBlock())&&!j.pending(p),10);
+		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).is(was.getBlock())&&!j.pending(p),Mind.patience(Latency.Kind.PLACE,10));
 		j.say("replanted",p.toShortString());
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
@@ -915,14 +915,14 @@ final class Gather {
 		int before=j.count(out);
 		for(int tries=0;tries<3;tries++){
 			if(craft1(in,out,slots,sets))return true;
-			if(!j.dead)j.until(()->j.count(out)>before,10); // the server may still be answering: count again before trying once more
+			if(!j.dead)j.until(()->j.count(out)>before,Mind.patience(Latency.Kind.SLOT,10)); // the server may still be answering: count again before trying once more
 			if(j.dead||j.count(out)>before)return j.count(out)>before;
 			if(j.find(x->x.is(in)&&x.getCount()>=slots.length)<0)return false;
 			j.say("craft again",out+" (the grid did not hold)");
 		}
 		return false;
 	}
-	private boolean waitFor(Item out,int before){return j.until(()->j.count(out)>before,20);}
+	private boolean waitFor(Item out,int before){return j.until(()->j.count(out)>before,Mind.patience(Latency.Kind.SLOT,20));}
 	boolean craft1(Item in,Item out,int[] slots){return craft1(in,out,slots,1);}
 	boolean craft1(Item in,Item out,int[] slots,int sets){
 		// The backpack has four crafting inputs. Slot 5 onward includes armour and storage.
@@ -950,7 +950,7 @@ final class Gather {
 			j.bagClick(src,0,ContainerInput.PICKUP);
 			for(int s:slots)j.bagClick(s,1,ContainerInput.PICKUP);
 			if(!m.getCarried().isEmpty())j.bagClick(src,0,ContainerInput.PICKUP);
-			if(!j.until(()->m.getSlot(0).getItem().is(out),20))return false;
+			if(!j.answer(Latency.Kind.SLOT,()->m.getSlot(0).getItem().is(out),20,20))return false;
 			j.bagClick(0,0,ContainerInput.QUICK_MOVE);
 		}finally{if(!j.dead)j.closeBag();}
 		return j.until(()->j.count(out)>before,3);

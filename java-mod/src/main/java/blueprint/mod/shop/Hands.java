@@ -33,6 +33,10 @@ public interface Hands {
 	boolean use();
 	/** Waits game ticks. */
 	void rest(int ticks);
+	/** How long to wait for an answer that is usually given this many ticks: longer where the server is known to be slow. */
+	default int patience(int most) { return most; }
+	/** Something came of the last action after so many ticks. */
+	default void answered(int ticks) { }
 	/** Into the decisions log. */
 	void note(String what, String why);
 }

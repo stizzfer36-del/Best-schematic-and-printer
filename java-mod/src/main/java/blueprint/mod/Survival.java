@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.plan.*;
+import blueprint.mod.core.run.Latency;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -264,8 +265,7 @@ final class Survival {
 		}
 		if(!g.aim(p)||j.mc.player.isCrouching())return false;
 		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
-		for(int t=0;t<40&&!owns(j.mc.gui.screen());t++)j.tick();
-		if(!owns(j.mc.gui.screen())){opening=null;return false;}
+		if(!j.answer(Latency.Kind.SCREEN,()->owns(j.mc.gui.screen()),40,20)){opening=null;return false;}
 		opened=p;j.until(()->j.mc.player.containerMenu.getStateId()!=0,6);return true; // the server has sent what lies in it
 	}
 	void close(){
@@ -310,7 +310,7 @@ final class Survival {
 		int initial=j.count(result);
 		for(int pass=0;pass<3;pass++){
 			if(attempt(result,sets,grid))return true;
-			if(j.until(()->j.count(result)>initial,12))return true; // the server may still be answering
+			if(j.until(()->j.count(result)>initial,Mind.patience(Latency.Kind.SLOT,12)))return true; // the server may still be answering
 			if(j.mc.gui.screen()!=null&&!stay||!j.mc.player.inventoryMenu.getCarried().isEmpty())break;
 		}
 		return false;
@@ -335,14 +335,13 @@ final class Survival {
 			else{
 			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
 			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!(sets>1?loadFurnace(m,grid[i],i+1,sets):put(grid[i],i+1))){j.say("craft interrupted","slot "+(i+1)+" needs "+grid[i]+", cursor "+m.getCarried());return false;}
-			for(int k=0;k<25&&!m.getSlot(0).getItem().is(result);k++)j.tick();
-			if(!m.getSlot(0).getItem().is(result)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
+			var shown=m;if(!j.answer(Latency.Kind.SLOT,()->shown.getSlot(0).getItem().is(result),25,25)){j.say("no result",m.getItems().subList(0,10).toString());return false;}
 			click(0,0,ContainerInput.QUICK_MOVE);
 			}
 			good=true;
 		}finally{picked=null;if(!stay||!good)close();}
 		// the server may answer late: wait for the result in the bag before saying it failed
-		return j.until(()->j.count(result)>before,20);
+		return j.until(()->j.count(result)>before,Mind.patience(Latency.Kind.SLOT,20));
 	}
 	/** One of these that is not worn out; a worn one does not count. */
 	boolean fresh(Item it){return j.find(i->i.is(it)&&!Care.worn(i))>=0||supply(it,j.count(it)+1);}
@@ -765,10 +764,10 @@ final class Survival {
 			}
 			j.say("recipe book",(furnace?"smelt ":"craft ")+want);
 			boolean max=sets<=0||allOfIt&&!furnace;j.input();var id=e.id();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,max);});
-			if(!j.until(()->m.getSlot(0).getItem().is(want),25)){j.say("recipe book","no answer for "+want+" (missing items, or the server refused)");return false;}
+			if(!j.answer(Latency.Kind.SLOT,()->m.getSlot(0).getItem().is(want),25,25)){j.say("recipe book","no answer for "+want+" (missing items, or the server refused)");return false;}
 			for(int k=1;k<sets&&!max;k++){ // one more set each click, each after the server's answer to the last
 				int had=inGrid(m);j.input();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,false);});
-				if(!j.until(()->inGrid(m)>had,25))break;
+				if(!j.until(()->inGrid(m)>had,Mind.patience(Latency.Kind.SLOT,25)))break;
 			}
 			return true;
 		}
@@ -786,7 +785,7 @@ final class Survival {
 		Item seed=state.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:state.is(Blocks.CARROTS)?Items.CARROT:state.is(Blocks.POTATOES)?Items.POTATO:state.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
 		if(seed==null)return false;
 		if(!g.harvest(p)||j.count(seed)==0&&!g.obtain(seed,1,0)||!j.select(seed)||!g.aim(p.below()))return false;
-		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).getBlock()==state.getBlock()&&!j.pending(p),10);
+		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).getBlock()==state.getBlock()&&!j.pending(p),Mind.patience(Latency.Kind.PLACE,10));
 		BlockState replanted=j.level.getBlockState(p);
 		look(p);
 		return replanted.getBlock()==state.getBlock()&&replanted.getBlock() instanceof CropBlock replantedCrop&&replantedCrop.getAge(replanted)==0;
@@ -896,11 +895,11 @@ final class Survival {
 					if(!Steps.till(j.level.getBlockState(soil),Blocks.FARMLAND.defaultBlockState()))return "Unsuitable soil "+soil;
 					int hoe=j.find(i->i.is(ItemTags.HOES));
 					if(hoe<0||!j.select(j.bag().get(hoe).getItem())||!g.aim(soil))return "Could not reach soil "+soil;
-					j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(soil).is(Blocks.FARMLAND)&&!j.pending(soil),8);
+					j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(soil).is(Blocks.FARMLAND)&&!j.pending(soil),Mind.patience(Latency.Kind.PLACE,8));
 					if(!j.level.getBlockState(soil).is(Blocks.FARMLAND))return "Could not till "+soil;
 				}
 				if(!j.select(Items.WHEAT_SEEDS)||!g.aim(soil))return "Could not aim at "+soil;
-				j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(bed).is(Blocks.WHEAT)&&!j.pending(bed),10);
+				j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(bed).is(Blocks.WHEAT)&&!j.pending(bed),Mind.patience(Latency.Kind.PLACE,10));
 				if(!j.level.getBlockState(bed).is(Blocks.WHEAT))return "Could not plant "+bed;
 				look(bed);
 			}

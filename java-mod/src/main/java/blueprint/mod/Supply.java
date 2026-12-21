@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.plan.*;
+import blueprint.mod.core.run.Latency;
 import java.util.*;
 import net.fabricmc.fabric.api.client.screen.v1.*;
 import net.minecraft.client.Minecraft;
@@ -363,8 +364,8 @@ final class Supply {
 			Planner.Click a = Planner.line(j.level, mc.player, c, j.feet(), mc.player.getEyePosition()); if (a == null) { last = "is hidden behind something"; continue; }
 			j.turn(a.yaw(), a.pitch(), 60, .5); j.aimed(c, 3); if (!(mc.hitResult instanceof BlockHitResult h) || !h.getBlockPos().equals(c) || mc.player.isCrouching()) { last = "is hidden behind something"; continue; }
 			at = c; rows = rows(j.level.getBlockState(c)); j.releaseAll(); vanished = false; opening = c; printer.clicks++; j.click(mc.options.keyUse);
-			for (int i = 0; i < 60 && open == null && !vanished; i++) j.tick(); opening = null; if (open == null) { if (vanished) { vanished = false; return "was taken away"; } last = "does not open"; continue; }
-			for (int i = 0; i < 30 && open != null && (open.getMenu().getStateId() == 0 || !lid(c)); i++) j.tick();
+			j.answer(Latency.Kind.SCREEN, () -> open != null || vanished, 60, 30); opening = null; if (open == null) { if (vanished) { vanished = false; return "was taken away"; } last = "does not open"; continue; }
+			for (int i = 0, most = Mind.patience(Latency.Kind.SCREEN, 30); i < most && open != null && (open.getMenu().getStateId() == 0 || !lid(c)); i++) j.tick();
 			if (open == null) { vanished = false; return "was taken away"; }
 			if (!lid(c)) { close(); return "did not open its lid"; } return null;
 		}

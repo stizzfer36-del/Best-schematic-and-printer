@@ -49,6 +49,10 @@ final class Mind {
 			try { save.to(value, at); } catch (Exception e) { BlueprintMod.LOG.warn("{} not saved: {}", file, e.toString()); }
 		}
 	}
+	/** How quickly this server answers. */
+	static final Local<Latency> timing = new Local<>("timing.json", Latency::load, Latency::save);
+	/** The wait for an answer of the server that would be "now" ticks: longer where this server is known to be slow, never more than three times. */
+	static int patience(Latency.Kind k, int now) { return timing.get().wait(k, now); }
 	/** Another world or server: its own book and memory. Called on the game thread, before any job starts there. */
 	static void enter(String id) {
 		if (id == null || id.equals(place)) return; save(); place = id; here = ROOT.resolve(id.replaceAll("[^A-Za-z0-9._-]", "_")); ledger = new Ledger(here.resolve("ledger.jsonl")); reserve = new Reserve();
