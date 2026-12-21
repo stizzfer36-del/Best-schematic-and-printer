@@ -79,7 +79,7 @@ final class Gather {
 		harvest=p;try{return dig(p,false);}finally{harvest=null;}
 	}
 	boolean safe(BlockPos p){
-		if(!j.level.hasChunkAt(p)||p.equals(j.feet().below())||j.want.containsKey(p)&&!p.equals(harvest)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
+		if(!j.level.hasChunkAt(p)||steps.contains(p)||p.equals(j.feet().below())||j.want.containsKey(p)&&!p.equals(harvest)||patched.contains(p)||j.level.getBlockEntity(p)!=null)return false;
 		var s=j.level.getBlockState(p);
 		if(!s.getFluidState().isEmpty()||s.getDestroySpeed(j.level,p)<0)return false;
 		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return true;
@@ -709,14 +709,21 @@ final class Gather {
 	boolean under(Item need){
 		if(j.miner.on||settling||ready()||!j.mc.player.onGround()||dugFor.contains(need))return false;
 		boolean asked=Tasks.active!=null&&Tasks.active.item==need;
-		if(need==Items.COBBLESTONE){dugFor.add(need);return stair(need,20);}
-		if(!asked&&need!=Items.RAW_IRON&&need!=Items.COAL)return false; // nobody goes to the bottom of the world unasked
+		if(need==Items.COBBLESTONE){if(j.miner.pick.tool(Blocks.STONE.defaultBlockState())<0||occupied(j.feet()))return false;dugFor.add(need);return stair(need,20);}
+		if(!asked&&need!=Items.RAW_IRON)return false; // nobody goes to the bottom of the world unasked
 		Ore ore=null;for(Ore o:Ore.values())if(o.drop==need)ore=o;
 		if(ore==null||j.miner.pick.tool(ore.blocks.iterator().next().defaultBlockState())<0)return false;
-		dugFor.add(need);int had=j.count(need),n=asked?Math.clamp(Tasks.active.goal-had,1,64):12;
+		int had=j.count(need),n=asked?Math.clamp(Tasks.active.goal-had,1,64):12;
 		boolean was=busy;busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
-		try{Miner.back=true;j.say("go mining",ore.key()+": none in the open here");j.say("back from mining",j.miner.runFor(ore,n));return j.count(need)>had;}
+		try{Miner.back=true;j.say("go mining",ore.key()+": none in the open here");j.say("back from mining",j.miner.runFor(ore,n));boolean got=j.count(need)>had;if(!got||!asked)dugFor.add(need);return got;} // what was asked for: trip after trip as long as they bring some
 		finally{busy=was;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
+	}
+	/** The steps of its own stairs: they stay, or there is no way up. */ private final Set<BlockPos> steps=new HashSet<>();
+	/** Somebody's building, or the place of a planned one, is close by: no hole here. */
+	private boolean occupied(BlockPos at){
+		if(j.survival.nearWant(at)||site(at))return true;
+		for(BlockPos q:BlockPos.betweenClosed(at.offset(-8,-3,-8),at.offset(8,4,8)))if(j.level.hasChunkAt(q)&&(j.level.getBlockEntity(q)!=null||madeBlock(j.level.getBlockState(q)))&&!j.survival.stations.contains(q))return true;
+		return false;
 	}
 	/** Down a stair of its own, one step at a time, until some of it is in view: under flat land there is stone a few blocks down. */
 	private boolean stair(Item need,int most){
@@ -731,7 +738,7 @@ final class Gather {
 					for(BlockPos q:cells)if(ok&&!j.level.getBlockState(q).getCollisionShape(j.level,q).isEmpty()){ok=soft(q)&&pick.cut(q);if(ok&&pick.leak(q)!=null){pick.calm(q);ok=false;}}
 					if(j.level.getBlockState(to.above(3)).getBlock() instanceof FallingBlock)j.ticks(6);
 				}
-				j.sight.touch(to.below());
+				j.sight.touch(to.below());steps.add(me.below());steps.add(to.below());
 				if(!ok||!walk(to,Planner.flood(j.level,me,me,6,null,1,j::breathe)))break;
 				if(!candidates(need,false).isEmpty())return true;
 			}
@@ -966,7 +973,7 @@ final class Gather {
 			String no=journey(at,8);
 			if(!no.isEmpty()){
 				j.say("not reached",no);
-				if(!no.startsWith("no ")&&!no.equals("too far")){triedPlaces.remove(at);return false;} // night, hunger, health: the next place would end the same way, and this one is still good
+				if(passing(no)){triedPlaces.remove(at);return false;} // night, hunger, health: the next place would end the same way, and this one is still good
 				continue;
 			}
 			lookAround(need,false);
@@ -974,6 +981,8 @@ final class Gather {
 		}
 		return false;
 	}
+	/** Night, hunger, health: the reason a journey ended lies not in the place. */
+	private static boolean passing(String no){return !no.startsWith("no ")&&!no.equals("too far")&&!no.startsWith("far enough");}
 	/** Legs into unseen ground that one errand has left. */
 	private int looks;
 	/** Not known anywhere: over ground nobody has looked at yet, where the most of it per minute is likely (Terrain). True when some of it is in view now. */
@@ -991,7 +1000,7 @@ final class Gather {
 			boolean there=flat(j.feet(),at)<=24;
 			if(!there){
 				j.say("not reached",no);
-				if(!no.startsWith("no ")&&!no.equals("too far"))return false; // night, hunger, health: not the fault of the place
+				if(passing(no))return false; // night, hunger, health: not the fault of the place
 				land.shut(w,to.at(),now);
 			}
 			lookAround(need,false);
@@ -1013,7 +1022,7 @@ final class Gather {
 			if(++ways>3)break;
 			j.say("animals seen before",p.kind()+" at "+at.toShortString());
 			String no=journey(at,8);
-			if(!no.isEmpty()){j.say("not reached",no);if(!no.startsWith("no ")&&!no.equals("too far")){triedPlaces.remove(at);return false;}continue;}
+			if(!no.isEmpty()){j.say("not reached",no);if(passing(no)){triedPlaces.remove(at);return false;}continue;}
 			if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,j.mc.player.getBoundingBox().inflate(16,6,16),j.survival::wild).isEmpty())return true;
 			m.empty(w,p.kind(),p.where());
 		}
@@ -1090,7 +1099,7 @@ final class Gather {
 			if(targets.isEmpty()&&lookAround(need,false))targets=candidates(need,false);
 			if(targets.isEmpty()&&goKnown(need))targets=candidates(need,false);
 			if(targets.isEmpty()&&goUnseen(need,amount-j.count(need)))targets=candidates(need,false);
-			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need))continue;
+			if(targets.isEmpty()&&j.survival.active&&j.survival.exploreFor(need)){if(j.count(need)>=amount)return true;continue;}
 			runGroups(targets,need,amount,false);plantBack();
    if(j.count(need)>=amount)return true;
    for(BlockPos p:targets){
@@ -1108,7 +1117,7 @@ final class Gather {
 			if(j.count(need)>=amount)return true;
 			if(turnBack(j.home,need,10)!=null)continue; // home first
 			if(before==j.count(need)){
-				if(j.survival.active&&j.survival.exploreFor(need))continue;
+				if(j.survival.active&&j.survival.exploreFor(need)){if(j.count(need)>=amount)return true;continue;}
 				break;
 			}
 			// Moving or removing a neighbour can expose a face which was previously blocked.

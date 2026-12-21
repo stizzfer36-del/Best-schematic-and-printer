@@ -78,7 +78,7 @@ final class Fight {
 	/** The same, but it is the character who began: an animal for food is no danger. */
 	private boolean hunting;
 	/** Animals it could not get to in this run. */
-	private final Set<Integer> unreached = new HashSet<>();
+	private final Map<Integer, Long> unreached = new HashMap<>();
 	boolean attacked() { return !hunting && close(); }
 	/** Mobs that would come after the character, as far as it sees them or was hit by them: for choosing a way. Also asked with fighting switched off; nothing is pressed for it. */
 	List<Hazards.Threat> threats() {
@@ -317,7 +317,7 @@ final class Fight {
 	 * not change Combat.side() or make passive mobs general enemies.
 	 */
 	boolean forage(Animal target, int maxTicks) {
-		if (busy || !j.survival.wild(target) || target.distanceTo(mc.player) > 18 || unreached.contains(target.getId())) return false;
+		if (busy || !j.survival.wild(target) || target.distanceTo(mc.player) > 18 || j.age < unreached.getOrDefault(target.getId(), 0L)) return false;
 		List<Weapon> weapons = Combat.weapons(mc.player).stream().filter(w -> !w.shoots()).toList();
 		Weapon best = weapons.stream()
 			.filter(w -> Combat.blow(mc.player, w, target, false) > 0)
@@ -341,12 +341,12 @@ final class Fight {
 			if (target.distanceTo(mc.player) > 3.5) { // round fences and ledges first
 				Planner.Flood f = Planner.flood(j.level, j.feet(), j.feet(), 24, null, 2, j::breathe); BlockPos to = null; double near = 9;
 				for (BlockPos q : f.prev.keySet()) { double d = target.distanceToSqr(q.getX() + .5, q.getY(), q.getZ() + .5); if (d < near) { near = d; to = q; } }
-				if (to == null) { unreached.add(target.getId()); j.say("hunt", "cannot get to it"); return false; }
-				follow(to, f, List.of(), 160, false);
+				if (to == null) { if (j.sight.knows(target.blockPosition())) unreached.put(target.getId(), j.age + 1200L); j.say("hunt", "cannot get to it"); return false; }
+				follow(to, f, List.of(), 160, true); if (!foes().isEmpty()) return false;
 			}
 			double closest = 99; int since = 0;
 			for (int n = 0; n < maxTicks && target.isAlive() && !j.dead; n++) {
-				double d = target.distanceTo(mc.player); if (d < closest - .3 || d < 3.2) { closest = Math.min(d, closest); since = n; } else if (n - since > 80) { unreached.add(target.getId()); break; }
+				double d = target.distanceTo(mc.player); if (d < closest - .3 || d < 3.2) { closest = Math.min(d, closest); since = n; } else if (n - since > 80) { unreached.put(target.getId(), j.age + 1200L); break; }
 				beat(plan, List.of(Combat.foe(mc.player, target)));
 			}
 			return !target.isAlive();
