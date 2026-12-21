@@ -1,6 +1,7 @@
 build/
 .gradle/
-run/
+/run/
+/java-mod/run/
 runs/
 logs/last-*
 snap-*/
