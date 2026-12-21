@@ -44,6 +44,7 @@ import net.minecraft.world.phys.AABB;
  *                                      -> the best place for the loaded blueprint, put it there, dig the ground out of its way
  *   @repair [extras]                   -> take wrong blocks out and put in what is missing; extras: also what stands in the blueprint's air
  *   @supply sort                       -> carry what is fetched often into marked chests nearer to the work, when that saves more walking than it costs
+ *   @plan start [money] | next | why | stop
  *   @farm check | parts [seconds] | trace <x y z> [x y z] | scale [item] [cost of one more] | list
  *                                      -> what the finished farm of the loaded blueprint gives, whether it moves, where items get stuck, whether one more pays
  *   @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices|resale <item_id>|places|blueprint
@@ -190,6 +191,7 @@ public final class CommandInbox {
 					else if (BlueprintMod.printer.supplies.size() < 2) reply("! supply sort: mark at least two chests first");
 					else reply(Sorting.start(true) ? "supply sort started" : "! supply sort did not start: " + BlueprintMod.printer.status);
 				}
+				case "plan" -> plan(mc, a);
 				case "site" -> { if (a.length > 1) { site(mc, a); return; } SiteCheck.Result r = SiteCheck.check(mc, BlueprintMod.placement, mc.player == null ? 0 : mc.player.blockPosition().getY()); reply("site ok=" + r.ok() + " why=" + r.why() + " originDy=" + r.originDy() + " standable=" + r.standable() + " loaded=" + r.loaded()); }
 				case "workflow" -> {
 					String sub = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "status";
@@ -233,6 +235,18 @@ public final class CommandInbox {
 		}
 	}
 	private static BlockPos place(String[] a, int i) { return a.length < i + 3 ? null : new BlockPos(Integer.parseInt(a[i]), Integer.parseInt(a[i + 1]), Integer.parseInt(a[i + 2])); }
+	/** The top planner. The money is the most it may take of the player's own. */
+	private static void plan(Minecraft mc, String[] a) {
+		String no = null;
+		switch (a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "why") {
+			case "start" -> no = Directing.start(mc, a.length > 2 ? Double.parseDouble(a[2]) : 0);
+			case "next" -> no = Directing.next(mc);
+			case "stop" -> Directing.stop(mc);
+			case "why" -> reply("plan: " + String.join(" | ", Directing.why(mc)));
+			default -> no = "usage @plan start [money] | next | why | stop";
+		}
+		if (no != null) reply("! plan: " + no);
+	}
 	private static void farm(Minecraft mc, String[] a) {
 		Placement p = BlueprintMod.placement;
 		switch (a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "") {

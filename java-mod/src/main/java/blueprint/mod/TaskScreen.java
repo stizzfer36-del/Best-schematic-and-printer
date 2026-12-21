@@ -89,10 +89,11 @@ final class TaskScreen extends Screen {
  /** Ready-made projects: pick one, see what it does or what it still needs, add it. */
  private void projects(){
   var all=Projects.Preset.values();
-  for(int i=0;i<all.length;i++){
+  for(int i=0;i<=all.length;i++){
+   if(i==all.length){btn(i%3,3,BlueprintMod.t(Directing.on(minecraft)?"plan.stop":"plan.all").getString(),true,this::plan);y+=20;break;}
    var x=all[i];
    btn(i%3,3,(x==preset?"> ":"")+x.title,true,()->preset=x);
-   if(i%3==2||i==all.length-1)y+=20;
+   if(i%3==2)y+=20;
   }
   String no=Projects.lacks(preset);
   label(preset.what,0xffc4d3dd);
@@ -110,6 +111,14 @@ final class TaskScreen extends Screen {
    }catch(NumberFormatException e){note="Use plain numbers";}
   });
   btn(2,3,"Cancel",true,()->tab=0);
+ }
+ /** Everything that leads to the loaded blueprint, one project after the other, with the money typed here as the limit. */
+ private void plan(){
+  if(Directing.on(minecraft)){Directing.stop(minecraft);note="The plan is stopped";return;}
+  try{
+   String no=Directing.start(minecraft,budget.isBlank()?0:Double.parseDouble(budget.trim().replace(",","")));
+   if(no!=null)note=no;else onClose();
+  }catch(NumberFormatException e){note="Use plain numbers";}
  }
  private void move(int by){
   var t=queue.remove(selected);selected+=by;t.priority=queue.get(selected-(by>0?1:0)).priority;queue.add(selected,t);

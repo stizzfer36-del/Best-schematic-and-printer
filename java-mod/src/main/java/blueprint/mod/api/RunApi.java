@@ -29,6 +29,8 @@ public interface RunApi {
 	/** The queue works while the plugin runs no errand of its own. It pauses when the plugin stops. */
 	Result startTasks();
 	void pauseTasks();
+	/** What the top planner does now, what comes after it and why. Only the player starts it. */
+	PlanView plan();
 	/** Go on with the queue after a death and respawn in the same world. */
 	boolean retriesAfterDeath();
 	void retryAfterDeath(boolean on);

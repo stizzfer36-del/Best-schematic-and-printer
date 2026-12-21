@@ -134,6 +134,25 @@ public final class Templates {
 		return p;
 	}
 
+	/** One build of a larger plan, with its supplies. */
+	public static Project build(String id, Facts f, Spot build, String name) {
+		Project p = new Project(id, "BUILD", name);
+		p.spots.add(build);
+		build(p, 0, stage(p, 0, equip(p, f, 2)));
+		return p;
+	}
+	/** Waits for a farm, does something useful meanwhile, and then looks what lies in its chests. place: beside the farm. until: when it should have given enough. sell: how many of item to sell, 0 for none. */
+	public static Project collect(String id, String farm, String place, long now, long until, List<Work> meanwhile, String item, int sell) {
+		Project p = new Project(id, "COLLECT", (sell > 0 ? "Sell from " : "Fetch from ") + farm);
+		meanwhile.forEach(p::add);
+		Work look = p.add("look", "TRAVEL", LOOK, 0).label("See what " + farm + " has given").at(place).seconds(60);
+		p.waits(look, Wait.time(until, "what " + farm + " gives"), now);
+		if (sell > 0) p.add("sell", "SELL", item, sell).label("Sell " + Chooser.plain(item)).after(look.id).needs(Map.of(item, 1)).seconds(60);
+		return p;
+	}
+	/** A TRAVEL job that looks into the marked chests when it is there. */
+	public static final String LOOK = "LOOK";
+
 	/** Only the supplies, for one build or for several on one bill. */
 	public static Project supplies(String id, List<Spot> builds) {
 		Project p = new Project(id, "STAGE", "Supplies for " + (builds.size() == 1 ? builds.getFirst().toString() : builds.size() + " builds"));

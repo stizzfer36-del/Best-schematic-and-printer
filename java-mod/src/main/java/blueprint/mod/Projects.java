@@ -226,7 +226,7 @@ final class Projects {
   return m;
  }
  /** What this project may use of it. */
- private static Map<String,Integer> mine(Minecraft mc,Project p){
+ static Map<String,Integer> mine(Minecraft mc,Project p){
   Map<String,Integer> m=new HashMap<>();
   all(mc).forEach((k,v)->{int n=v-others(p,k);if(n>0)m.put(k,n);});
   return m;
@@ -399,7 +399,9 @@ final class Projects {
    case EQUIP -> equip(j,t);
    case TRAVEL -> {
     BlockPos to=pos(t.work.place);
-    yield to!=null&&travel(j,to,6)?DONE:"no way to "+t.work.place+", stopped at "+j.feet().toShortString();
+    boolean look=t.work.what.equals(Templates.LOOK),there=to!=null&&travel(j,to,look?12:6);
+    if(there&&look)survey(j);
+    yield there?DONE:"no way to "+t.work.place+", stopped at "+j.feet().toShortString();
    }
    case STATION -> station(j,t);
    case HARVEST -> harvest(j,t);
@@ -412,7 +414,7 @@ final class Projects {
  }
 
  /** How an item is made with what the mod can do. Null: it has to be bought or brought. */
- private static Supplies.Book book(Printer.Job j){
+ static Supplies.Book book(Printer.Job j){
   String wood=wood(j);
   return id->{
    Item it=BlueprintAccounting.item(id);
@@ -460,7 +462,7 @@ final class Projects {
   }
   return BlueprintAccounting.id(Items.OAK_PLANKS);
  }
- private static double pace(Supplies.Way way,String item,int n){
+ static double pace(Supplies.Way way,String item,int n){
   double guess=switch(way){
    case SMELT -> 60+n/4.0;
    case MINE -> n*20;
@@ -518,7 +520,7 @@ final class Projects {
   return m;
  }
  /** What has to be got for this blueprint: its bill, less what comes out of the ground when the site is dug first. */
- private static Map<String,Integer> toGet(Printer.Job j,Project p,Spot s){
+ static Map<String,Integer> toGet(Printer.Job j,Project p,Spot s){
   Placement pl=placement(j,s);
   var bill=bill(j,p,s,pl);
   if(!printer.digFirst||bill.isEmpty()||j.mc.player.isCreative())return bill;
@@ -550,6 +552,7 @@ final class Projects {
  /** After a build, whichever way it ended: what it still takes is written down while it can be seen, and a farm or a machine that stands is tried out next. */
  static void built(Printer.Job j,Task t,boolean ok,String how){
   if(how.startsWith("complete except"))t.note=how;
+  if(ok)Directing.built(j,t.project,t.plan);
   try{bill(j,t.project,t.spot,t.plan);}
   catch(IllegalArgumentException e){j.say("supplies",e.getMessage());}
   if(ok&&tryOut)t.more=Commission.kind(t.plan,j::breathe);
@@ -762,7 +765,7 @@ final class Projects {
   return MarketActions.busy()?null:"! the market is busy";
  }
  /** The lowest price seen for one, from what the player's own looks at the market recorded. They are read beside the game: 0 also while that goes on. */
- private static double price(String item){
+ static double price(String item){
   var here=BlueprintMod.permission.here();
   var past=here==null?null:Market.past(here.id()).get(item);
   return past==null||past.listings()==0?0:past.low();

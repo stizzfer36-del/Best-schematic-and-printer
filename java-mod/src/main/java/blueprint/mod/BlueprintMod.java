@@ -33,6 +33,7 @@ public final class BlueprintMod implements ClientModInitializer {
         Journal.ended(why); // before the queue stops it with words of its own
         workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false; LostGear.forget();
         if(Tasks.running)Tasks.pause();
+        Directing.hold();
         CommandInbox.discardPending(); MarketActions.cancel(why);
         WorkflowPlugins.stop(why);
         printer.stop(why);

@@ -272,6 +272,8 @@ final class Tasks {
   for(Task t:queue)if(!t.project.plain&&t.project.over()&&!t.project.ok()){t.project.retry();t.origin=null;}
   running=true;lookAt=0;status="Ready";said="";
  }
+ /** The top planner has put the next project into the queue: it goes on, and what stopped before stays as it is. */
+ static void more(){if(!queue.isEmpty()){running=true;lookAt=0;status="Ready";}}
  static void pause(){
   running=waiting=false;
   Task was=active;
@@ -360,6 +362,7 @@ final class Tasks {
  static void tick(Minecraft mc){
   Projects.tick(mc);
   Journal.tick(mc);
+  Directing.tick(mc);
   count(mc);
   if(soon!=null&&(mc.gui.screen()==null||Mind.now()-soonAt>40)){Runnable r=soon;soon=null;if(mc.gui.screen()==null&&mc.player!=null&&!BlueprintMod.busy())r.run();}
   if(!running||mc.player==null)return;
