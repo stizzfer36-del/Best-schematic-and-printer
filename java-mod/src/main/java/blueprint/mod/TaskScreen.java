@@ -97,8 +97,9 @@ final class TaskScreen extends Screen {
   }
   String no=Projects.lacks(preset);
   label(preset.what,0xffc4d3dd);
-  label(no==null?"Ready to add. Its steps are planned for what you have now":no,no==null?0xffb6ecab:0xffffc376);
-  if(preset==Projects.Preset.FUND){field("Ore to mine",ore,v->ore=v);field("How much",mined,v->mined=v);}
+  boolean mine=preset==Projects.Preset.FUND&&no==null; // two fields more: without the line above them all of it still fits the smallest page, 240 high
+  if(!mine)label(no==null?"Ready to add. Its steps are planned for what you have now":no,no==null?0xffb6ecab:0xffffc376);
+  if(mine){field("Ore to mine",ore,v->ore=v);field("How much",mined,v->mined=v);}
   if(preset==Projects.Preset.RESTORE){btn(0,1,"Blocks the blueprint does not have   /   "+(extras?"take them out too":"leave them"),true,()->extras=!extras);y+=21;}
   if(preset!=Projects.Preset.TRYOUT)field("Your money it may spend",budget,v->budget=v);
   btn(0,3,"Priority   /   "+priorities[priority],true,()->priority=(priority+1)%3);

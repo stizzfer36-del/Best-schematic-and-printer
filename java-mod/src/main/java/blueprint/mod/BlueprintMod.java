@@ -31,7 +31,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	static boolean busy() { return printer.on() || Tasks.running || WorkflowPlugins.active() || MarketActions.busy(); }
     static void stopAll(String why) {
         Journal.ended(why); // before the queue stops it with words of its own
-        workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false; LostGear.forget();
+        workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false; LostGear.forget(); Tasks.soon(null);
         if(Tasks.running)Tasks.pause();
         Directing.hold();
         CommandInbox.discardPending(); MarketActions.cancel(why);
