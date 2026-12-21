@@ -234,9 +234,32 @@ public final class Printer {
 		Things things; List<Map.Entry<Integer, List<BlockPos>>> lines; Things.Thing current;
 		/** What the blueprint consists of and in which order it is built. Goes into the decision log. */
 		void sortOut() {
+			todos.clear(); todoOf.clear(); todoAt.clear(); todoList.clear(); sweepRow = sweepBit = 0; todoSeen = built.size();
 			thing = ""; if (!byThing) return; things = new Things(want, this::breathe); lines = things.lines(p -> p.getY() - (upward(want.get(p)) ? 1 : 0));
 			for (Things.Thing t : things.order) note("thing", t.cells.getFirst(), (t.number + 1) + " of " + things.order.size() + ": " + t + ", group " + t.group);
+			for (var row : lines) todo(row.getValue()); // each thing's own to-do list, made once here
 		}
+		/** The to-do list of one row of the plan: a set bit is a block of the row not seen done yet. A block leaves when next() sees it done, and comes back when the world near it changes. */
+		final class Todo { final List<BlockPos> row; final int size; final BitSet left; Todo(List<BlockPos> row) { this.row = row; size = row.size(); left = new BitSet(size); left.set(0, size); } }
+		final Map<List<BlockPos>, Todo> todos = new IdentityHashMap<>(); final Map<BlockPos, Todo> todoOf = new HashMap<>(); final Map<BlockPos, Integer> todoAt = new HashMap<>(); final List<Todo> todoList = new ArrayList<>(); int todoSeen, sweepRow, sweepBit, recheckedAt = -1; long sweptAt = -1;
+		/** The row's to-do list, made the first time the row is looked at (or again when the row itself grew). */
+		Todo todo(List<BlockPos> row) {
+			Todo t = todos.get(row); if (t != null && t.size == row.size()) return t;
+			Todo made = new Todo(row), old = todos.put(row, made); if (old != null) todoList.removeIf(x -> x == old); todoList.add(made);
+			for (int i = 0; i < made.size; i++) { todoOf.put(row.get(i), made); todoAt.put(row.get(i), i); }
+			return made;
+		}
+		/** A block that was seen done is looked at again: when it is not done any more (broken, or its shape changed), it is back on its row's list. True when it came back. */
+		boolean recheck(Todo t, int i) { if (i >= t.size || t.left.get(i)) return false; BlockPos p = t.row.get(i); BlockState w = want.get(p); if (w == null || Placement.done(level.getBlockState(p), w)) return false; t.left.set(i); return true; }
+		boolean recheck(BlockPos p) { Todo t = todoOf.get(p); return t != null && recheck(t, todoAt.get(p)); }
+		/** What the plan relied on is checked against the world: blocks close to every block built since the last look (a new neighbour can change a shape), and a few more of the done blocks each tick, in turn. */
+		void news() {
+			for (; todoSeen < built.size(); todoSeen++) { BlockPos b = built.get(todoSeen); for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) for (int z = -2; z <= 2; z++) if (Math.abs(x) + Math.abs(y) + Math.abs(z) <= 2) recheck(b.offset(x, y, z)); }
+			if (sweptAt == age || todoList.isEmpty()) return; sweptAt = age;
+			for (int n = 0, passed = 0; n < 128 && passed <= todoList.size(); ) { if (sweepRow >= todoList.size()) { sweepRow = 0; sweepBit = 0; } Todo t = todoList.get(sweepRow); int i = t.left.nextClearBit(sweepBit); if (i >= t.size) { sweepRow++; sweepBit = 0; passed++; continue; } recheck(t, i); sweepBit = i + 1; n++; }
+		}
+		/** Before the build gives up: every block seen done is looked at once more. True when any of them is missing again. */
+		boolean recheckAll() { boolean back = false; for (Todo t : todoList) for (int i = t.left.nextClearBit(0); i < t.size; i = t.left.nextClearBit(i + 1)) { if ((i & 4095) == 0) breathe(); back |= recheck(t, i); } return back; }
 		boolean wall(BlockPos p) { return things != null && things.of.get(p).kind == Things.Kind.WALL; }
 		final Set<Things.Thing> dugOut = new HashSet<>(); boolean dugRest; Map<Things.Thing, List<BlockPos>> airOf;
 		/** Natural ground where the next thing goes (its blocks, and the blueprint's air inside its box) is dug out first, the whole thing at once. all: also what is left anywhere. True: something came out. */
@@ -1209,6 +1232,7 @@ public final class Printer {
 				}
 				if (t == null && tntTurn()) continue;
 				if (t == null && clearAhead(true)) continue; // something only ground stood in the way of
+				if (t == null && recheckedAt != built.size()) { recheckedAt = built.size(); if (recheckAll()) continue; } // before giving up: is a block that was done missing again?
 				if (t == null) break; if (dropKept(t)) continue; if (climbOn(t)) continue;
 				long started = System.nanoTime(); BlockState w = want.get(t), s = level.getBlockState(t); boolean up = upward(w) && !helped; climb = helped; boolean ok;
 				if (Steps.source(w)) { long b = System.nanoTime(); ok = pour(t); inWater += System.nanoTime() - b; } else
@@ -1228,20 +1252,23 @@ public final class Printer {
 			if (shortOf == null) return summary();
 			releaseAll(); return "needs more " + new ItemStack(shortOf).getHoverName().getString() + ": restock and press Start again" + supply.note();
 		}
+		/** The next block to place. Only the blocks still on each row's to-do list are looked at (rows and things that are finished are passed by), and the costly ready() only for the block whose turn it is, in order. */
 		BlockPos next(boolean helped, boolean wide, boolean doors) {
-			BlockPos me = feet(), far = null; Vec3 eye = mc.player.getEyePosition();
+			BlockPos me = feet(), far = null; Vec3 eye = mc.player.getEyePosition(); news();
 			for (var row : things == null ? rows.entrySet() : lines) {
+				Todo td = todo(row.getValue()); if (td.left.isEmpty()) continue; // every block of this row is done: as if it gave nothing, which is all it did before
 				if (only != null && things.of.get(row.getValue().getFirst()) != only) continue;
 				if (far != null && (row.getKey() > far.getY() + 2 || things != null && things.of.get(row.getValue().getFirst()) != things.of.get(far))) break;
-				List<Map.Entry<Long, BlockPos>> order = new ArrayList<>(); breathe();
-				for (Iterator<BlockPos> it = row.getValue().iterator(); it.hasNext(); ) {
-					BlockPos p = it.next(); BlockState w = want.get(p), s = level.getBlockState(p); if (w.getBlock() instanceof TntBlock && !lastly) continue;
-					if (Placement.done(s, w) || sent.containsKey(p) || Placement.secondHalf(w) || Steps.unsupported(w) || !doors && w.getBlock() instanceof DoorBlock) continue;
+				List<Map.Entry<Long, BlockPos>> order = new ArrayList<>(); Set<BlockPos> unasked = new HashSet<>(), notReady = new HashSet<>(); breathe();
+				for (int i = td.left.nextSetBit(0); i >= 0 && i < td.size; i = td.left.nextSetBit(i + 1)) {
+					BlockPos p = td.row.get(i); BlockState w = want.get(p), s = level.getBlockState(p); if (w.getBlock() instanceof TntBlock && !lastly) continue;
+					if (Placement.done(s, w)) { td.left.clear(i); continue; } // off the list until the world says otherwise
+					if (sent.containsKey(p) || Placement.secondHalf(w) || Steps.unsupported(w) || !doors && w.getBlock() instanceof DoorBlock) continue;
 					boolean till = Steps.till(s, w), tune = till || Steps.same(s, w); if (tune && !till && Steps.tune(s, w) == null) continue;
 					if (!tune && !s.canBeReplaced() && !Steps.canGrow(s, w)) { why.put(p, "a different block is here: " + s + ". Left alone"); continue; }
 					if (tries.getOrDefault(p, 0) >= 12 || !changed(p, (helped ? helpedAt : triedAt).getOrDefault(p, -1), wide)) continue;
 					if (!tune && covers(p)) { why.put(p, "waits until the water or lava below it is poured"); continue; }
-					if (!tune && !(doors && wide) && !ready(p)) { why.put(p, "waits for the block below it"); continue; }
+					if (!tune && !(doors && wide)) unasked.add(p); // ready() is asked later, only when it is this block's turn
 					if (w.getBlock() instanceof TntBlock && !tune && lit(p) != null) { why.put(p, lit(p)); continue; }
 					if (!tune && Steps.falls(level, p, w)) { why.put(p, "would fall: nothing under it"); continue; }
 					if (!tune && s.canBeReplaced() && !w.canSurvive(level, p)) { why.put(p, "would not hold here yet" + (w.getBlock() instanceof SugarCaneBlock ? ": no water beside its soil" : "")); continue; }
@@ -1253,7 +1280,8 @@ public final class Printer {
 				if (far != null) order.removeIf(o -> Vec3.atCenterOf(o.getValue()).distanceTo(eye) > 4 || !touches(o.getValue()) && level.getBlockState(o.getValue().below()).isAir());
 				order.sort(Map.Entry.comparingByKey());
 				search: for (boolean strict : new boolean[]{true, false}) for (var o : order) { // the costly questions only for the block whose turn it is
-					BlockPos p = o.getValue(); BlockState w = want.get(p); breathe(); if (Steps.same(level.getBlockState(p), w) || Steps.till(level.getBlockState(p), w)) return p;
+					BlockPos p = o.getValue(); breathe(); if (notReady.contains(p)) continue; if (unasked.remove(p) && !ready(p)) { why.put(p, "waits for the block below it"); notReady.add(p); continue; } // asked once, in turn: what was not ready is left out, as before
+					BlockState w = want.get(p); if (Steps.same(level.getBlockState(p), w) || Steps.till(level.getBlockState(p), w)) return p;
 					if (!wide && shutsRoom(p, w)) { why.put(p, "waits for a piston or observer that is placed from in there"); continue; }
 					if (!doors && lastWayIn(p, w)) { why.put(p, "waits until the inside is done"); note("exit kept", p, "waits until the inside is done"); continue; }
 					if (!wide && sealsOff(p)) { why.put(p, "waits for the block behind it"); continue; }

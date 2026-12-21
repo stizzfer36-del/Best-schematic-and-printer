@@ -158,7 +158,10 @@ final class Survival {
 		return wood!=null&&g.obtain(wood,planks,0);
 	}
 	boolean sticks(int n){
-		while(j.count(Items.STICK)<n)if(!logs(2)||!g.craft(wood,Items.STICK,new int[]{1,3}))return false;
+		while(j.count(Items.STICK)<n){ // every stick still needed in one craft: two planks a set, four sticks a set
+			int sets=Math.min(32,(n-j.count(Items.STICK)+3)/4),before=j.count(Items.STICK);
+			if(!logs(2*sets)||!g.craft(wood,Items.STICK,new int[]{1,3},sets)||j.count(Items.STICK)<=before)return false;
+		}
 		return true;
 	}
 	BlockPos station(Block block){
@@ -237,25 +240,27 @@ final class Survival {
 		}
 		return false;
 	}
-	boolean recipe(Item result,Item... grid){
+	boolean recipe(Item result,Item... grid){return recipe(result,1,grid);}
+	/** Crafts this many sets of the grid at the table, in one open where the recipe book can do it. True when more of the result is in the bag. */
+	boolean recipe(Item result,int sets,Item... grid){
 		int initial=j.count(result);
 		for(int pass=0;pass<3;pass++){
-			if(attempt(result,grid))return true;
-			j.ticks(12);
-			if(j.count(result)>initial)return true;
+			if(attempt(result,sets,grid))return true;
+			if(j.until(()->j.count(result)>initial,12))return true; // the server may still be answering
 			if(j.mc.gui.screen()!=null||!j.mc.player.inventoryMenu.getCarried().isEmpty())break;
 		}
 		return false;
 	}
-	boolean attempt(Item result,Item... grid){
-		j.say("craft",result.toString());
+	boolean attempt(Item result,Item... grid){return attempt(result,1,grid);}
+	boolean attempt(Item result,int sets,Item... grid){
+		j.say("craft",result+(sets>1?" x"+sets:""));
 		if(!bench()||!open(table,CraftingMenu.class)){j.say("blocked","cannot open crafting table");return false;}
 		int before=j.count(result);
 		try{
 			var m=j.mc.player.containerMenu;
 			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
 			// the game's recipe book fills the grid itself, as when a player clicks the recipe; by hand only when that fails
-			if(placeByBook(m,result,false,BOOK_TABLE))click(0,0,ContainerInput.QUICK_MOVE);
+			if(placeByBook(m,result,Math.max(1,sets),BOOK_TABLE))click(0,0,ContainerInput.QUICK_MOVE); // a shift-click on the result crafts every set in the grid
 			else{
 			for(int i=1;i<=9;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
 			for(int i=0;i<grid.length;i++)if(grid[i]!=null&&!put(grid[i],i+1)){j.say("craft interrupted","slot "+(i+1)+" needs "+grid[i]+", cursor "+m.getCarried());return false;}
@@ -265,8 +270,7 @@ final class Survival {
 			}
 		}finally{close();}
 		// the server may answer late: wait for the result in the bag before saying it failed
-		for(int t=0;t<20&&j.count(result)<=before;t++)j.tick();
-		return j.count(result)>before;
+		return j.until(()->j.count(result)>before,20);
 	}
 	boolean tool(Item head,Item pick){
 		if(j.find(i->i.is(pick)&&!Care.worn(i))>=0)return true; // a worn one does not count
@@ -284,8 +288,21 @@ final class Survival {
 		return recipe(result,head,head,null,head,Items.STICK,null,null,Items.STICK);
 	}
 	boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
+	/** Until the bag holds n of the result: the furnace is loaded, then emptied again, waiting there only for what is left. */
 	boolean smelt(Item raw,Item result,int n){
 		if(j.count(result)>=n)return true;
+		if(cooking!=null&&!take()&&cooking!=null)return false; // what the furnace was making first: it is the only one
+		if(j.count(result)>=n)return true;
+		if(!startSmelt(raw,result,n))return j.count(result)>=n;
+		return take();
+	}
+	/** The furnace that is cooking, what for (the result, and how many of it the bag should hold), and the tick it should be done. */
+	private BlockPos cooking;private Item cookingResult;private int cookingFor;private long cookingDone;
+	/** Loads the furnace with fuel and n's worth of raw, closes it and goes on: it smelts (10 s an item) while other work is done. take() empties it.
+	 *  What an earlier load left in it (made items, unsmelted ones, another fuel) is taken out first. True when the furnace now cooks for this. */
+	boolean startSmelt(Item raw,Item result,int n){
+		if(j.count(result)>=n)return false;
+		if(cooking!=null){if(cookingResult==result){cookingFor=Math.max(cookingFor,n);return true;}if(!take()&&cooking!=null)return false;}
 		if(furnace==null||!j.level.getBlockState(furnace).is(Blocks.FURNACE)){
 			Item c=Items.COBBLESTONE;
 			if(j.count(Items.FURNACE)==0&&(!g.obtain(c,8,0)||!recipe(Items.FURNACE,c,c,c,c,null,c,c,c,c)))return false;
@@ -307,19 +324,38 @@ final class Survival {
 		if(!open(furnace,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+furnace.toShortString());return false;}
 		try{
 			var m=j.mc.player.containerMenu;
-			for(int i=0;i<3;i++)if(!m.getSlot(i).getItem().isEmpty())return false;
+			// leftovers of an earlier load go to the bag first, instead of giving up on a furnace that is not empty
+			if(!m.getSlot(2).getItem().isEmpty())click(2,0,ContainerInput.QUICK_MOVE);
+			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE);
+			if(!m.getSlot(1).getItem().isEmpty()&&!m.getSlot(1).getItem().is(fuel))click(1,0,ContainerInput.QUICK_MOVE);
+			if(!m.getSlot(0).getItem().isEmpty()||!m.getSlot(2).getItem().isEmpty()||!m.getSlot(1).getItem().isEmpty()&&!m.getSlot(1).getItem().is(fuel)){j.say("smelt","the furnace keeps what is in it (bag full?)");return false;}
+			need=n-j.count(result);if(need<=0)return false; // the leftovers were enough
 			// fuel first (the recipe book does not put fuel in), then the recipe book puts the raw in
 			for(int i=0;i<pieces;i++)if(!put(fuel,1))return false;
 			if(!placeByBook(m,raw,true,BOOK_FURNACE)){j.say("smelt","recipe book did not fill the furnace: by hand");for(int i=0;i<need;i++)if(!put(raw,0))return false;}
-			for(int t=0;t<need*200+100;t++){
+			cooking=furnace;cookingResult=result;cookingFor=n;cookingDone=j.age+need*200L;
+			j.say("smelt",need+" "+result+" cooking at "+furnace.toShortString()+": back in "+need*10+" s");
+		}finally{close();}
+		return true;
+	}
+	/** Back at the loaded furnace: waits there only for what is still cooking (health and fire still stop the wait), then takes the result and any unsmelted rest. */
+	boolean take(){
+		if(cooking==null)return false;
+		Item result=cookingResult;int target=cookingFor;
+		if(!j.level.getBlockState(cooking).is(Blocks.FURNACE)){j.say("smelt","the furnace at "+cooking.toShortString()+" is gone");cooking=null;return false;}
+		if(!open(cooking,FurnaceMenu.class)){j.say("smelt","cannot open the furnace at "+cooking.toShortString());return false;}
+		try{
+			var m=j.mc.player.containerMenu;int need=target-j.count(result);
+			while(j.age<cookingDone+100){
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
-				if(m.getSlot(2).getItem().getCount()>=need)break;
+				if(m.getSlot(2).getItem().getCount()>=need||m.getSlot(0).getItem().isEmpty())break; // all there, or nothing left to smelt
 				j.tick();
 			}
 			if(m.getSlot(2).getItem().is(result))click(2,0,ContainerInput.QUICK_MOVE);
 			if(!m.getSlot(0).getItem().isEmpty())click(0,0,ContainerInput.QUICK_MOVE); // what is left unsmelted goes back to the bag
+			cooking=null;
 		}finally{close();}
-		return j.count(result)>=n;
+		return j.count(result)>=target;
 	}
 	private final Set<Item> making=new HashSet<>();
 	boolean supply(Item it,int n){
@@ -338,13 +374,15 @@ final class Survival {
 		if(book!=null&&making.add(it)){
 			try{
 			if(bench()){
-				int attempts=0;
+				if(tree(it,n,book))return true; // the whole tree planned once, each part crafted in one go
+				int attempts=0; // the plan fell short (something could not be had, or the server crafted less): one grid at a time, as before
 				while(j.count(it)<n&&attempts++<16){
 					Map<Item,Integer> need=new LinkedHashMap<>();
 					for(Item in:book)if(in!=null)need.merge(in,1,Integer::sum);
 					boolean got=true;
 					for(var e:need.entrySet())if(!supply(e.getKey(),e.getValue())){got=false;break;}
-					if(!got||!recipe(it,book))break;
+					if(!got)break;
+					if(!recipe(it,book)){forget(it);break;}
 				}
 				if(j.count(it)>=n)return true;
 			}
@@ -352,8 +390,55 @@ final class Survival {
 		}
 		return g.obtain(it,n,0);
 	}
-	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. */
+	/** Made another way than by a crafting grid (smelted, or the backpack's own stick craft): a leaf of the crafting tree. */
+	private static final Set<Item> OWN_WAY=Set.of(Items.IRON_INGOT,Items.STONE,Items.SMOOTH_STONE,Items.GLASS,Items.BAKED_POTATO,Items.STICK,Items.WATER_BUCKET);
+	/** The whole crafting tree, planned once from what the bag holds: what has to be got first (the leaves), then what is crafted in which order
+	 *  and how many sets of each, bottom up, every part in one table open. True when the bag then holds n of it. */
+	boolean tree(Item it,int n,Item[] grid){
+		Map<Item,Integer> stock=new HashMap<>(),crafts=new LinkedHashMap<>(),leaves=new LinkedHashMap<>();
+		for(ItemStack s:j.bag())if(!s.isEmpty())stock.merge(s.getItem(),s.getCount(),Integer::sum);
+		expand(it,n,grid,stock,crafts,leaves,new ArrayDeque<>());
+		if(crafts.isEmpty())return j.count(it)>=n;
+		j.say("craft tree",crafts+" from "+leaves);
+		List<Item> mine=new ArrayList<>();for(Item x:crafts.keySet())if(making.add(x))mine.add(x); // a leaf that leads back into the tree is gathered, not crafted again
+		try{
+			List<Item> order=new ArrayList<>(); // smelting and sticks first: they can use up logs or planks the other leaves count
+			for(Item x:leaves.keySet())if(OWN_WAY.contains(x))order.add(x);for(Item x:leaves.keySet())if(!OWN_WAY.contains(x))order.add(x);
+			for(Item x:order){int want=leaves.get(x);if(j.count(x)<want&&!supply(x,Math.min(want,64)))j.say("craft tree","short of "+x+": "+j.count(x)+"/"+want);}
+		}finally{making.removeAll(mine);}
+		for(var e:crafts.entrySet()){
+			Item x=e.getKey();Item[] cells=x==it?grid:book(x);
+			if(cells==null||!recipe(x,e.getValue(),cells)){forget(x);j.say("craft tree","stopped at "+x);return false;}
+		}
+		return j.count(it)>=n;
+	}
+	/** One part of the tree: uses the stock first, then counts the sets to craft and goes down into the ingredients. Leaves keep the whole amount the tree needs of them. */
+	private void expand(Item item,int n,Item[] grid,Map<Item,Integer> stock,Map<Item,Integer> crafts,Map<Item,Integer> leaves,Deque<Item> path){
+		if(grid==null){leaves.merge(item,n,Integer::sum);stock.merge(item,-Math.min(n,stock.getOrDefault(item,0)),Integer::sum);return;}
+		int use=Math.min(n,stock.getOrDefault(item,0));stock.merge(item,-use,Integer::sum);n-=use;if(n<=0)return;
+		int each=yields.getOrDefault(item,1),sets=Math.min(64,(n+each-1)/each);stock.merge(item,sets*each-n,Integer::sum);
+		Map<Item,Integer> per=new LinkedHashMap<>();for(Item in:grid)if(in!=null)per.merge(in,1,Integer::sum);
+		path.push(item);
+		for(var e:per.entrySet()){Item in=e.getKey();boolean leaf=OWN_WAY.contains(in)||making.contains(in)||path.contains(in)||path.size()>=6;expand(in,sets*e.getValue(),leaf?null:book(in),stock,crafts,leaves,path);}
+		path.pop();
+		crafts.merge(item,sets,Integer::sum);
+	}
+	/** The grids found so far, for the session (the level), and how many each makes; items with none, with the size of the book when that was asked. */
+	private final Map<Item,Item[]> grids=new HashMap<>();private final Map<Item,Integer> yields=new HashMap<>(),noGrid=new HashMap<>();private Object gridsFor;
+	/** The game's own recipe book: the 3x3 grid of a crafting recipe that makes this, or null. Looked up once per item, not on every call;
+	 *  on a server a missing recipe is asked again only once the player's book has learned more recipes. */
 	Item[] book(Item want){
+		if(gridsFor!=j.level){grids.clear();yields.clear();noGrid.clear();gridsFor=j.level;}
+		Item[] had=grids.get(want);if(had!=null)return had;
+		int stamp=j.mc.getSingleplayerServer()!=null?-1:known().size();Integer was=noGrid.get(want);
+		if(was!=null&&was==stamp)return null;
+		Item[] grid=lookUp(want);
+		if(grid==null)noGrid.put(want,stamp);else grids.put(want,grid);
+		return grid;
+	}
+	/** A craft with this grid failed: the next time the book is asked again. */
+	void forget(Item it){grids.remove(it);yields.remove(it);noGrid.remove(it);}
+	private Item[] lookUp(Item want){
 		var server=j.mc.getSingleplayerServer();
 		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);
 		List<net.minecraft.world.item.crafting.display.RecipeDisplay> all=new ArrayList<>();
@@ -362,6 +447,7 @@ final class Survival {
 		{
 			for(var display:all){
 				if(display.result().resolveForStacks(context).stream().noneMatch(s->s.is(want)))continue;
+				var made=display.result().resolveForFirstStack(context);yields.put(want,made.is(want)?Math.max(1,made.getCount()):1);
 				if(display instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay d){
 					Item[] grid=new Item[9];
 					for(int y=0;y<d.height();y++)for(int x=0;x<d.width();x++){
@@ -392,7 +478,10 @@ final class Survival {
 	}
 	/** Clicks the recipe in the recipe book, the way a player does: the game itself moves the items from the bag into the grid (or the furnace).
 	 *  Furnace: input is the raw item, all of it at once (max). Crafting: input is the result. True when the result shows in slot 0 (crafting) or the raw sits in slot 0 (furnace). */
-	boolean placeByBook(AbstractContainerMenu m,Item want,boolean max,java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay> fits){
+	boolean placeByBook(AbstractContainerMenu m,Item want,boolean max,java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay> fits){return placeByBook(m,want,max?0:1,fits);}
+	/** The same with a number of sets: the same recipe clicked again in the same open screen adds one more of every ingredient to the grid, as for a player, so one shift-click on the result then crafts them all.
+	 *  0 sets: as many as the bag allows, in one click (the game's own shift-click on a recipe). Stops adding when the grid does not grow (the bag ran out or the stacks are full). */
+	boolean placeByBook(AbstractContainerMenu m,Item want,int sets,java.util.function.Predicate<net.minecraft.world.item.crafting.display.RecipeDisplay> fits){
 		var context=net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(j.level);boolean furnace=fits==BOOK_FURNACE;
 		for(var e:known()){
 			var d=e.display();if(!fits.test(d))continue;
@@ -401,14 +490,19 @@ final class Survival {
 				if(d.craftingStation().resolveForStacks(context).stream().noneMatch(x->x.is(Items.FURNACE)))continue; // a smoker's or blast furnace's recipe does not go in a furnace
 			}else if(d.result().resolveForStacks(context).stream().noneMatch(x->x.is(want)))continue;
 			j.say("recipe book",(furnace?"smelt ":"craft ")+want);
-			j.input();var id=e.id();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,max);});
-			for(int t=0;t<25;t++){j.tick();if(m.getSlot(0).getItem().is(want))return true;}
-			j.say("recipe book","no answer for "+want+" (missing items, or the server refused)");
-			return false;
+			boolean max=sets<=0;j.input();var id=e.id();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,max);});
+			if(!j.until(()->m.getSlot(0).getItem().is(want),25)){j.say("recipe book","no answer for "+want+" (missing items, or the server refused)");return false;}
+			for(int k=1;k<sets;k++){ // one more set each click, each after the server's answer to the last
+				int had=inGrid(m);j.input();j.later(()->{if(j.mc.player.containerMenu==m)j.mc.gameMode.handlePlaceRecipe(m.containerId,id,false);});
+				if(!j.until(()->inGrid(m)>had,25))break;
+			}
+			return true;
 		}
 		j.say("recipe book","the book does not list "+want);
 		return false;
 	}
+	/** Items in the crafting grid: 2 by 2 in the backpack, 3 by 3 at the table. */
+	int inGrid(AbstractContainerMenu m){int n=0,last=m==j.mc.player.inventoryMenu?4:9;for(int i=1;i<=last&&i<m.slots.size();i++)n+=m.getSlot(i).getItem().getCount();return n;}
 	boolean pick(Item... choices){for(Item i:choices)if(j.find(x->x.is(i)&&!Care.worn(x))>=0)return true;return false;}
 	boolean wheatPlan(){return j.want.values().stream().anyMatch(s->s.is(Blocks.WHEAT));}
 	boolean harvestAndReplant(BlockPos p){
@@ -487,7 +581,14 @@ final class Survival {
 				&&j.find(i->i.is(Items.STONE_AXE)&&!Care.worn(i))<0)axe(Items.STONE_AXE);
 			boolean iron=j.count(Items.IRON_INGOT)+j.count(Items.RAW_IRON)>=3;
 			if(!iron&&pick(Items.STONE_PICKAXE))iron=!g.candidates(Items.RAW_IRON,false).isEmpty()||g.lookAround(Items.RAW_IRON,false)&&!g.candidates(Items.RAW_IRON,false).isEmpty()||exploreFor(Items.RAW_IRON);
-			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&iron&&smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
+			if(pick(Items.STONE_PICKAXE)&&!pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&iron){
+				// the furnace smelts while the rest of the iron pickaxe is got ready (the table, the sticks, food when low); then back for the ingots
+				if(j.count(Items.IRON_INGOT)<3&&startSmelt(Items.RAW_IRON,Items.IRON_INGOT,3)){
+					bench();sticks(2);
+					if(j.mc.player.getFoodData().getFoodLevel()<=14&&j.find(x->Care.plain(x)&&Care.worth(x,16,0)>0)<0)huntFood();
+				}
+				if(smelt(3))tool(Items.IRON_INGOT,Items.IRON_PICKAXE);
+			}
 			boolean diamond=j.count(Items.DIAMOND)>=3;
 			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround(Items.DIAMOND,false)&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
 			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&diamond)tool(Items.DIAMOND,Items.DIAMOND_PICKAXE);

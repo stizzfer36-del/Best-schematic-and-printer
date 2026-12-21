@@ -2,6 +2,12 @@
 
 ## Unreleased (not compiled yet) for Minecraft 26.4.1
 
+- Game numbers in one place (Game.java): the game's break-time formula (on the ground, under water, Haste, Mining Fatigue table, instant breaks), ore heights and the air rule, lava lakes at -55, the iron gap 73-79, monsters at block light 0. Ores without a lab plan go to their own height (iron 16, gold -16, lapis 0, copper 48, coal 96, never above the start), not all to -53.
+- Sight keeps a world index by kind of block and 16x16x16 section with change stamps: sculk, drops to gather and made blocks near animals are looked up, not scanned.
+- Mining goes straight down two blocks wide (stairs search only as a fallback), keeps a water bucket in the hand row and uses it in a fall, crawls one-high tunnels 3 apart under a trapdoor when it has one, and reuses its last way until something on it changed.
+- Waits for the game's own events (block broken, drop there, screen open or shut, slot changed, crouched, stopped) instead of fixed tick counts; human pacing is kept.
+- Crafting plans the whole recipe tree once and makes several sets per open; the furnace smelts while it makes the table and sticks; each build object keeps its own to-do list.
+
 - Printer digs first: natural ground where an object needs another block or air is dug out before that object is built. Made blocks, block entities and blocks next to water, lava or loose sand stay.
 - Dig out 1-2: a menu button next to Point 1 and Point 2 digs the box between them, top down in bands of 3 layers, from as few standing places as it can, best tool per block, drops picked up in batches. It refuses a box with lava in it.
 - Crafting clicks the recipe in the game's recipe book and lets the game fill the grid (crafting table, the 2x2 grid in the bag and the furnace), also on servers. It puts items in by hand only when the book fails.

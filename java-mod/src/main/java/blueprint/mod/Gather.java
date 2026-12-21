@@ -450,6 +450,7 @@ final class Gather {
 			failed.removeAll(targets);
 		}
 		String name=BuiltInRegistries.ITEM.getKey(need).getPath();
+		int per=0; // what one craft made: learned from the first one, then the rest is crafted in one go
 		for(int n=0;n<64&&j.count(need)<amount;n++){
 			Item in=null;int[] slots={1,2,3,4};
 			if(name.endsWith("_planks")){
@@ -473,26 +474,33 @@ final class Gather {
 			else if(need==Items.GLOWSTONE)in=Items.GLOWSTONE_DUST;
 			else if(need==Items.QUARTZ_BLOCK)in=Items.QUARTZ;
 			else if(need==Items.DIAMOND_BLOCK){in=Items.DIAMOND;slots=new int[]{1,2,3,4,5,6,7,8,9};}
-			j.say("craft plan",name+": "+(in==null?"no recipe line":in)+", have "+(in==null?0:j.count(in))+" of "+slots.length);
-			if(in==null||!obtain(in,slots.length,depth+1)||!craft(in,need,slots)){j.say("craft gave up",name);return false;}
+			int sets=per<=0?1:Math.max(1,Math.min(64/slots.length,(amount-j.count(need)+per-1)/per));
+			j.say("craft plan",name+": "+(in==null?"no recipe line":in)+", have "+(in==null?0:j.count(in))+" of "+slots.length*sets);
+			if(in!=null&&sets>1&&!obtain(in,slots.length*sets,depth+1))sets=Math.max(1,j.count(in)/slots.length); // not all of it to be had: as many sets as there is
+			int was=j.count(need);
+			if(in==null||!obtain(in,slots.length,depth+1)||!craft(in,need,slots,sets)){j.say("craft gave up",name);return false;}
+			if(per<=0)per=Math.max(1,j.count(need)-was);
 		}
 		return j.count(need)>=amount;
 	}
 	Item planks(Item log){return item(BuiltInRegistries.ITEM.getKey(log).getPath().replaceFirst("_(log|stem)$","_planks"));}
 	/** A busy server can undo the clicks in the backpack grid; then it looks again and tries once more, as a player would. */
-	boolean craft(Item in,Item out,int[] slots){
+	boolean craft(Item in,Item out,int[] slots){return craft(in,out,slots,1);}
+	/** The same, sets times over in one open of the backpack where the recipe book can do it (by hand: one set). */
+	boolean craft(Item in,Item out,int[] slots,int sets){
 		int before=j.count(out);
 		for(int tries=0;tries<3;tries++){
-			if(craft1(in,out,slots))return true;
-			if(!j.dead)j.ticks(10); // the server may still be answering: count again before trying once more
+			if(craft1(in,out,slots,sets))return true;
+			if(!j.dead)j.until(()->j.count(out)>before,10); // the server may still be answering: count again before trying once more
 			if(j.dead||j.count(out)>before)return j.count(out)>before;
 			if(j.find(x->x.is(in)&&x.getCount()>=slots.length)<0)return false;
 			j.say("craft again",out+" (the grid did not hold)");
 		}
 		return false;
 	}
-	private boolean waitFor(Item out,int before){for(int t=0;t<20&&j.count(out)<=before;t++)j.tick();return j.count(out)>before;}
-	boolean craft1(Item in,Item out,int[] slots){
+	private boolean waitFor(Item out,int before){return j.until(()->j.count(out)>before,20);}
+	boolean craft1(Item in,Item out,int[] slots){return craft1(in,out,slots,1);}
+	boolean craft1(Item in,Item out,int[] slots,int sets){
 		int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
 		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
 		var m=j.mc.player.inventoryMenu;
@@ -500,17 +508,16 @@ final class Gather {
 			if(!m.getCarried().isEmpty())return false;
 			for(int s=1;s<=4;s++)if(!m.getSlot(s).getItem().isEmpty())return false;
 			// the recipe book fills the small grid itself, as a player's click on the recipe does; by hand only when that fails
-			if(j.survival!=null&&j.survival.placeByBook(m,out,false,Survival.BOOK_BAG)){j.bagClick(0,0,ContainerInput.QUICK_MOVE);return j.count(out)>before||waitFor(out,before);}
+			if(j.survival!=null&&j.survival.placeByBook(m,out,Math.max(1,sets),Survival.BOOK_BAG)){j.bagClick(0,0,ContainerInput.QUICK_MOVE);return j.count(out)>before||waitFor(out,before);}
 			for(int s=1;s<=4;s++)if(!m.getSlot(s).getItem().isEmpty())return false;
 			int src=Printer.Job.place(i);
 			if(!m.getSlot(src).getItem().is(in))return false;
 			j.bagClick(src,0,ContainerInput.PICKUP);
 			for(int s:slots)j.bagClick(s,1,ContainerInput.PICKUP);
 			if(!m.getCarried().isEmpty())j.bagClick(src,0,ContainerInput.PICKUP);
-			for(int t=0;t<20&&!m.getSlot(0).getItem().is(out);t++)j.tick();
-			if(!m.getSlot(0).getItem().is(out))return false;
+			if(!j.until(()->m.getSlot(0).getItem().is(out),20))return false;
 			j.bagClick(0,0,ContainerInput.QUICK_MOVE);
 		}finally{if(!j.dead)j.closeBag();}
-		j.ticks(3);return j.count(out)>before;
+		return j.until(()->j.count(out)>before,3);
 	}
 }
