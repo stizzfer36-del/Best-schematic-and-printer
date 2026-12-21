@@ -211,6 +211,7 @@ final class ApiMarket implements MarketApi, TradeApi {
 		double all = amount * priceEach;
 		Result stop = room(all);
 		if (stop != null) return stop;
+		if (Journal.unsettled(Journal.ORDER, BlueprintAccounting.name(it))) return ApiKit.no("whether the last order for it went through is not known: read the balance first");
 		if (all > Math.min(limitLeft(), balance() - Economy.RESERVE)) return ApiKit.no("it costs " + Shopper.money(all) + " in advance, more than is left");
 		if (!reserve(all)) return ApiKit.no("the file with the limit cannot be written");
 		MarketActions.order(BlueprintAccounting.name(it), amount, priceEach); // paid in advance: it stays counted, whether it is filled or not

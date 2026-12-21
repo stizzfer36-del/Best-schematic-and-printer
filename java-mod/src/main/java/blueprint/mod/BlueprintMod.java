@@ -30,6 +30,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	/** Start runs after the menu is really gone, because an open menu stops the printer. */
 	static boolean busy() { return printer.on() || Tasks.running || WorkflowPlugins.active() || MarketActions.busy(); }
     static void stopAll(String why) {
+        Journal.ended(why); // before the queue stops it with words of its own
         workflowStart=begin=watch=quarry=excavate=survive=respawn=mine=mineHome=false; LostGear.forget();
         if(Tasks.running)Tasks.pause();
         CommandInbox.discardPending(); MarketActions.cancel(why);
@@ -55,7 +56,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> { WorkflowPlugins.worldChanged(); printer.stop("joined a server"); });
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 			// A new world object also covers being moved to another server behind the same connection.
-			if (mc.level != level) { level = mc.level; workflowStart=false; CommandInbox.discardPending(); MarketActions.cancel("world changed"); WorkflowPlugins.worldChanged(); Tasks.reset(); printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); printer.digFirst=false; Sight.forget(); Miner.lastHome = null; arrive(mc); }
+			if (mc.level != level) { level = mc.level; workflowStart=false; CommandInbox.discardPending(); MarketActions.cancel("world changed"); WorkflowPlugins.worldChanged(); Journal.ended("the world changed"); Tasks.reset(); printer.stop("the world changed"); begin = watch = quarry = excavate = survive = respawn = mine = mineHome = false; Gather.reset(); printer.digFirst=false; Sight.forget(); Miner.lastHome = null; arrive(mc); }
 			while (demoKey.consumeClick()) Demonstration.request(mc,false);
    while (repeatKey.consumeClick()) Demonstration.request(mc,true);
    while (stopKey.consumeClick()) stopAll("Stop key");

@@ -259,7 +259,7 @@ public final class Workflow {
 
 	private static Set<String> homesBefore = new HashSet<>();
 	private static String newHomeLabel = "", sellPhase = "";
-	private static int sellStartMsg, transferred, sellStackCount, sellSlot;
+	private static String sellPoint = ""; private static int sellStartMsg, transferred, sellStackCount, sellSlot;
     private static boolean saleStack(ItemStack st){
         return !st.isEmpty() && BlueprintAccounting.id(st.getItem()).equals(actionItem)
             && !st.isDamageableItem() && !st.has(net.minecraft.core.component.DataComponents.FOOD)
@@ -750,7 +750,7 @@ public final class Workflow {
 				if (sellPhase.equals("confirm")) {
 					if (waitTicks > 0) { waitTicks--; return; }
 					if(!menu.getCarried().isEmpty() || transferred<=0 || transferred>actionNeed || menu.getSlot(53).getItem().isEmpty()){fail("invalid sale confirmation");return;}
-                    sellStartMsg = msgCount(); sellLeft = inBag(mc, actionItem);
+                    sellStartMsg = msgCount(); sellLeft = inBag(mc, actionItem); sellPoint = Journal.sale(mc, actionItem, transferred, sellBalanceBefore, s.balanceStep);
 					ScreenControl.clickSlot(mc, 53, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
 					sellPhase = "confirm_wait"; waitTicks = 12; save(); return;
 				}
@@ -780,6 +780,7 @@ public final class Workflow {
 				s.sellVerified=true; s.sellForm="sell_gui";
 				log("sold " + transferred + " " + actionItem + " for " + String.format(Locale.ROOT, "%.2f", proceeds) + " (unit " + String.format(Locale.ROOT, "%.2f", unit) + ")");
 			}
+			Journal.done(sellPoint, "booked by the workflow"); sellPoint = "";
 			s.sub = "sell_home"; save(); send(mc, "home_go", "home " + s.homeName); return;
 		}
 		if (s.sub.equals("sell_home")) {
@@ -895,7 +896,7 @@ public final class Workflow {
 	}
 
 	// ---- the auction house as a way to sell ----
-	private static double listUnit; private static int listCount, listBefore; private static String listPhase = "";
+	private static double listUnit; private static int listCount; private static String listPhase = "";
 	private static void stepList(Minecraft mc) {
 		if (s.sub.equals("list_withdraw")) { if (BlueprintMod.printer.on() || !jobFinished) return; jobFinished = false; s.sub = "list_open"; listPhase = "again"; save(); return; }
 		switch (listPhase) {
@@ -906,15 +907,14 @@ public final class Workflow {
 				if (listCount == 0 && listPhase.equals("stack") && s.stored.getOrDefault(actionItem, 0) > 0) { s.sub = "list_withdraw"; save(); int n = Math.min(actionNeed, s.stored.get(actionItem)); String id = actionItem; startErrand(mc, "list_withdraw", j -> WorkflowStorage.withdraw(j, Map.of(id, n), s.stored)); return; }
 				// the same gates as for every other step at the market
 				if (listCount == 0 || MarketActions.busy() || !BlueprintMod.permission.allowed() || BlueprintMod.shop.why() != null) { log("no listing of " + actionItem + ": " + (listCount == 0 ? "no plain stack in the bag" : "not possible now")); s.tries.listed(actionItem, false); s.sub = ""; save(); return; }
-				listBefore = inBag(mc, actionItem); double price = Math.floor(listUnit * listCount * 100) / 100; if (price >= 100) price = Math.floor(price);
+				double price = Math.floor(listUnit * listCount * 100) / 100; if (price >= 100) price = Math.floor(price);
 				if (!(price > 0)) { s.tries.listed(actionItem, false); s.sub = ""; save(); return; }
 				log("listing " + listCount + " " + actionItem + " for " + Shopper.money(price)); listUnit = price / listCount; MarketActions.ahList(actionItem, price, listCount); listPhase = "wait"; waitTicks = 0; save();
 			}
 			case "wait" -> {
 				if (MarketActions.busy()) { if (++waitTicks < 1200) return; MarketActions.cancel("the listing took too long"); }
-				int gone = listBefore - inBag(mc, actionItem); boolean ok = MarketActions.status().startsWith("OK"); log("listing: " + (ok ? "stands" : MarketActions.status()));
-				// it left the bag: whatever the server said, it is not there to be listed again
-				if (!ok && gone >= listCount) book(Ledger.Kind.LIST, actionItem, -listCount, 0, "", taken(), "perhaps listed for " + Shopper.money(listUnit * listCount)); // a listing that stands is in the book already
+				boolean ok = MarketActions.status().startsWith("OK"); log("listing: " + (ok ? "stands" : MarketActions.status()));
+				// a listing that stands is in the book already; one that left the bag without an answer is put there by the Journal
 				s.tries.listed(actionItem, ok); listPhase = "close"; waitTicks = 0; save();
 			}
 			default -> { if (mc.gui.screen() != null && ++waitTicks < 40) { ScreenControl.closeOne(mc); return; } waitTicks = 0; s.sub = ""; save(); }
