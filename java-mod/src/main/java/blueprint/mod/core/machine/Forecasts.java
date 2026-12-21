@@ -65,7 +65,7 @@ public final class Forecasts {
 		String b = f.block.shortName(); boolean air = f.block.isAir(), dry = f.fluid.isEmpty(), hive = (b.equals("beehive") || b.equals("bee_nest")) && "5".equals(f.block.get("honey_level")); String n = plain(item);
 		boolean soaks = "false".equals(f.block.get("waterlogged")), soaked = "true".equals(f.block.get("waterlogged"));
 		if (n.equals("tnt")) return done("primed TNT (80 tick fuse)");
-		if (n.equals("water_bucket") || n.equals("lava_bucket") || n.equals("powder_snow_bucket")) { String w = n.substring(0, n.length() - 7); boolean ok = f.room && !f.source || n.equals("water_bucket") && soaks; return ok ? done(soaks && n.equals("water_bucket") ? "water into the " + b.replace('_', ' ') : w) : new Output("dispenser", 4, "blocked", 0); }
+		if (n.equals("water_bucket") || n.equals("lava_bucket") || n.equals("powder_snow_bucket")) { String w = n.substring(0, n.length() - 7); boolean ok = n.equals("powder_snow_bucket") ? air : f.room || n.equals("water_bucket") && soaks; return ok ? done(soaks && n.equals("water_bucket") ? "water into the " + b.replace('_', ' ') : w) : done("eject " + n.replace('_', ' ')); } // with no room the full bucket is thrown out
 		if (n.equals("bucket")) return done(f.source && (b.equals("water") || b.equals("lava")) ? "collect " + b : soaked ? "collect water" : b.equals("powder_snow") ? "collect powder snow" : "eject bucket");
 		if (n.equals("glass_bottle")) return done(hive ? "honey bottle" : f.fluid.equals("water") ? "water bottle" : "eject glass bottle");
 		if (n.equals("bone_meal")) return fertile(f) ? done("fertilize " + b.replace('_', ' ')) : no("nothing to fertilize");

@@ -16,7 +16,7 @@ public final class Dupers {
 	private static boolean loose(BlockState s) { String n = s.shortName(); return n.endsWith("rail") || n.endsWith("_carpet") || n.endsWith("_coral_fan") || n.endsWith("_coral_wall_fan") || n.endsWith("_coral"); }
 	private static boolean falls(BlockState s) { String n = s.shortName(); return n.equals("sand") || n.equals("red_sand") || n.equals("gravel") || n.endsWith("_concrete_powder"); }
 
-	/** The cells of every such spot. */
+	/** The cells of every such spot. Marked too often rather than too seldom: what is marked is only left unjudged. */
 	public static Set<Pos> find(Grid g) {
 		Set<Pos> r = new TreeSet<>();
 		for (var e : g.cells.entrySet()) {
@@ -29,7 +29,7 @@ public final class Dupers {
 				if (loose(o) && d > 0 && d <= 3) { other = true; near.add(q); }
 				if (o.shortName().equals("end_portal") && d <= 4) portal = true;
 			}
-			boolean is = tnt ? glue && other : l ? glue && push && !s.shortName().endsWith("_coral") && touchesGlue(g, p) : portal && push;
+			boolean is = tnt ? glue && (other || push) : l ? glue && push && !s.shortName().endsWith("_coral") && touchesGlue(g, p) : portal && push;
 			if (is) { r.add(p); r.addAll(near); }
 		}
 		return r;

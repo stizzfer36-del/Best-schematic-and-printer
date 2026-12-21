@@ -92,7 +92,7 @@ public final class Dispenser extends MachineBlock {
 			w.setBlock(front, S.with(fs, "waterlogged", true), TickWorld.UPDATE_ALL);
 			w.fluidTickAt(front);
 			placed = true;
-		} else if (fs.isAir() || w.behavior(fs).replaceable(fs) && !fs.isFluidSource()) {
+		} else if (fs.isAir() || w.behavior(fs).replaceable(fs) || w.fluids.canHoldFluid(fs, FluidState.sourceOf(FluidState.WATER)) && fs.get("waterlogged") == null) { // BucketItem.emptyContents: what is not solid makes room
 			if (!fs.isAir() && !fs.isFluid()) w.destroyBlock(front, true);
 			w.setBlock(front, BlockState.parse(water ? "minecraft:water[level=0]" : "minecraft:lava[level=0]"), TickWorld.UPDATE_ALL);
 			placed = true;

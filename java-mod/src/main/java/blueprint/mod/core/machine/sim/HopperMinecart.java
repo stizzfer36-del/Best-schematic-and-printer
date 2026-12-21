@@ -34,17 +34,12 @@ public final class HopperMinecart extends ContainerMinecart {
 		Pos above = new Pos((int) Math.floor(x), (int) Math.floor(y + 0.5 + 1.0), (int) Math.floor(z));
 		SimContainer block = w.containerAt(above);
 		if (block != null) {
-			for (int i = 0; i < block.size(); i++) {
-				String id = block.id(i);
-				if (block.count(i) == 0 || id == null) continue;
-				if (inventory.add(id, 1) == 0) {
-					block.removeOne(i);
-					collected++;
-					w.event(SimEvent.Type.ITEM_TRANSFERRED, blockPos(), "1x " + id + " from " + above + " into hopper_minecart");
-					return true;
-				}
-			}
-			return false;
+			String id = w.takeAt(above, this::canFit);
+			return id != null && took(w, id, above);
+		}
+		if (MachineIO.accepts(w, above)) {
+			String id = MachineIO.extractDown(w, above, this::canFit);
+			return id != null && took(w, id, above);
 		}
 		ContainerMinecart cart = CartSystem.of(w).containerCartAt(w, above, this);
 		if (cart != null) {
@@ -57,6 +52,12 @@ public final class HopperMinecart extends ContainerMinecart {
 		double[] own = box();
 		own[0] -= 0.25; own[2] -= 0.25; own[3] += 0.25; own[5] += 0.25;
 		return takeItems(w, own);
+	}
+
+	private boolean took(TickWorld w, String id, Pos from) {
+		inventory.add(id, 1); collected++;
+		w.event(SimEvent.Type.ITEM_TRANSFERRED, blockPos(), "1x " + id + " from " + from + " into hopper_minecart");
+		return true;
 	}
 
 	private boolean canFit(String id) {

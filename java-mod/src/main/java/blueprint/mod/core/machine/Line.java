@@ -31,7 +31,7 @@ public final class Line {
 			Pos p = way.get(i).at; BlockState s = now.at(p); String n = s.shortName(), here = Verify.name(n) + " at " + Grid.say(p);
 			if (now.unseen.contains(p)) return new Result(Fault.NOT_LOADED, p, here + " is not loaded", way, unseen);
 			if (n.equals("hopper") && "false".equals(s.get("enabled")) && !(design != null && "false".equals(design.at(p).get("enabled")))) return new Result(Fault.LOCKED, p, here + " is locked: redstone power reaches it", way, unseen);
-			if (n.equals("powered_rail") && !"true".equals(s.get("powered"))) return new Result(Fault.NO_POWER, p, here + " has no power, a cart stops there", way, unseen);
+			if (n.equals("powered_rail") && !"true".equals(s.get("powered")) && i + 1 < way.size() && way.get(i + 1).block.endsWith("rail") && !(design != null && "false".equals(design.at(p).get("powered")))) return new Result(Fault.NO_POWER, p, here + " has no power, a cart stops there", way, unseen);
 			if (i > 0 && Grid.holds(s)) { Boolean full = full(now, w, p); if (full == null) unseen.add(here); else if (full) return new Result(Fault.FULL, p, here + " is full", way, unseen); }
 			if (n.equals("composter") && "8".equals(s.get("level")) && i > 0 && way.get(i - 1).at.equals(p.up()) && !now.at(p.down()).shortName().equals("hopper")) return new Result(Fault.FULL, p, here + " is full and nothing takes the bone meal", way, unseen);
 		}

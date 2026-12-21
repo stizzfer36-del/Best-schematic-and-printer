@@ -60,7 +60,7 @@ abstract class Diode extends Basic {
 		if (isLocked(w, pos, s)) return;
 		boolean on = S.bool(s, "powered");
 		boolean should = shouldTurnOn(w, pos, s);
-		if (on != should && !w.hasScheduledTick(pos, s.name())) {
+		if (on != should && !w.willTickThisTick(pos, s.name())) {
 			int prio = TickWorld.PRIORITY_HIGH;
 			if (shouldPrioritize(w, pos, s)) prio = TickWorld.PRIORITY_EXTREMELY_HIGH;
 			else if (on) prio = TickWorld.PRIORITY_VERY_HIGH;
@@ -166,7 +166,7 @@ abstract class Diode extends Basic {
 		}
 
 		@Override void checkTickOnNeighbor(TickWorld w, Pos pos, BlockState s) {
-			if (w.hasScheduledTick(pos, s.name())) return;
+			if (w.willTickThisTick(pos, s.name())) return;
 			int i = calculateOutputSignal(w, pos, s);
 			int j = w.comparatorOutput(pos);
 			if (i != j || S.bool(s, "powered") != shouldTurnOn(w, pos, s)) {

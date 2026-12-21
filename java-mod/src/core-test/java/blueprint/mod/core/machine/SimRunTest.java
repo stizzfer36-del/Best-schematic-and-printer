@@ -30,6 +30,30 @@ public final class SimRunTest {
 		same(true, SimRun.part(BlockState.parse("minecraft:piston")), "part"); same(true, SimRun.on(BlockState.parse("minecraft:observer[powered=true]")), "on");
 		// model alone
 		Grid f = new Grid(); for (int x = -1; x < 2; x++) for (int z = -1; z < 2; z++) f.put(x, 0, z, "minecraft:farmland[moisture=7]"); f.put(0, 1, 0, "minecraft:wheat[age=0]"); near(1 / 3.0, Yield.chance(f, new Pos(0, 1, 0), "wheat"), 1e-9, "best place, 25 / 10"); near(Yield.TICKS / 21, Yield.perHour(f).get("wheat"), 1e-9, "wheat"); near(52.73, Yield.TICKS, .01, "random ticks an hour");
-		done(SimRunTest.class);
+		copied(); hidden(); done(SimRunTest.class);
+	}
+	/** The copy of a machine that was running: nothing in it may stay stuck. */
+	private static void copied() {
+		// two observers face to face never rest; copied while one of them is on
+		Grid g = new Grid().put(0, 0, 0, "minecraft:observer[facing=east,powered=true]").put(1, 0, 0, "minecraft:observer[facing=west,powered=false]"); Report r = SimRun.run(g, Want.of(600, 5), null); near(100, r.moves().get(new Pos(0, 0, 0)), 3, "once in 6 ticks");
+		// a comparator that was on gives the same as before, so the piston behind the dust does not twitch
+		g = new Grid().put(0, 0, 0, "minecraft:stone").put(1, 0, 0, "minecraft:stone").put(2, 0, 0, "minecraft:stone").put(-1, 0, 0, "minecraft:stone").put(-1, 1, 0, "minecraft:barrel[facing=up,open=false]").put(0, 1, 0, "minecraft:comparator[facing=west,mode=compare,powered=true]").put(1, 1, 0, "minecraft:redstone_wire[east=side,north=none,power=1,south=none,west=side]").put(2, 1, 0, "minecraft:piston[extended=true,facing=up]").put(2, 2, 0, "minecraft:piston_head[facing=up,short=false,type=normal]");
+		g.contents.put(new Pos(-1, 1, 0), List.of(new Grid.Stack(0, "minecraft:dirt", 1))); r = SimRun.run(g, Want.of(400, 5), null); that(r.judged(), r.why()); same(0, r.moves().get(new Pos(2, 1, 0)), "stays as it was");
+		// half a piston
+		g = new Grid().put(0, 0, 0, "minecraft:piston[extended=true,facing=up]").put(5, 0, 0, "minecraft:piston_head[facing=up,short=false,type=normal]"); TickWorld w = SimRun.world(g, Want.of(1, 1), new ArrayList<>()); same("false", w.get(0, 0, 0).get("extended"), "a base without its head"); that(w.get(5, 0, 0).isAir(), "a head without its base");
+		g.put(1, 0, 0, "minecraft:moving_piston[facing=up,type=normal]"); that(SimRun.run(g, Want.of(400, 5), null).why().startsWith("a piston was moving at 1 0 0"), "copied in the middle of a move");
+		// a dropper on a clock of 4 ticks loses no pulse
+		w = new TickWorld(1); w.setSilently(new Pos(0, 0, 0), BlockState.parse("minecraft:dropper[facing=up,triggered=false]")); w.fill(new Pos(0, 0, 0), 0, "minecraft:dirt", 64); for (int i = 0; i < 20; i++) { w.set(1, 0, 0, "minecraft:redstone_block"); w.step(2); w.set(1, 0, 0, "minecraft:air"); w.step(2); } w.step(4); same(44, w.containerAt(new Pos(0, 0, 0)).total(), "20 pulses, 20 items");
+		w = new TickWorld(1); String fast = "minecraft:observer[facing=west,powered=false]"; for (int x = 0; x < 3; x++) w.setSilently(new Pos(x, -1, 0), BlockState.parse("minecraft:stone")); w.setSilently(new Pos(0, 0, 0), BlockState.parse("minecraft:dropper[facing=down,triggered=false]")); w.setSilently(new Pos(1, 0, 0), BlockState.parse("minecraft:repeater[delay=1,facing=east,locked=false,powered=false]")); w.fill(new Pos(0, 0, 0), 0, "minecraft:dirt", 64);
+		w.setSilently(new Pos(0, -1, 0), BlockState.AIR); for (int i = 0; i < 20; i++) { w.set(2, 0, 0, "minecraft:redstone_block"); w.step(2); w.set(2, 0, 0, "minecraft:air"); w.step(2); } w.step(12); same(44, w.containerAt(new Pos(0, 0, 0)).total(), "also when the repeater switches in the same tick as the dropper throws");
+	}
+	/** What nobody can see from outside is not taken for empty. */
+	private static void hidden() {
+		Grid g = new Grid().put(0, 0, 0, "minecraft:dispenser[facing=up,triggered=false]"); that(SimRun.run(g, Want.of(400, 5), null).why().contains("dispenser at 0 0 0"), "a closed dispenser"); g.contents.put(new Pos(0, 0, 0), List.of()); that(SimRun.run(g, Want.of(400, 5), null).judged(), "looked into: empty");
+		g.put(3, 0, 0, "minecraft:hopper[enabled=true,facing=down]").put(4, 0, 0, "minecraft:comparator[facing=west,mode=compare,powered=false]").put(4, -1, 0, "minecraft:stone"); that(SimRun.run(g, Want.of(400, 5), null).why().contains("hopper at 3 0 0"), "a filter"); g.contents.put(new Pos(3, 0, 0), List.of()); that(SimRun.run(g, Want.of(400, 5), null).judged(), "looked into");
+		g.lives("minecraft:zombie"); that(SimRun.run(g, Want.of(400, 5), null).judged(), "a zombie walks by"); g.lives("minecraft:chicken"); that(SimRun.run(g, Want.of(400, 5), null).why().contains("chicken"), "chickens"); same("the mob of the spawner at 0 0 0 is not known", SimRun.hidden(new Grid().put(0, 0, 0, "minecraft:spawner")), "a spawner");
+		// how much each chest gets, and how long nothing comes
+		g = new Grid(); for (int x : new int[]{0, 5}) { g.put(x, 1, 0, "minecraft:hopper[enabled=true,facing=down]").put(x, 0, 0, "minecraft:barrel[facing=up,open=false]"); g.contents.put(new Pos(x, 1, 0), List.of(new Grid.Stack(0, "minecraft:dirt", x == 0 ? 64 : 16))); }
+		Report r = SimRun.run(g, Want.of(1000, 5), null); near(r.all(), r.into(List.of(new Pos(0, 0, 0), new Pos(5, 0, 0))), 1e-6, "all of them"); that(r.into(List.of(new Pos(0, 0, 0))) > r.into(List.of(new Pos(5, 0, 0))), "one of them"); that(r.quiet() > 400 && r.quiet() < 560, "quiet since the last item: " + r.quiet()); same(0, r.mobs(), "nobody came");
 	}
 }

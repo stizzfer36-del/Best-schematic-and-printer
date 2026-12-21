@@ -52,11 +52,11 @@ final class Machines {
 		Grid g = new Grid(); Set<BlockState> told = Collections.newSetFromMap(new IdentityHashMap<>()); int n = 0;
 		for (BlockPos q : BlockPos.betweenClosed(lo, hi)) {
 			if ((++n & 1023) == 0 && breathe != null) breathe.run();
-			if (!l.hasChunkAt(q)) { g.unseen.add(pos(q)); continue; }
+			if (!l.hasChunkAt(q)) { g.unseen.add(pos(q)); if (g.unseen.size() > MOST) throw new IllegalArgumentException("most of it is not loaded; stand closer"); continue; }
 			add(g, q, l.getBlockState(q), told); if (g.cells.size() > MOST) throw new IllegalArgumentException("more than " + MOST + " blocks");
 		}
 		for (Entity e : l.getEntitiesOfClass(Entity.class, new AABB(lo.getX(), lo.getY(), lo.getZ(), hi.getX() + 1, hi.getY() + 1, hi.getZ() + 1))) {
-			String id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath(); if (id.endsWith("minecart")) g.carts.add(new Grid.Cart(id, e.getX(), e.getY(), e.getZ()));
+			String id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath(); if (id.endsWith("minecart")) g.carts.add(new Grid.Cart(id, e.getX(), e.getY(), e.getZ())); else g.lives(id);
 		}
 		return g;
 	}
