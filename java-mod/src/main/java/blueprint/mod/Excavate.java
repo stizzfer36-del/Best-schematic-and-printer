@@ -171,7 +171,7 @@ final class Excavate {
 				if (!home.contains(j.feet()) && !here.contains(start)) return stop("Excavate stopped: no safe way back to where it started, take control");
 				Stance s = idle > 24 ? null : choose(home, here, work);
 				if (s == null) { for (BlockPos p : work) leaveOut(p, "out of reach from any safe spot"); idle = 0; continue; }
-				if (!s.at().equals(j.feet())) { j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); if (!j.walk(s.at(), here)) { bad.add(s.at()); idle++; continue; } j.releaseAll(); j.ticks(2); }
+				if (!s.at().equals(j.feet())) { j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); if (!j.walk(s.at(), here)) { bad.add(s.at()); idle++; continue; } j.releaseAll(); j.stopped(2); }
 				int n = atStance(home, s.at());
 				if (n == 0) { bad.add(s.at()); idle++; } else idle = 0;
 				if (pending.size() >= 24) flush();
@@ -218,14 +218,14 @@ final class Excavate {
 				dug.add(p); pending.add(p); j.sight.touch(p); j.sight.into(j.mc, p);
 				boolean wet = false; for (Direction d : Direction.values()) { BlockPos q = p.relative(d); j.sight.touch(q); wet |= !j.level.getFluidState(q).isEmpty(); }
 				if (wet) { j.release(attack); if (!pick.calm(p)) throw j.end("lava or water came out at " + p.toShortString() + " and could not be shut: " + pick.why); if (!j.level.getBlockState(p).isAir()) leaveOut(p, "shut again: water or lava was behind it"); return true; } // what was hidden behind it, shut at once
-				j.tick(); if (!(j.level.getBlockState(p).getBlock() instanceof FallingBlock)) return true;
+				j.tick(); j.until(() -> j.level.getBlockState(p).getBlock() instanceof FallingBlock || !(j.level.getBlockState(p.above()).getBlock() instanceof FallingBlock), 1); if (!(j.level.getBlockState(p).getBlock() instanceof FallingBlock)) return true; // a tick more only while sand or gravel hangs above
 			}
 			return true;
 		} finally { if (!j.dead) { j.release(attack); j.aiming = false; } }
 	}
 	/** The drops of the last blocks, nearest first, with Gather's own pick-up walk. */
 	private void flush() {
-		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.ticks(10);
+		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10);
 		BlockPos me = j.feet(); pending.sort(Comparator.comparingDouble(p -> p.distSqr(me)));
 		for (BlockPos p : pending) {
 			AABB area = new AABB(p).expandTowards(0, -5, 0).inflate(2);

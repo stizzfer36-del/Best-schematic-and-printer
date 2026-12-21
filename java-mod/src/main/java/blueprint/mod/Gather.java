@@ -129,12 +129,11 @@ final class Gather {
    j.aiming=false;j.still();
    if(hit(p))return true;
   }
-  j.turn(c.yaw(),c.pitch(),60,.12); j.tick();
-		if(hit(p))return true;
-		j.ticks(3);
+  j.turn(c.yaw(),c.pitch(),60,.12); if(j.aimed(p,2))return true;
+		j.stopped(3);
 		c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		if(c==null)return false;
-		j.turn(c.yaw(),c.pitch(),60,.12);j.tick();return hit(p);
+		j.turn(c.yaw(),c.pitch(),60,.12);return j.aimed(p,2);
 	}
 	boolean approach(BlockPos p){
 		if(!j.level.hasChunkAt(p)||j.level.getBlockState(p).isAir())return false;
@@ -145,10 +144,15 @@ final class Gather {
 		near.sort(Comparator.comparingInt(q->f.cost.get(q)));
 		for(BlockPos q:near){
 			if(Planner.line(j.level,j.mc.player,p,q,Vec3.atBottomCenterOf(q).add(0,1.62,0))==null)continue;
-			if(walk(q,f)){j.releaseAll();j.ticks(5);return true;}
+			if(walk(q,f)){j.releaseAll();j.stopped(5);return true;}
 		}
 		return false;
 	}
+	/** All the bag holds, to see a pick-up. */ private int total(){int n=0;for(ItemStack x:j.bag())n+=x.getCount();return n;}
+	/** Until the server answered for the broken block and a drop lies round it, or something came into the bag, at most this many ticks. A block that drops nothing waits it out. */
+	boolean dropped(BlockPos p,int most){int had=total();AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);return j.until(()->!j.pending(p)&&(total()!=had||!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()),most);}
+	/** Until every drop in this box lies on the ground, at most this many ticks. */
+	boolean landed(AABB area,int most){return j.until(()->j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()&&!e.onGround()).isEmpty(),most);}
 	boolean hit(BlockPos p){return j.mc.hitResult instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK&&p.equals(h.getBlockPos());}
 	// A batch is always a subset of the original authorised job. Never infer permission from proximity.
  private boolean batching;
@@ -157,7 +161,7 @@ final class Gather {
  private void flushDrops(){
   if(pendingDrops.isEmpty())return;
   j.release(j.mc.options.keyAttack);
-  j.ticks(10);
+  dropped(pendingDrops.getLast(),10);
   pendingDrops.sort(Comparator.comparingDouble(p->p.distSqr(j.feet())));
   for(var p:pendingDrops){
    var area=new AABB(p).expandTowards(0,-5,0).inflate(2);
@@ -230,8 +234,8 @@ final class Gather {
 		}
 		{int fast=j.miner.pick.tool(s);if(fast>=0&&j.bag().get(fast).isDamageableItem())i=fast;} // the fastest tool in the bag by the game's break time (Efficiency and Fortune counted), not only by its material
 		if(i>=0&&j.bag().get(i).getItem()!=j.mc.player.getMainHandItem().getItem())j.release(j.mc.options.keyAttack);
-  if(i>=0&&!j.select(j.bag().get(i).getItem()))return false;
-		j.tick();
+  Item tool=i>=0?j.bag().get(i).getItem():null;if(tool!=null&&!j.select(tool))return false;
+		if(tool==null)j.tick();else j.holds(tool);
 		if(!aim(p)||!safe(p)||!j.level.getBlockState(p).is(s.getBlock()))return false;
 		for(int n=0;n<12&&!j.mc.player.onGround();n++)j.tick();
 		if(!j.mc.player.onGround()||!hit(p))return false;
@@ -254,9 +258,9 @@ final class Gather {
    }
    return true;
   }
-  j.ticks(5);
+  dropped(p,5);
   if(!j.level.getBlockState(p).isAir())return false;
-		if(!collect(p)){j.ticks(5);if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}}
+		if(!collect(p)){landed(new AABB(p).expandTowards(0,-5,0).inflate(2),5);if(!collect(p)){j.say("drop not recovered",p.toShortString());return false;}}
 		if(!quarry&&patch&&drop(s)!=Items.DIRT&&p.getY()==floor&&j.count(Items.DIRT)>0&&j.level.getBlockState(p).isAir()&&!j.want.containsKey(p)){
 			if(j.place(p,Blocks.DIRT.defaultBlockState(),false)){patched.add(p);j.pr().temporary.remove(p);BlueprintMod.saveWork();}
 		}
@@ -269,7 +273,7 @@ final class Gather {
 			if(!e.isAlive()||!e.getItem().is(need))continue;
 			var q=e.blockPosition();if(!ground(q))continue;
 			var f=Planner.flood(j.level,j.feet(),j.feet(),18,null,1,j::breathe);
-			if(walk(q,f))j.ticks(6);
+			if(walk(q,f))j.until(()->!e.isAlive(),6);
 		}
 	}
 	boolean collect(BlockPos p){
@@ -279,7 +283,7 @@ final class Gather {
 		try{return collect1(p);}finally{Planner.seen=was;}
 	}
 	private boolean collect1(BlockPos p){
-		j.ticks(6);
+		dropped(p,6);
 		AABB area=new AABB(p).expandTowards(0,-5,0).inflate(2);
 		for(int pass=0;pass<12;pass++){
 			var items=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive());
@@ -293,7 +297,7 @@ final class Gather {
 					for(Direction d:Direction.Plane.HORIZONTAL)if(ground(q.relative(d))){q=q.relative(d);break;}
 					if(!ground(q))continue;
 				}
-				if(walk(q,f)){j.ticks(5);moved=true;break;}
+				if(walk(q,f)){j.until(()->!e.isAlive(),5);moved=true;break;}
 			}
 			if(!moved)break;
 		}
@@ -327,7 +331,7 @@ final class Gather {
 		if(!(was.getBlock() instanceof CropBlock)||!j.level.getBlockState(p.below()).is(Blocks.FARMLAND)||!j.level.getBlockState(p).isAir())return;
 		Item seed=was.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:was.is(Blocks.CARROTS)?Items.CARROT:was.is(Blocks.POTATOES)?Items.POTATO:was.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
 		if(seed==null||j.count(seed)==0||!j.select(seed)||!aim(p.below()))return;
-		j.click(j.mc.options.keyUse);j.ticks(8);
+		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).is(was.getBlock())&&!j.pending(p),10);
 		j.say("replanted",p.toShortString());
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
@@ -436,7 +440,7 @@ final class Gather {
 				}
 				if(j.count(need)>=amount)return true;
 			}
-			if(!targets.isEmpty()){j.ticks(8);sweep(need);}
+			if(!targets.isEmpty()){landed(j.mc.player.getBoundingBox().inflate(16),8);sweep(need);}
 			if(j.count(need)>=amount)return true;
 			if(before==j.count(need)){
 				if(j.survival.active&&j.survival.exploreFor(need))continue;

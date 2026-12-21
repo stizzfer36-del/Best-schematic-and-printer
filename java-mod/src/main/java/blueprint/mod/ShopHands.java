@@ -155,9 +155,9 @@ final class ShopHands implements Hands {
 	}
 	@Override public void trade(int at) {
 		if (!(mc.gui.screen() instanceof MerchantScreen m)) return; // choose the trade, look whether the result is what it said, take it with a shift-click
-		run(() -> { McShop.trade(m, at); }); j.ticks(8); ItemStack want = m.getMenu().getOffers().get(at).getResult(), is = m.getMenu().getSlot(2).getItem(); if (!ItemStack.isSameItemSameComponents(want, is) || is.getCount() != want.getCount()) return;
-		run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); j.ticks(3); int free = -1; for (Slot s : m.getMenu().slots) if (s.container instanceof Inventory && (s.getItem().isEmpty() && free < 0 || ItemStack.isSameItemSameComponents(s.getItem(), m.getMenu().getCarried()) && s.getItem().getCount() + m.getMenu().getCarried().getCount() <= s.getItem().getMaxStackSize())) free = s.index; int to = free; if (to >= 0) run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, to, 0, ContainerInput.PICKUP, mc.player)); j.ticks(3);
-		for (int k = 0; k < 2; k++) if (m.getMenu().getSlot(k).hasItem()) { int from = k; run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, from, 0, ContainerInput.QUICK_MOVE, mc.player)); j.ticks(2); } // what was too much goes back
+		run(() -> { McShop.trade(m, at); }); ItemStack want = m.getMenu().getOffers().get(at).getResult(); j.until(() -> { ItemStack r = m.getMenu().getSlot(2).getItem(); return ItemStack.isSameItemSameComponents(want, r) && r.getCount() == want.getCount(); }, 10); ItemStack is = m.getMenu().getSlot(2).getItem(); if (!ItemStack.isSameItemSameComponents(want, is) || is.getCount() != want.getCount()) return;
+		run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); j.until(() -> !m.getMenu().getCarried().isEmpty(), 4); int free = -1; for (Slot s : m.getMenu().slots) if (s.container instanceof Inventory && (s.getItem().isEmpty() && free < 0 || ItemStack.isSameItemSameComponents(s.getItem(), m.getMenu().getCarried()) && s.getItem().getCount() + m.getMenu().getCarried().getCount() <= s.getItem().getMaxStackSize())) free = s.index; int to = free; if (to >= 0) run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, to, 0, ContainerInput.PICKUP, mc.player)); j.until(() -> to < 0 || m.getMenu().getCarried().isEmpty(), 4);
+		for (int k = 0; k < 2; k++) if (m.getMenu().getSlot(k).hasItem()) { int from = k; run(() -> mc.gameMode.handleContainerInput(m.getMenu().containerId, from, 0, ContainerInput.QUICK_MOVE, mc.player)); j.until(() -> !m.getMenu().getSlot(from).hasItem(), 2); } // what was too much goes back
 	}
 	/** An answer in chat, where others could read it: only when the server asked for one and nothing is open. Who calls it has checked that. */
 	@Override public void say(String t) { if (mc.gui.screen() != null) return; j.ticks(2 + t.length()); run(() -> mc.getConnection().sendChat(t)); }
@@ -165,10 +165,10 @@ final class ShopHands implements Hands {
 	@Override public void type(String t) {
 		Screen s = mc.gui.screen(); j.ticks(2 + t.length()); if (mc.gui.screen() != s) return;
 		if (s instanceof AbstractSignEditScreen g) { run(() -> { McShop.sign(g, 0, t); }); j.ticks(2); run(g::onClose); }
-		else if (s instanceof AnvilScreen a) { run(() -> ((EditBox) field(a, AnvilScreen.class, "name")).setValue(t)); j.ticks(6); if (a.getMenu().getSlot(2).hasItem()) run(() -> mc.gameMode.handleContainerInput(a.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); }
+		else if (s instanceof AnvilScreen a) { run(() -> ((EditBox) field(a, AnvilScreen.class, "name")).setValue(t)); j.until(() -> a.getMenu().getSlot(2).hasItem() && a.getMenu().getSlot(2).getItem().getHoverName().getString().equals(t), 8); if (a.getMenu().getSlot(2).hasItem()) run(() -> mc.gameMode.handleContainerInput(a.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); }
 	}
 	@Override public void close() { run(this::shut); }
-	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.ticks(3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }
+	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.until(() -> mc.gui.screen() == null, 3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }
 	void shut() { Screen s = mc.gui.screen(); if (s == null) return; if (s instanceof AbstractContainerScreen<?>) mc.player.closeContainer(); else if (s instanceof DialogScreen<?> || s instanceof ConfirmScreen) mc.gui.setScreen(null); /* Escape would press one of the buttons of a dialog, and that may be "Pay" */ else s.onClose(); }
 	@Override public boolean use() { if (!(mc.hitResult instanceof EntityHitResult)) return false; j.click(mc.options.keyUse); return true; }
 	@Override public void note(String what, String why) { log.accept(what, why); if (j != null) j.say("shop " + what, why); }

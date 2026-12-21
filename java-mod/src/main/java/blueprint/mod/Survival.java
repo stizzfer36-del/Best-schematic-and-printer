@@ -181,7 +181,7 @@ final class Survival {
 	}
 	boolean open(BlockPos p,Class<?> type){
 		if(open1(p,type))return true;
-		j.ticks(10);return open1(p,type); // once more after a busy moment
+		j.until(()->j.mc.gui.screen()==null&&!j.mc.player.isCrouching()&&j.mc.player.onGround()&&j.mc.player.getDeltaMovement().horizontalDistance()<.02,10);return open1(p,type); // once more after a busy moment: when nothing is open, the body stands still and upright
 	}
 	boolean open1(BlockPos p,Class<?> type){
 		if(p==null)return false;
@@ -200,10 +200,10 @@ final class Survival {
 		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
 		for(int t=0;t<40&&!owns(j.mc.gui.screen());t++)j.tick();
 		if(!owns(j.mc.gui.screen())){opening=null;return false;}
-		j.ticks(3);return true;
+		j.until(()->j.mc.player.containerMenu.getStateId()!=0,6);return true; // the server has sent what lies in it
 	}
 	void close(){
-		if(!j.dead&&owns(j.mc.gui.screen())){j.later(()->j.mc.player.closeContainer());j.ticks(2);}
+		if(!j.dead&&owns(j.mc.gui.screen())){j.later(()->j.mc.player.closeContainer());j.closed();}
 		opening=null;
 	}
 	void click(int slot,int button,ContainerInput action){
@@ -418,7 +418,7 @@ final class Survival {
 		Item seed=state.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:state.is(Blocks.CARROTS)?Items.CARROT:state.is(Blocks.POTATOES)?Items.POTATO:state.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:null;
 		if(seed==null)return false;
 		if(!g.harvest(p)||j.count(seed)==0&&!g.obtain(seed,1,0)||!j.select(seed)||!g.aim(p.below()))return false;
-		j.click(j.mc.options.keyUse);j.ticks(8);
+		j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(p).getBlock()==state.getBlock()&&!j.pending(p),10);
 		BlockState replanted=j.level.getBlockState(p);
 		return replanted.getBlock()==state.getBlock()&&replanted.getBlock() instanceof CropBlock replantedCrop&&replantedCrop.getAge(replanted)==0;
 	}
@@ -451,11 +451,11 @@ final class Survival {
 					if(!Steps.till(j.level.getBlockState(soil),Blocks.FARMLAND.defaultBlockState()))return "Unsuitable soil "+soil;
 					int hoe=j.find(i->i.is(ItemTags.HOES));
 					if(hoe<0||!j.select(j.bag().get(hoe).getItem())||!g.aim(soil))return "Could not reach soil "+soil;
-					j.click(j.mc.options.keyUse);j.ticks(7);
+					j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(soil).is(Blocks.FARMLAND)&&!j.pending(soil),8);
 					if(!j.level.getBlockState(soil).is(Blocks.FARMLAND))return "Could not till "+soil;
 				}
 				if(!j.select(Items.WHEAT_SEEDS)||!g.aim(soil))return "Could not aim at "+soil;
-				j.click(j.mc.options.keyUse);j.ticks(8);
+				j.click(j.mc.options.keyUse);j.until(()->j.level.getBlockState(bed).is(Blocks.WHEAT)&&!j.pending(bed),10);
 				if(!j.level.getBlockState(bed).is(Blocks.WHEAT))return "Could not plant "+bed;
 			}
 			return "Planted "+beds.size()+" wheat beds";

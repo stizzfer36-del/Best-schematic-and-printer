@@ -111,7 +111,7 @@ final class Pick {
 	boolean calm(BlockPos p) {
 		for (int n = 0; n < 8; n++) {
 			BlockPos l = leak(p); if (l == null) return true; boolean lava = s.lava(l); j.say(lava ? "shut out lava" : "shut out water", l.toShortString());
-			if (put(l)) { j.ticks(lava ? 2 : 8); s.into(j.mc, p); s.touch(p); continue; }
+			if (put(l)) { BlockPos at = l; j.until(() -> j.level.getFluidState(at).isEmpty(), lava ? 2 : 8); s.into(j.mc, p); s.touch(p); continue; } // until the cell it shut holds no fluid, not a fixed wait
 			put(p); return no((lava ? "lava" : "water") + " at " + l.toShortString());
 		}
 		put(p); return no("too much lava or water");

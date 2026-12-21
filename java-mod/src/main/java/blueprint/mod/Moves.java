@@ -165,7 +165,7 @@ final class Moves {
 		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || way(k.from, g) != way(n.from, n.to) || n.to.y < g.y - 1.1; boolean run = j.feel().gait() > 0, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z());
 		for (int t = 0, max = (int) (k.ticks * 4) + 60; t < max; t++) {
 			if (j.pr().track.knocked) return false; j.atStart(); Model.State s = real(); double near = n == null ? .2 : stop ? .25 : .45;
-			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { apply(g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0); j.ticks(2); } return true; }
+			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { int last = g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0; apply(last); if (last == Model.SNEAK) j.crouched(true, 2); else j.stopped(2); } return true; }
 			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) j.look(Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()), 18); int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
 			j.say(g.kind == 'w' || k.from.kind == 'w' ? "swim" : len == 0 ? "climb" : (q & 15) == 0 ? "brake" : (q & Model.JUMP) != 0 ? "jump" : (q & Model.SNEAK) != 0 ? "crouch along" : (q & Model.SPRINT) != 0 ? "sprint" : "walk", (q & 15) == 0 && len > 0 ? "the model says it slides the rest" : "to " + g.cell.toShortString());
 			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if ((q & Model.JUMP) != 0 && s.ground()) j.pr().track.promise(j.mc, "jump", q);
@@ -182,7 +182,7 @@ final class Moves {
 			if (track.knocked) return false; j.atStart(); Model.State s = real(); double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; double[] now = {-9}, next = {-9}; boolean off = false, stays = true;
 			if (left < .8) { model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }
 			if (now[0] >= SAFE / 2 && (off || now[0] >= next[0] || now[0] > .45)) { j.say("jump", "gap of " + (a.cell.distManhattan(g.cell) - 1) + String.format(Locale.ROOT, ", %.2f before the edge, %.1f blocks/s, the model lands %.2f from missing", left - .3, s.speed() * 20, now[0])); apply(go | Model.JUMP); track.promise(j.mc, "jump", go | Model.JUMP); j.tick(); return fly(g, yaw, go, (int) now[2], ax, az); }
-			if (off || !stays && next[0] < SAFE / 2) { apply(Model.SNEAK); why = "no safe take-off"; j.ticks(6); return false; }
+			if (off || !stays && next[0] < SAFE / 2) { apply(Model.SNEAK); why = "no safe take-off"; j.crouched(true, 2); j.stopped(4); return false; }
 			apply(go); j.say("run up", k.jump.sprint ? "sprinting" : "walking"); j.tick();
 		}
 		return false;
@@ -197,7 +197,7 @@ final class Moves {
 	}
 	/** Crouched, leaning out backwards, one block after the other against the side of the last. Each is written down first and never walked on before the server has it. */
 	private boolean span(Leg k) {
-		Direction d = way(k.from, k.to); var mc = j.mc; Printer pr = j.pr(); if (!j.select(Printer.HELPER.asItem())) return false; int len = k.from.cell.distManhattan(k.to.cell); j.hold(mc.options.keyShift); j.ticks(2);
+		Direction d = way(k.from, k.to); var mc = j.mc; Printer pr = j.pr(); if (!j.select(Printer.HELPER.asItem())) return false; int len = k.from.cell.distManhattan(k.to.cell); j.hold(mc.options.keyShift); j.crouched(true, 2);
 		for (int i = 1; i <= len; i++) {
 			BlockPos p = k.from.cell.below().relative(d, i); if (!level.getBlockState(p).canBeReplaced()) continue; pr.temporary.add(p); BlueprintMod.saveWork(); j.say("bridge", "crouched, over the edge at " + k.from.cell.relative(d, i - 1).toShortString()); boolean put = false;
 			for (int t = 0; t < 80 && !put; t++) {
@@ -208,7 +208,7 @@ final class Moves {
 			if (!put) { if (level.getBlockState(p).isAir()) { pr.temporary.remove(p); BlueprintMod.saveWork(); } return false; } pr.helpers++;
 		}
 		for (int t = 0; t < 120; t++) { if (pr.track.knocked) return false; j.atStart(); Model.State s = real(); double dx = k.to.x() - s.x(), dz = k.to.z() - s.z(), e = Math.hypot(dx, dz); if (e < .25) break; apply(Model.toward(dx, dz, mc.player.getYRot(), false) | Model.SNEAK); j.tick(); }
-		j.halt(); j.ticks(2); return true;
+		j.halt(); j.stopped(2); return true;
 	}
 	private boolean pillar(Leg k) {
 		int h = k.to.cell.getY() - k.from.cell.getY(); if (!walk(new Leg(k.from, k.from, How.WALK, 5, null), null) || !j.raise(h)) { why = "could not pillar up"; return false; } boolean stay = k.to.cell.getX() == k.from.cell.getX() && k.to.cell.getZ() == k.from.cell.getZ(); if (stay) return true;

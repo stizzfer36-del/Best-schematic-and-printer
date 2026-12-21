@@ -192,7 +192,7 @@ final class Miner {
 		BlockPos tried = null; for (int n = 0; n < 40; n++) {
 			if (goal.test(j.feet())) return true; List<BlockPos> path = j.feet().equals(tried) ? null : still(goal); // the last plan while nothing it relied on changed; a new search only when it did, or when it failed without a move
 			if (path == null) { List<BlockPos> walk = shaft.find(j.feet(), goal, far, false, 20000, limit); int w = walk == null ? limit : shaft.found; List<BlockPos> dig = w < 60 ? null : shaft.find(j.feet(), goal, far, true, walk == null ? 60000 : 6000, walk == null ? limit : w * 9 / 10); path = dig != null ? dig : walk; }
-			if (path == null) { pick.why = "no way"; return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.ticks(5); if (n > 8) return false; }
+			if (path == null) { pick.why = "no way"; return false; } lastWay = path; tried = j.feet(); List<BlockPos> way = path; int before = s.changes; BlockPos was = j.feet(); if (calmly(() -> follow(way)) && goal.test(j.feet())) return true; if (before == s.changes && was.equals(j.feet())) { if (n > 2 && !homing) return false; j.moved(5); if (n > 8) return false; }
 		}
 		return false;
 	}
@@ -253,7 +253,7 @@ final class Miner {
 		for (int n = 0; n < 12 && lying(p, it).isEmpty(); n++) j.tick(); int have = j.count(it);
 		for (int n = 0; n < 4; n++) {
 			for (int t = 0; t < 14 && !lying(p, it).isEmpty() && lying(p, it).getFirst().distanceTo(j.mc.player) < 2; t++) j.tick(); var l = lying(p, it); /* a drop out of reach: walk to it at once, no standing about */ if (l.isEmpty()) return; ItemEntity e = l.getFirst(); BlockPos at = e.blockPosition(); int near = n > 1 ? 0 : 1;
-			List<BlockPos> way = shaft.find(j.feet(), c -> Math.abs(c.getX() - at.getX()) + Math.abs(c.getZ() - at.getZ()) <= near && at.getY() - c.getY() >= 0 && at.getY() - c.getY() <= 2, Shaft.to(at), true, 1500, 250); if (way == null) return; if (way.size() > 1 && !follow(way)) return; j.ticks(4);
+			List<BlockPos> way = shaft.find(j.feet(), c -> Math.abs(c.getX() - at.getX()) + Math.abs(c.getZ() - at.getZ()) <= near && at.getY() - c.getY() >= 0 && at.getY() - c.getY() <= 2, Shaft.to(at), true, 1500, 250); if (way == null) return; if (way.size() > 1 && !follow(way)) return; j.until(() -> lying(p, it).isEmpty() || j.count(it) > have, 4); // until it is picked up, not a fixed wait
 		}
 	}
 

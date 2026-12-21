@@ -144,7 +144,7 @@ final class Supply {
 	private boolean trip(Set<Item> ask, int least, boolean must) {
 		j.settleSent(); j.releaseAll(); long began = j.age; int opened = printer.chestsOpened, was = sum(ask); looked.clear(); trouble.clear(); full = false; printer.supplyTrips++; Map<Item, Integer> before = counts(); String what = ask.size() == 1 ? name(ask.iterator().next()) : ask.contains(Items.BUCKET) ? "buckets" : "food";
 		if (j.deck != null) { BlueprintMod.LOG.info("Printer supply: down from the platform at {}", j.feet().toShortString()); j.decked.remove(j.deck); j.comeDown(); } // up on a platform: down first, and up again later
-		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.ticks(5);
+		for (int n = 0; n < 4 && way(j.feet(), j.home, 2, q -> q.contains(j.home)) == null && !j.escape(); n++) j.moved(5);
 		for (int n = 0; n <= marks.size(); n++) { BlockPos c = choose(ask, least, must, was); if (c == null) break; j.say("fetch", what + " and what comes next, from the chest at " + c.toShortString()); looked.add(c); visit(c, ask, least); }
 		boolean back = back(); Map<Item, Integer> got = counts(); before.forEach((i, n) -> got.merge(i, -n, Integer::sum)); got.values().removeIf(n -> n == 0);
 		printer.supplyTicks += j.age - began; BlueprintMod.LOG.info("Printer supply: trip {} for {}, {} chests opened, {} s, brought {}{}{}", printer.supplyTrips, what, printer.chestsOpened - opened, (j.age - began) / 20.0, got, trouble.isEmpty() ? "" : ", trouble " + trouble, back ? "" : ", no way back");
@@ -175,17 +175,17 @@ final class Supply {
 			Item i = e.getKey(); int stuck = 0;
 			while (open != null && j.count(i) < e.getValue() && stuck < 2) {
 				int slot = -1; for (int k = 0; k < size; k++) { ItemStack s = menu.getSlot(k).getItem(); if (s.is(i) && (slot < 0 || s.getCount() > menu.getSlot(slot).getItem().getCount())) slot = k; } if (slot < 0) break;
-				int had = j.count(i); shift(menu, slot); j.ticks(pace); int got = j.count(i) - had; if (got > 0) taken.merge(i, got, Integer::sum); else if (free() == 0) break; else stuck++;
+				int had = j.count(i); shift(menu, slot); j.ticks(pace); j.countChanged(i, had, 6); int got = j.count(i) - had; if (got > 0) taken.merge(i, got, Integer::sum); else if (free() == 0) break; else stuck++;
 			}
 		}
-		j.ticks(3); // the server corrects anything it saw differently
+		int id = menu.getStateId(); j.until(() -> menu.getStateId() != id, 3); // the server corrects anything it saw differently: its next answer, or three ticks
 		if (open != null) { var now = contents(menu, size); seen.put(c, now); if (lacking && !has(ask) && free() == 0) for (Item i : ask) full |= now.containsKey(i); close(); }
 		if (vanished) { vanished = false; trouble.put(c, "was taken away"); seen.remove(c); }
 	}
 	private static Map<Item, Integer> contents(ChestMenu m, int size) { Map<Item, Integer> r = new HashMap<>(); for (int k = 0; k < size; k++) { ItemStack s = m.getSlot(k).getItem(); if (!s.isEmpty()) r.merge(s.getItem(), s.getCount(), Integer::sum); } return r; }
 	/** The same request the game sends for a shift-click. */
 	private void shift(ChestMenu m, int slot) { j.input(); j.later(() -> { if (open != null && mc.gui.screen() == open && mc.player.containerMenu == m) mc.gameMode.handleContainerInput(m.containerId, slot, 0, ContainerInput.QUICK_MOVE, mc.player); }); j.half(); }
-	private void close() { j.later(() -> { Screen s = open; open = null; if (s != null && mc.gui.screen() == s) mc.player.closeContainer(); }); j.ticks(2); }
+	private void close() { Screen was = open; j.later(() -> { Screen s = open; open = null; if (s != null && mc.gui.screen() == s) mc.player.closeContainer(); }); j.until(() -> was == null || mc.gui.screen() != was, 2); }
 
 	/** Short of room: only what the Printer itself brought goes back, first what is not needed any more, then what is needed last. Never the player's own things. */
 	private void tidy(ChestMenu m, int size, Set<Item> ask, int pace) {
@@ -197,7 +197,7 @@ final class Supply {
 				ItemStack s = m.getSlot(q).getItem(); Item i = s.getItem(); if (s.isEmpty() || ask.contains(i) || keep.contains(i) || taken.getOrDefault(i, 0) < s.getCount() || j.count(i) - s.getCount() < own.getOrDefault(i, 0)) continue;
 				if (spare ? j.count(i) - s.getCount() < need.getOrDefault(i, 0) : !first.containsKey(i)) continue; int v = spare ? 0 : first.get(i); if (v > late) { late = v; slot = q; }
 			}
-			if (slot < 0) break; Item i = m.getSlot(slot).getItem().getItem(); int had = j.count(i); j.say("put back", name(i) + (spare ? ": not needed any more" : ": needed last")); shift(m, slot); j.ticks(pace); if (j.count(i) >= had) return; taken.merge(i, j.count(i) - had, Integer::sum);
+			if (slot < 0) break; Item i = m.getSlot(slot).getItem().getItem(); int had = j.count(i); j.say("put back", name(i) + (spare ? ": not needed any more" : ": needed last")); shift(m, slot); j.ticks(pace); j.countChanged(i, had, 6); if (j.count(i) >= had) return; taken.merge(i, j.count(i) - had, Integer::sum);
 		}
 	}
 
@@ -208,9 +208,9 @@ final class Supply {
 			if (j.level.hasChunkAt(c) && !chest(j.level.getBlockState(c))) return "is gone";
 			Planner.Click[] k = {null}; Planner.Flood way = way(j.feet(), c, 1, f -> (k[0] = Planner.reach(j.level, mc.player, c, f, no)) != null); if (way == null) return last; no.add(k[0].stance());
 			if (!j.walk(k[0].stance(), way)) { last = "could not be reached on foot"; continue; }
-			if (!chest(j.level.getBlockState(c))) return "is gone"; j.release(mc.options.keyShift); j.ticks(2); // crouched, a click would place the block in hand
+			if (!chest(j.level.getBlockState(c))) return "is gone"; j.release(mc.options.keyShift); j.crouched(false, 2); // crouched, a click would place the block in hand
 			Planner.Click a = Planner.line(j.level, mc.player, c, j.feet(), mc.player.getEyePosition()); if (a == null) { last = "is hidden behind something"; continue; }
-			j.turn(a.yaw(), a.pitch(), 60, .5); j.tick(); if (!(mc.hitResult instanceof BlockHitResult h) || !h.getBlockPos().equals(c) || mc.player.isCrouching()) { last = "is hidden behind something"; continue; }
+			j.turn(a.yaw(), a.pitch(), 60, .5); j.aimed(c, 3); if (!(mc.hitResult instanceof BlockHitResult h) || !h.getBlockPos().equals(c) || mc.player.isCrouching()) { last = "is hidden behind something"; continue; }
 			at = c; rows = rows(j.level.getBlockState(c)); j.releaseAll(); vanished = false; opening = c; printer.clicks++; j.click(mc.options.keyUse);
 			for (int i = 0; i < 60 && open == null && !vanished; i++) j.tick(); opening = null; if (open == null) { if (vanished) { vanished = false; return "was taken away"; } last = "does not open"; continue; }
 			for (int i = 0; i < 30 && open != null && (open.getMenu().getStateId() == 0 || !lid(c)); i++) j.tick();
