@@ -66,8 +66,10 @@ public final class Auction {
 	static View sort(Shopper s, View v) {
 		Set<String> states = new HashSet<>();
 		for (int n = 0; n < 8 && v != null && v.open(); n++) {
-			Page p = s.page(v); Slot b = button(p, s.k); if (b == null) { s.note("sort", n == 0 ? "no sort button on \"" + Text.clean(v.title()) + "\", reading the prices as they come" : "the sort button is gone"); return v; }
-			Boolean m = mode(b.item()); boolean up = ascending(p, s.k); String state = Page.say(b.item());
+			Page p = s.page(v); boolean up = ascending(p, s.k);
+			if (p.offers.size() >= 6 && up) { s.cheapest = true; s.note("sort", "cheapest first: the prices on the page go up"); return v; }
+			Slot b = button(p, s.k); if (b == null) { s.note("sort", n == 0 ? "no sort button on \"" + Text.clean(v.title()) + "\", reading the prices as they come" : "the sort button is gone"); return v; }
+			Boolean m = mode(b.item()); String state = Page.say(b.item());
 			if (Boolean.TRUE.equals(m) || m == null && up && p.offers.size() >= 6) { s.cheapest = true; s.k.learn("sort", Page.sign(b.item()), .7); s.note("sort", "cheapest first: \"" + Text.clean(b.item().name()) + "\"" + (m == null ? ", seen by the prices going up" : "")); return v; }
 			if (!states.add(state) && m == null) { s.note("sort", "the sort button went round once and never said lowest price first; reading the prices as they come"); return v; }
 			View w = s.click(p, b); if (w == null) return v; v = w;
