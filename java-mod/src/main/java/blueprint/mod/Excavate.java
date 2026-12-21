@@ -99,15 +99,32 @@ final class Excavate {
 			List<BlockPos> rest = new ArrayList<>(band); int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = x0, z1 = x1, y = Integer.MIN_VALUE;
 			for (BlockPos p : rest) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); y = Math.max(y, p.getY()); }
 			double eye = y + 1 + 1.62;
-			while (!rest.isEmpty()) {
-				breathe.run(); int most = 0; double bx = 0, bz = 0;
-				for (int x = x0 - 1; x <= x1 + 1; x += 2) for (int z = z0 - 1; z <= z1 + 1; z += 2) {
-					int c = 0; for (BlockPos p : rest) { double dx = p.getX() - x, dy = p.getY() + .5 - eye, dz = p.getZ() - z; if (dx * dx + dy * dy + dz * dz <= r2 && !(p.getX() == x && p.getZ() == z)) c++; }
-					if (c > most) { most = c; bx = x; bz = z; }
-				}
-				if (most == 0) { n += rest.size(); break; } // too deep for one band: one stance each, to be safe
-				final double sx = bx, sz = bz; rest.removeIf(p -> { double dx = p.getX() - sx, dy = p.getY() + .5 - eye, dz = p.getZ() - sz; return dx * dx + dy * dy + dz * dz <= r2 && !(p.getX() == sx && p.getZ() == sz); }); n++;
-			}
+			List<BitSet> coverage = new ArrayList<>();
+            for(int x=x0-1;x<=x1+1;x+=2) {
+                breathe.run();
+                for(int z=z0-1;z<=z1+1;z+=2){
+                    BitSet reachable=new BitSet(rest.size());
+                    for(int i=0;i<rest.size();i++){
+                        BlockPos p=rest.get(i);
+                        double dx=p.getX()-x,dy=p.getY()+.5-eye,dz=p.getZ()-z;
+                        if((dx!=0 || dz!=0) && dx*dx+dy*dy+dz*dz<=r2)reachable.set(i);
+                    }
+                    if(!reachable.isEmpty())coverage.add(reachable);
+                }
+            }
+            int remaining=rest.size();
+            while(remaining>0){
+                breathe.run();
+                BitSet best=null;int most=0;
+                for(BitSet cells:coverage){
+                    int count=cells.cardinality();
+                    if(count>most){most=count;best=cells;}
+                }
+                if(best==null){n+=remaining;break;}
+                remaining-=most;n++;
+                for(BitSet cells:coverage)if(cells!=best)cells.andNot(best);
+                best.clear();
+            }
 		}
 		return n;
 	}
@@ -148,7 +165,7 @@ final class Excavate {
             Math.sqrt(p.distSqr(next))+.35*here.cost.get(p)).thenComparingLong(BlockPos::asLong));
 		Stance best = null; double most = -1e9; int tried = 0;
 		for (BlockPos c : cells) {
-			if (tried++ >= 160) break; if ((tried & 7) == 0) j.breathe();
+			if (tried++ >= 160 && best!=null) break; if ((tried & 7) == 0) j.breathe();
 			if (!footing(c)) continue; var path = here.path(c); if (path == null || path.size() > 64 || !path.stream().allMatch(this::footing)) continue;
 			Set<BlockPos> k = keep(home, c); Vec3 eye = Planner.eye(j.level, c, 0); int n = 0;
 			for (BlockPos p : open) if (p.distSqr(c) <= 36 && !k.contains(p) && !under(p, c) && Planner.line(j.level, j.mc.player, p, c, eye) != null) n++;
@@ -179,11 +196,16 @@ final class Excavate {
 				if (j.bag().stream().noneMatch(ItemStack::isEmpty)) return stop("Excavate paused: empty the inventory");
 				Planner.Flood home = flood(start), here = flood(j.feet());
 				if (!home.contains(j.feet()) && !here.contains(start)) return stop("Excavate stopped: no safe way back to where it started, take control");
-				Stance s = idle > 24 ? null : choose(home, here, work);
+				if(idle>24)return stop("Excavate paused: no progress from reachable stances");
+                Stance s = choose(home, here, work);
 				if (s == null) { for (BlockPos p : work) leaveOut(p, "out of reach from any safe spot"); idle = 0; continue; }
-				if (!s.at().equals(j.feet())) { j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); if (!j.walk(s.at(), here)) { bad.add(s.at()); idle++; continue; } j.releaseAll(); j.stopped(2); }
+				if (!s.at().equals(j.feet()) && !pending.isEmpty() && pending.getFirst().distSqr(s.at())>64) {
+                    flush();
+                    continue;
+                }
+                if (!s.at().equals(j.feet())) { j.say("excavate", "to a stance that reaches " + s.sees() + " blocks"); if (!j.walk(s.at(), here)) { bad.add(s.at()); idle++; continue; } j.releaseAll(); j.stopped(2); }
 				int n = atStance(home, s.at());
-				if (n == 0) { bad.add(s.at()); idle++; } else idle = 0;
+				if (n == 0) { bad.add(s.at()); idle++; } else { idle = 0; bad.clear(); }
 				if (pending.size() >= 24 || !pending.isEmpty() && pending.getFirst().distSqr(j.feet())>100) flush();
 			}
 			flush(); return "Excavate: " + done();

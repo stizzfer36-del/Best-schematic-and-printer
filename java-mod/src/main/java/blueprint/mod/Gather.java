@@ -162,8 +162,10 @@ final class Gather {
   if(pendingDrops.isEmpty())return;
   j.release(j.mc.options.keyAttack);
   dropped(pendingDrops.getLast(),10);
-  pendingDrops.sort(Comparator.comparingDouble(p->p.distSqr(j.feet())));
-  for(var p:pendingDrops){
+  while(!pendingDrops.isEmpty()){
+   var me=j.feet();
+   var p=java.util.Collections.min(pendingDrops,Comparator.comparingDouble(q->q.distSqr(me)));
+   pendingDrops.remove(p);
    var area=new AABB(p).expandTowards(0,-5,0).inflate(2);
    if(!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->e.isAlive()).isEmpty()&&!collect(p))
     j.say("drop not recovered",p.toShortString());
@@ -185,7 +187,12 @@ final class Gather {
   try{
    while(!todo.isEmpty()&&(quarry||j.count(need)<amount)){
     if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty))break;
-    var group=planner.choose(new ArrayList<>(todo),quarry?5:amount-j.count(need));
+    var nearby=new ArrayList<>(todo);
+    if(quarry){
+     BlockPos here=j.feet();
+     nearby.sort(Comparator.comparingDouble((BlockPos p)->p.distSqr(here)).thenComparingLong(BlockPos::asLong));
+    }
+    var group=planner.choose(nearby,quarry?5:amount-j.count(need));
     if(group==null)break;
     if(group.route()!=null&&!pendingDrops.isEmpty()){flushDrops();continue;}
     if(group.route()!=null&&!travel(group.stand(),group.route(),group.order().getFirst()))break;
@@ -371,10 +378,11 @@ final class Gather {
 				var todo=candidates(null,false);if(todo.isEmpty())break;
 				int before=n;
     n+=runGroups(todo,null,0,true);
+    if(n>before)continue;
     for(var p:todo){
 					if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8)return "Quarry paused: rest and eat";
 					if(j.bag().stream().noneMatch(ItemStack::isEmpty))return "Quarry paused: empty the inventory";
-					if(dig(p,true))n++;else failed.add(p);j.breathe();
+					if(dig(p,true)){n++;break;}else failed.add(p);j.breathe();
 				}
 				if(n==before)break;
 			}
@@ -383,7 +391,7 @@ final class Gather {
 			var lo=BlockPos.min(a,b);var hi=BlockPos.max(a,b);
 			var box=new AABB(lo.getX(),lo.getY()-5,lo.getZ(),hi.getX()+1,hi.getY()+2,hi.getZ()+1);
 			int drops=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,box,e->e.isAlive()).stream().mapToInt(e->e.getItem().getCount()).sum();
-			return "Quarry: "+n+" drops collected, "+left+" blocks remain, "+drops+" dropped items remain (protected, unreachable or unsupported)";
+			return "Quarry: "+n+" blocks cleared, "+left+" blocks remain, "+drops+" dropped items remain (protected, unreachable or unsupported)";
 		}finally{busy=false;}
 	}
 	boolean food(){
