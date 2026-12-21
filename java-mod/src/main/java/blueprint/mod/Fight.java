@@ -89,8 +89,8 @@ final class Fight {
 	// ---- the way in and out ----
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
-		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fight()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
-		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fight() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
+		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fighting()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
+		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fighting() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
 		List<Foe> all = foes(); if (all.isEmpty() && !hurtByFriend()) return; times++; if (!all.isEmpty()) Mind.events.fire(Events.Type.THREAT, j.age, all.getFirst().name(), Recall.at(all.getFirst().e().blockPosition()), all.size());
 		var p = mc.player; busy = true; boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel;
 		try {
@@ -247,7 +247,7 @@ final class Fight {
 	private void fighting() {
 		from = j.age; long next = 0; int calm = 0, runs = 0; lost = 0; swings = crits = shots = 0; scene = start = null; felt.clear(); flown.clear(); for (Entity x : j.level.entitiesForRendering()) if (x instanceof Projectile) flown.add(x.getId()); noTower = noNarrow = false; Decision d = null; first = null; who = ""; ran = false; Set<Integer> ids = Set.of(); met = new LinkedHashSet<>(); did = new ArrayList<>(); stuckAt = swungAt = j.age;
 		for (;;) {
-			if (!BlueprintMod.care.fight()) break; List<Foe> foes = foes();
+			if (!BlueprintMod.care.fighting()) break; List<Foe> foes = foes();
 			if (foes.isEmpty() && hurtByFriend()) { j.say("run", "hurt by " + untouchable.getName().getString() + ", which is never hit back"); BlockPos go = refuge(List.of(Combat.foe(mc.player, untouchable))); untouchable = null; if (go != null) follow(go, List.of(), 200); continue; }
 			if (foes.isEmpty()) { if (++calm > 12) break; drop(); j.halt(); j.tick(); continue; } calm = 0; lastFoe = j.age; foes.forEach(f -> met.add(f.e()));
 			Set<Integer> is = new HashSet<>(); foes.forEach(f -> is.add(f.e().getId()));

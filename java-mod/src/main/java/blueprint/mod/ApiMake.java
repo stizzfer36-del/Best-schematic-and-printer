@@ -47,7 +47,8 @@ final class ApiMake implements MakeApi {
 		wanted.forEach((id, n) -> bill.merge(ApiKit.id(ApiKit.item(id)), ApiKit.in(n == null ? 0 : n, 0, 100_000, "an amount"), Integer::sum));
 		bill.values().removeIf(n -> n == 0);
 		for (ItemStack s : p.getInventory().getNonEquipmentItems()) if (!s.isEmpty()) have.merge(ApiKit.id(s.getItem()), s.getCount(), Integer::sum);
-		return Collections.unmodifiableMap(new LinkedHashMap<>(Kitchen.plan(bill, have, have, book(), id -> 5, c::breathe).raw()));
+		GameBook book = book();
+		return Collections.unmodifiableMap(new LinkedHashMap<>(Kitchen.plan(bill, have, have, book, id -> book.basic(id) ? 5 : Double.POSITIVE_INFINITY, c::breathe).raw()));
 	}
 	@Override public int craftable(String id) {
 		c.player();

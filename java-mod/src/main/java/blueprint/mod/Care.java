@@ -39,7 +39,12 @@ public final class Care {
 	/** Lay the hotbar out for the coming work, join half stacks, throw out marked junk. */
 	public boolean sort() { return sort; } public void sort(boolean on) { sort = on; save(); }
 	/** Fight, hold, heal or run when a mob attacks; never against players. Off until the player switches it on. */
-	public boolean fight() { return fight; } public void fight(boolean on) { fight = on; save(); }
+	public boolean fight() { return fight; } public void fight(boolean on) { fight = on; fightUntil = 0; save(); }
+	private volatile long fightUntil;
+	/** A monster is upon a character that works by itself: it answers for so many ticks, whatever the switch says. The switch and the file stay as the player left them. */
+	void fightNow(int ticks) { fightUntil = Mind.now() + ticks; }
+	/** Does it fight now: switched on, or for the moment. */
+	boolean fighting() { return fight || Mind.now() < fightUntil; }
 	/** Health points, 2 per heart. */
 	public int restAt() { return restAt; } public void restAt(int hp) { restAt = Math.clamp(hp, 2, 18); goOnAt = Math.max(goOnAt, restAt + 1); save(); }
 	public int goOnAt() { return goOnAt; } public void goOnAt(int hp) { goOnAt = Math.clamp(hp, restAt + 1, 20); save(); }
