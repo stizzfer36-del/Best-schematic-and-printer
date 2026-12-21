@@ -107,7 +107,7 @@ public final class BlueprintMod implements ClientModInitializer {
 	}
 	public static void load(Path f) throws Exception {
 		Minecraft mc = Minecraft.getInstance(); Blueprint b = Formats.read(f);
-		printer.stop("another blueprint was loaded");
+		stopAll("another blueprint was loaded");
 		placement = new Placement(b, f, mc.player.blockPosition().relative(mc.player.getDirection(), 3)); saveWork();
 	}
 	/** Marks the chest in view, or takes the mark off again. */
@@ -115,7 +115,7 @@ public final class BlueprintMod implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance(); printer.stop("the supply chests changed"); BlockPos old = Supply.marked(mc, printer.supplies, p);
 		if (old != null) printer.supplies.remove(old); else printer.supplies.add(p); saveWork();
 	}
-	public static void changed() { printer.stop("the blueprint moved"); placement.update(); saveWork(); }
+	public static void changed() { stopAll("the blueprint moved"); placement.update(); saveWork(); }
 
 	public static Path capture(String ext) throws Exception {
 		var l = Minecraft.getInstance().level; BlockPos a = BlockPos.min(cornerA, cornerB), b = BlockPos.max(cornerA, cornerB), size = b.subtract(a).offset(1, 1, 1);

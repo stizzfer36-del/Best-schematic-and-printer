@@ -28,7 +28,8 @@ public final class WorkflowPlugins {
 	private static final List<String> MSGS = new ArrayList<>();
 	private static URLClassLoader loader;
 	private static WorkflowPlugin active;
-	private static HostImpl activeHost;
+	private static volatile HostImpl activeHost;
+    private static int discarded;
 	private static String lastStatus = "Workflow idle";
 	private static boolean registered, loaded;
 
@@ -47,7 +48,7 @@ public final class WorkflowPlugins {
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (m == null) return; String line = m.getString(); synchronized (MSGS) { MSGS.add(line); while (MSGS.size() > 1500) MSGS.remove(0); } });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (m == null) return; String line = m.getString(); synchronized (MSGS) { MSGS.add(line); if(MSGS.size()>1500){MSGS.remove(0);discarded++;} } });
 		load();
 	}
 
@@ -111,7 +112,7 @@ public final class WorkflowPlugins {
 		catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} start failed", p.id(), t); host.status = "plugin error: " + t; ok = false; }
 		if (!ok) {
 			lastStatus = host.status.isEmpty() || host.status.equals("idle") ? "workflow did not start: " + p.id() : host.status;
-			active = null; activeHost = null; return false;
+			active = null; activeHost = null; host.cancelJob("workflow start failed"); return false;
 		}
 		lastStatus = p == BUILTIN ? Workflow.statusLine() : host.statusLine();
 		return true;
@@ -128,11 +129,12 @@ public final class WorkflowPlugins {
 		HostImpl h = activeHost;
 		try { p.tick(h); }
 		catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} tick failed", p.id(), t); h.status = "plugin error: " + t; h.stopRequested = true; h.stopReason = "plugin error"; }
-		if (h.completed) { lastStatus = h.statusLine(); active = null; activeHost = null; }
+		if (h.completed && !h.stopRequested) { lastStatus = h.statusLine(); active = null; activeHost = null; }
 		else if (h.stopRequested) {
 			String why = h.stopReason;
 			active = null; activeHost = null;
-			try { p.stop(h, why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
+			h.cancelJob(why);
+            try { p.stop(h, why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
 			h.status = "paused: " + why; lastStatus = h.statusLine();
 		}
 	}
@@ -141,11 +143,13 @@ public final class WorkflowPlugins {
 		WorkflowPlugin p = active; HostImpl h = activeHost;
 		if (p == null) { if (Workflow.active()) Workflow.stop(why); return; }
 		active = null; activeHost = null;
-		try { p.stop(h, why == null ? "" : why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
+		if(h!=null)h.cancelJob(why);
+        try { p.stop(h, why == null ? "" : why); } catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} stop failed", p.id(), t); }
 		lastStatus = p == BUILTIN ? Workflow.statusLine() : (h != null ? h.statusLine() : "workflow paused: " + why);
 	}
 
 	public static void worldChanged() {
+        synchronized(MSGS){discarded+=MSGS.size();MSGS.clear();}
 		if (active == BUILTIN) { Workflow.worldChanged(); lastStatus = Workflow.statusLine(); active = null; activeHost = null; }
 		else if (active != null) stop("world changed");
 		else if (Workflow.active()) Workflow.worldChanged();
@@ -197,28 +201,34 @@ public final class WorkflowPlugins {
 
 	private static final class HostImpl implements WorkflowHost {
 		final String id; final Path stateFile;
-		String status = "idle"; String lastResult = ""; boolean stopRequested, completed; String stopReason = "";
+		String status = "idle"; String lastResult = ""; volatile boolean stopRequested, completed;
+        private boolean ownsJob;
+        private boolean live(){return activeHost==this && !stopRequested && !completed && BlueprintMod.permission.allowed();}
+        private void cancelJob(String why){if(ownsJob && BlueprintMod.printer.on())BlueprintMod.printer.stop(why);ownsJob=false;}
+        String stopReason = "";
 
 		HostImpl(String id) { this.id = id; this.stateFile = CONFIG.resolve("workflows").resolve(id.replaceAll("[^A-Za-z0-9._-]", "_") + ".json"); }
 
 		String statusLine() { return "Plugin " + id + " - " + status; }
 
 		@Override public String pluginId() { return id; }
-		@Override public String placementKey() { Placement p = BlueprintMod.placement; return p == null ? "" : p.file.toAbsolutePath() + "|" + p.origin.toShortString() + "|" + p.rotation.name() + "|" + p.mirror.name(); }
+		@Override public String placementKey() { return Workflow.key(BlueprintMod.placement); }
 		@Override public int[] placementOrigin() { Placement p = BlueprintMod.placement; return p == null ? new int[0] : new int[]{p.origin.getX(), p.origin.getY(), p.origin.getZ()}; }
 		@Override public String playerName() { Minecraft mc = Minecraft.getInstance(); return mc.player == null ? "" : mc.player.getName().getString(); }
 		@Override public boolean printerOn() { return BlueprintMod.printer.on(); }
 		@Override public String printerStatus() { return BlueprintMod.printer.status; }
-		@Override public boolean startPrinter() { Minecraft mc = Minecraft.getInstance(); return mc.player != null && BlueprintMod.placement != null && BlueprintMod.printer.start(BlueprintMod.placement); }
+		@Override public boolean startPrinter() { Minecraft mc = Minecraft.getInstance(); if(!live() || printerOn() || mc.player==null || BlueprintMod.placement==null)return false; return ownsJob=BlueprintMod.printer.start(BlueprintMod.placement); }
 		@Override public boolean runErrand(String kind, WorkflowErrand body) {
-			lastResult = "";
-			boolean ok = BlueprintMod.printer.errand(null, j -> {
+			if(!live() || printerOn())return false;
+            lastResult = "";
+            boolean ok = BlueprintMod.printer.errand(null, j -> {
 				if (j.home == null) j.home = j.feet();
 				try { String r = body.run(new ActionsImpl(j)); lastResult = r == null ? "ok" : r; return lastResult; }
 				catch (Printer.Stopped | Printer.Halt stop) { throw stop; }
                 catch (Throwable t) { BlueprintMod.LOG.warn("plugin {} errand {}", id, kind, t); lastResult = "error: " + t; return lastResult; }
 			});
-			if (!ok) lastResult = "not started: " + BlueprintMod.printer.status;
+			ownsJob=ok;
+            if (!ok) lastResult = "not started: " + BlueprintMod.printer.status;
 			return ok;
 		}
 		@Override public String lastErrandResult() { return lastResult; }
@@ -239,10 +249,10 @@ public final class WorkflowPlugins {
 			try { List<String> out = new ArrayList<>(); for (var n : McShop.commands().getRoot().getChildren()) out.add(n.getName()); Collections.sort(out); return out; }
 			catch (Throwable t) { return List.of(); }
 		}
-		@Override public void sendCommand(String command) { Minecraft mc = Minecraft.getInstance(); if (mc.getConnection() != null) mc.getConnection().sendCommand(command); }
-		@Override public void chat(String text) { Minecraft mc = Minecraft.getInstance(); if (mc.getConnection() != null) mc.getConnection().sendChat(text); }
-		@Override public int messageCount() { synchronized (MSGS) { return MSGS.size(); } }
-		@Override public List<String> messagesSince(int count) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(count, 0, MSGS.size()), MSGS.size())); } }
+		@Override public void sendCommand(String command) { Minecraft mc = Minecraft.getInstance(); if (live() && mc.getConnection() != null) mc.getConnection().sendCommand(command); }
+		@Override public void chat(String text) { Minecraft mc = Minecraft.getInstance(); if (live() && mc.getConnection() != null) mc.getConnection().sendChat(text); }
+		@Override public int messageCount() { synchronized (MSGS) { return discarded+MSGS.size(); } }
+		@Override public List<String> messagesSince(int count) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(count-discarded, 0, MSGS.size()), MSGS.size())); } }
 		@Override public Map<String, Integer> bag() { return BlueprintAccounting.bag(Minecraft.getInstance()); }
 		@Override public Map<String, Integer> blueprintNeed() { return BlueprintAccounting.need(Minecraft.getInstance(), BlueprintMod.placement); }
 		@Override public int count(String itemId) {

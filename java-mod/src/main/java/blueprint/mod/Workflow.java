@@ -77,7 +77,7 @@ public final class Workflow {
 		return Planner.low(mc.level, b.above()) ? b.above() : b;
 	}
 
-	private static String key(Placement p) { return p == null ? "" : BlueprintMod.permission.here().id()+"|"+Minecraft.getInstance().level.dimension().identifier()+"|"+(p.file==null?p.bp.name:p.file.toAbsolutePath()) + "|" + p.origin.toShortString() + "|" + p.rotation.name() + "|" + p.mirror.name(); }
+	static String key(Placement p) { return p == null || BlueprintMod.permission.here()==null || Minecraft.getInstance().level==null ? "" : BlueprintMod.permission.here().id()+"|"+Minecraft.getInstance().level.dimension().identifier()+"|"+(p.file==null?p.bp.name:p.file.toAbsolutePath()) + "|" + p.origin.toShortString() + "|" + p.rotation.name() + "|" + p.mirror.name(); }
 
 	/** Called by BlueprintMod when Start print is pressed (or again while paused). */
 	public static boolean startOrResume() {
@@ -167,7 +167,7 @@ public final class Workflow {
 				else if (cmdTicks > 200) finishCmd(false, "did not arrive home");
 			}
 			case "balance" -> {
-				Double v = null; for (String l : cmdLines) { Double x = Sell.parseBalance(l); if (x != null && x > v0(v)) v = x; }
+				Double v = null; for (String l : cmdLines) { Double x = Sell.parseBalance(l); if (x != null) v = x; }
 				if (anyFail(cmdLines)) finishCmd(false, String.join(" / ", cmdLines));
 				else if (v != null) { s.rawBalance = v; finishCmd(true, ""); }
 				else if (cmdTicks > 80) finishCmd(false, "balance not seen");
@@ -186,7 +186,7 @@ public final class Workflow {
 			default -> { if (cmdTicks > 100) finishCmd(false, "timeout"); }
 		}
 	}
-	private static double v0(Double v) { return v == null ? -1 : v; }
+
 
 	private static void startPrinter(Minecraft mc, Placement p, String kind) {
 		if (!BlueprintMod.printer.start(p)) { fail("Printer did not start: " + BlueprintMod.printer.status); return; }

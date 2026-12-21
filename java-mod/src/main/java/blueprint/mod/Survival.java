@@ -166,7 +166,7 @@ final class Survival {
 	BlockPos station(Block block){
 		var at=j.feet();
 		for(var p:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,2,4)))
-			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||stations.contains(p)))return p.immutable();
+			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||stations.contains(p)||Gather.ours.contains(p)))return p.immutable();
 		if(j.count(block.asItem())==0)return null;
 		// two steps away on the same level first; standing in a dug hollow, one level up or down, or one or three steps away
 		for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,1,3})for(Direction dir:Direction.Plane.HORIZONTAL){
@@ -286,14 +286,44 @@ final class Survival {
 		else {head=result==Items.STONE_AXE?Items.COBBLESTONE:Items.IRON_INGOT;if(!g.obtain(head,3,0))return false;}
 		return recipe(result,head,head,null,head,Items.STICK,null,null,Items.STICK);
 	}
-	boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
+	// Pick up each source stack once. Split only the final stack when the request is smaller.
+    private boolean loadFurnace(AbstractContainerMenu menu,Item item,int slot,int amount){
+        if(amount<0||!menu.getCarried().isEmpty())return false;
+        for(int k=menu.slots.size()-36;k<menu.slots.size()&&amount>0;k++){
+            var source=menu.getSlot(k).getItem();
+            if(!source.is(item))continue;
+            var dest=menu.getSlot(slot);
+            if(!dest.mayPlace(source)||!dest.getItem().isEmpty()&&!ItemStack.isSameItemSameComponents(dest.getItem(),source))continue;
+            int count=source.getCount(),move=Math.min(count,amount);
+            click(k,0,ContainerInput.PICKUP);
+            if(!menu.getCarried().is(item)||menu.getCarried().getCount()!=count)return false;
+            if(move==count)click(slot,0,ContainerInput.PICKUP);
+            else for(int i=0;i<move;i++){
+                if(!menu.getCarried().is(item)||menu.getCarried().getCount()!=count-i)return false;
+                click(slot,1,ContainerInput.PICKUP);
+            }
+            boolean ok=menu.getCarried().getCount()==count-move;
+            if(!menu.getCarried().isEmpty())click(k,0,ContainerInput.PICKUP);
+            if(!ok||!menu.getCarried().isEmpty())return false;
+            amount-=move;
+        }
+        return amount==0;
+    }
+    boolean smelt(int n){return smelt(Items.RAW_IRON,Items.IRON_INGOT,n);}
 	/** Until the bag holds n of the result: the furnace is loaded, then emptied again, waiting there only for what is left. */
 	boolean smelt(Item raw,Item result,int n){
 		if(j.count(result)>=n)return true;
 		if(cooking!=null&&!take()&&cooking!=null)return false; // what the furnace was making first: it is the only one
 		if(j.count(result)>=n)return true;
-		if(!startSmelt(raw,result,n))return j.count(result)>=n;
-		return take();
+		while(j.count(result)<n){
+            int before=j.count(result),target=Math.min(n,before+64);
+            if(!startSmelt(raw,result,target)){
+                if(j.count(result)>=target)continue;
+                return false;
+            }
+            if(!take() || j.count(result)<=before)return false;
+        }
+        return true;
 	}
 	/** The furnace that is cooking, what for (the result, and how many of it the bag should hold), and the tick it should be done. */
 	private BlockPos cooking;private Item cookingResult;private int cookingFor;private long cookingDone;
@@ -301,15 +331,20 @@ final class Survival {
 	 *  What an earlier load left in it (made items, unsmelted ones, another fuel) is taken out first. True when the furnace now cooks for this. */
 	boolean startSmelt(Item raw,Item result,int n){
 		if(j.count(result)>=n)return false;
-		if(cooking!=null){if(cookingResult==result){cookingFor=Math.max(cookingFor,n);return true;}if(!take()&&cooking!=null)return false;}
+		if(cooking!=null){if(cookingResult==result&&cookingFor>=n)return true;if(!take()&&cooking!=null)return false;}
 		if(furnace==null||!j.level.getBlockState(furnace).is(Blocks.FURNACE)){
-			Item c=Items.COBBLESTONE;
-			if(j.count(Items.FURNACE)==0&&(!g.obtain(c,8,0)||!recipe(Items.FURNACE,c,c,c,c,null,c,c,c,c)))return false;
 			furnace=station(Blocks.FURNACE);
+            if(furnace==null){
+                Item c=Items.COBBLESTONE;
+                if(j.count(Items.FURNACE)>0||!g.obtain(c,8,0)||!recipe(Items.FURNACE,c,c,c,c,null,c,c,c,c))return false;
+                furnace=station(Blocks.FURNACE);
+            }
 		}
 		int need=n-j.count(result);
-		if(furnace==null){j.say("smelt","no furnace");return false;}if(!supply(raw,need)){j.say("smelt","no "+raw);return false;}
-		Item fuel=Items.COAL;int pieces=(need+7)/8;
+        if(need<=0 || need>64)return false;
+        if(furnace==null){j.say("smelt","no furnace");return false;}if(!supply(raw,need)){j.say("smelt","no "+raw);return false;}
+		int pieces=(need+7)/8;
+        Item fuel=j.count(Items.COAL)<pieces && j.count(Items.CHARCOAL)>=pieces?Items.CHARCOAL:Items.COAL;
 		if(j.count(fuel)<pieces&&!g.obtain(fuel,pieces,0)){
 			pieces=(need*2+2)/3;
 			if(!logs(pieces)){
@@ -330,8 +365,13 @@ final class Survival {
 			if(!m.getSlot(0).getItem().isEmpty()||!m.getSlot(2).getItem().isEmpty()||!m.getSlot(1).getItem().isEmpty()&&!m.getSlot(1).getItem().is(fuel)){j.say("smelt","the furnace keeps what is in it (bag full?)");return false;}
 			need=n-j.count(result);if(need<=0)return false; // the leftovers were enough
 			// fuel first (the recipe book does not put fuel in), then the recipe book puts the raw in
-			for(int i=0;i<pieces;i++)if(!put(fuel,1))return false;
-			if(!placeByBook(m,raw,true,BOOK_FURNACE)){j.say("smelt","recipe book did not fill the furnace: by hand");for(int i=0;i<need;i++)if(!put(raw,0))return false;}
+			pieces=(fuel==Items.COAL||fuel==Items.CHARCOAL)?(need+7)/8:(need*2+2)/3;
+            int extra=Math.max(0,pieces-m.getSlot(1).getItem().getCount());
+            if(!loadFurnace(m,fuel,1,extra))return false;
+            if(j.count(raw)==need)placeByBook(m,raw,true,BOOK_FURNACE);
+            var input=m.getSlot(0).getItem();
+            if(!input.isEmpty()&&!input.is(raw))return false;
+            if(!loadFurnace(m,raw,0,need-input.getCount()))return false;
 			cooking=furnace;cookingResult=result;cookingFor=n;cookingDone=j.age+need*200L;
 			j.say("smelt",need+" "+result+" cooking at "+furnace.toShortString()+": back in "+need*10+" s");
 		}finally{close();}
@@ -360,6 +400,8 @@ final class Survival {
 	boolean supply(Item it,int n){
 		if(j.count(it)>=n)return true;
 		if(it==Items.IRON_INGOT)return smelt(n);
+        if(it==Items.GOLD_INGOT)return smelt(Items.RAW_GOLD,it,n);
+        if(it==Items.COPPER_INGOT)return smelt(Items.RAW_COPPER,it,n);
 		if(it==Items.STONE)return smelt(Items.COBBLESTONE,it,n);
 		if(it==Items.SMOOTH_STONE)return smelt(Items.STONE,it,n);
 		if(it==Items.GLASS)return smelt(Items.SAND,it,n);
@@ -390,7 +432,7 @@ final class Survival {
 		return g.obtain(it,n,0);
 	}
 	/** Made another way than by a crafting grid (smelted, or the backpack's own stick craft): a leaf of the crafting tree. */
-	private static final Set<Item> OWN_WAY=Set.of(Items.IRON_INGOT,Items.STONE,Items.SMOOTH_STONE,Items.GLASS,Items.BAKED_POTATO,Items.STICK,Items.WATER_BUCKET);
+	private static final Set<Item> OWN_WAY=Set.of(Items.IRON_INGOT,Items.GOLD_INGOT,Items.COPPER_INGOT,Items.STONE,Items.SMOOTH_STONE,Items.GLASS,Items.BAKED_POTATO,Items.STICK,Items.WATER_BUCKET);
 	/** The whole crafting tree, planned once from what the bag holds: what has to be got first (the leaves), then what is crafted in which order
 	 *  and how many sets of each, bottom up, every part in one table open. True when the bag then holds n of it. */
 	boolean tree(Item it,int n,Item[] grid){
@@ -415,7 +457,7 @@ final class Survival {
 	private void expand(Item item,int n,Item[] grid,Map<Item,Integer> stock,Map<Item,Integer> crafts,Map<Item,Integer> leaves,Deque<Item> path){
 		if(grid==null){leaves.merge(item,n,Integer::sum);stock.merge(item,-Math.min(n,stock.getOrDefault(item,0)),Integer::sum);return;}
 		int use=Math.min(n,stock.getOrDefault(item,0));stock.merge(item,-use,Integer::sum);n-=use;if(n<=0)return;
-		int each=yields.getOrDefault(item,1),sets=Math.min(64,(n+each-1)/each);stock.merge(item,sets*each-n,Integer::sum);
+		int each=yields.getOrDefault(item,1),sets=Math.min(64,(n+each-1)/each);stock.merge(item,Math.max(0,sets*each-n),Integer::sum);
 		Map<Item,Integer> per=new LinkedHashMap<>();for(Item in:grid)if(in!=null)per.merge(in,1,Integer::sum);
 		path.push(item);
 		for(var e:per.entrySet()){Item in=e.getKey();boolean leaf=OWN_WAY.contains(in)||making.contains(in)||path.contains(in)||path.size()>=6;expand(in,sets*e.getValue(),leaf?null:book(in),stock,crafts,leaves,path);}

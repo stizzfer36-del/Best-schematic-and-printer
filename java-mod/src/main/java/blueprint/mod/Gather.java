@@ -15,7 +15,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 final class Gather {
 	static BlockPos a,b;
 	static boolean auto,patch,safety=true;
-	static void reset(){Survival.recover=true;a=b=null;auto=patch=false;safety=true;}
+	static void reset(){ours.clear();Survival.recover=true;a=b=null;auto=patch=false;safety=true;}
 	static void mark(Minecraft mc,boolean first){
 		if(mc.hitResult instanceof BlockHitResult h && h.getType()==HitResult.Type.BLOCK){
 			if(first)a=h.getBlockPos();else b=h.getBlockPos();
