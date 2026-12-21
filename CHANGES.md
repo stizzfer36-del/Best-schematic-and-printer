@@ -1,5 +1,49 @@
 # Versions
 
+## 0.9.0 (2026-12-21) for Minecraft 26.4.1
+
+The full plan in one version. Written in the cloud without the game's files: checked with logs/nogame-check.py, logs/core.sh (72 test classes) and the practice shops, NOT run in the game. What the game still has to show stands in PROOF-LEDGER.md.
+
+Staying alive
+- Low health that does not come back stops the Printer again: it rests, looks for food, and then says why it stops. A miner goes home instead. One interrupted bite no longer ends eating for the run.
+- Hunting for food works with a protected animal near by (it keeps 2 blocks off, not 8). A monster near by no longer switches the "fight" setting on for good.
+- Goes home from mining and gathering before food, tools, light or room run out. Remembers where and at what hour it was attacked and keeps away then. After a death it fetches what it dropped, when a job goes on and the way is worth it.
+
+Building and moving
+- Walking, looking, breaking, eating and changing the slot overlap; danger and fights take the keys over and give them back.
+- Learns how far stops and jumps really carry on each ground, and how fast this server answers. Of two ways to do a piece of work it keeps the better one, by verified work a second.
+- Compares places for a blueprint, prepares the ground, repairs a damaged build (other people's blocks only on request).
+
+Mining, gathering, making
+- Mining and digging go on inside a half-dug strip, chunk or box in a later session, and elsewhere when a tunnel is blocked.
+- Remembers what was taken and when it grows back, puts saplings back (never near a build), looks for wood, sand, gravel and clay on unseen ground.
+- Crafting plans everything together from the game's own recipes. Loads over 32 pieces are shared over several furnaces. Nothing is forgotten in a furnace.
+- Two worn plain tools are joined when that is cheaper; worn enchanted ones are kept aside. The bag is emptied before it is full.
+
+Chests and stock
+- Chests are visited on one planned round and remembered per dimension. "Sort chests" (also by itself after a queue) carries often-used things nearer. "Restock" (off by default) gets marked items, food, tools and coal before they run out.
+- What is ordered, bought or smelting for one build is not counted for another.
+
+Market
+- Cheap blocks are gathered; far too high prices are ignored for what it can dig. Compares gathering, crafting, buying ready, buying parts and ordering by net cost, time and what is left over.
+- Prices for plain items come from plain items only. Surplus is priced by what others were seen to buy. Purchases not for the running build cannot put all the money into one thing.
+- Every payment, order, listing and sale is written down before the click and settled once after a crash or on another server. The count is never below what was spent (96 practice runs).
+- A shop, order or listing screen that changed switches that action off until it is shown again.
+- Shows real income per hour, when a farm has paid for itself, and whether a resale would work.
+
+Projects
+- Projects with their own supplies, repairs, farm try-outs and a last look: complete, cleared up, a safe way in and out, farm working or "not judged". Dupers are built to design and never judged.
+- "Plan everything for this blueprint": tools, worksite, money, a feeder farm when it pays, the build, the check. Starts only on the player's word and stays within the given money. `@plan start|next|why|stop`.
+
+For plugins and files
+- The plugin API covers acting, the bag, seeing, predicting, making, storage, market, projects, farms and events (docs/PLUGIN-API.md).
+- Workflows can be a JSON file in the workflows folder, no compiling (docs/WORKFLOW-FILES.md, two examples in docs/workflows).
+- The simulator plays mobs, TNT, carts, hoppers, crops, water and redstone for farm checks.
+
+Changed on purpose
+- The Printer goes on when the window loses focus (since 5ff8378); the tests expect that now.
+- `@shop buy` and `@order` count on the build's limit when they are for it.
+
 ## 0.8.12 (2026-12-21) for Minecraft 26.4.1
 
 Written in the cloud, where the game's files are not at hand: checked with logs/nogame-check.py and logs/core.sh, not run in the game.

@@ -49,3 +49,44 @@ Three words are used. **Written**: the code is there and passes logs/nogame-chec
 |---|---|---|---|
 | No overpaying for things that can be gathered | `Economy.worthBuying`, `Economy.perHour`, `Workflow` | Written, rule tested here (`EconomyTest`) | A scan with dear dirt and cobblestone ends in gathering, not buying |
 | Water in the shared material list | `Tasks.buildNeeds`, `BlueprintAccounting.deficitsWithBuckets` | Written | Two queued builds with water: list shows 2 water buckets and the right number of fills |
+
+## 0.9.0: everything else of the plan
+
+Nothing below has run in the game. "Tested here" names the check in java-mod/src/core-test (logs/core.sh); the game side that calls it is only Written. An item becomes Proven only by a run in the game, with the test or log named here.
+
+| Part (plan item, combination) | Tested here | Still to be shown in the game |
+|---|---|---|
+| Low health ends in a stop; hunting | - | ModTest `stops_when_health_does_not_come_back`, FoodHuntCheck `passive_hunt_food` |
+| Counting what was spent | practice shops `count`, `hard`, ListingsTest, LedgerMoneyTest | small real purchases, orders and listings: count equals balance |
+| Executor, one owner for each key (9, N32) | InputsTest | house build against 0.8.12: time, meal while walking, resuming after a fight |
+| Movement corrections (N1), server timing (N29) | CorrectionsTest, LatencyTest | stops on ice; a delayed server |
+| Better way kept (11, 18, N28, N30) | LearnTest | log lines "trying", "learned" without walking to and fro |
+| Events, scoring, measuring (10, 11) | EventsMeterTest, ScoreTest | - |
+| Checkpoints, nothing done twice (12, N33) | CheckpointsTest | disconnect after listing, /sell, order, furnace load, in mid chest move |
+| Strips go on (N2) | StripsTest | stop in mid row, rejoin, "strip resumed" |
+| Depletion, unseen ground (N3, N4) | TerrainTest, WorldTripTest | walks into unseen ground find something |
+| Dropped gear (N5) | FallenTest | die in a queue job, a survival build, a workflow |
+| Danger spots, expected loss (N6, N7) | AmbushStakeTest | goes round the spot the next night, does not turn back too often |
+| Bag pressure, repair or replace (N8, N9) | UpkeepTest | joining two worn tools on a server |
+| Several furnaces (N10) | BankTest | 200 pieces, stopped midway: all come out, none twice |
+| Leftovers, income (N11, N25) | NetIncomeTest | `@api income` against the balance after real sales |
+| Stock on its way, restocking (N12, N36) | LedgerReserveTest, MinimumsTest | a restock project gets and stores food and coal |
+| Sorting chests (N13) | RebalanceTest | stacks move, leftovers go back |
+| Farm check, line, scaling (17, N14-N17) | CommissionTest, SimRunTest | a real cane farm and a mob farm: "works" or "cannot judge" |
+| Simulator (24) | tests in core/machine | rates against a real farm |
+| Demand, listing price (N18, N22) | SeenTest, SeenListingTest | listings priced this way sell |
+| Item variants (N19) | VariantTest | plain listings of the real server read as plain |
+| Buy or order, order book (N20, N21) | PatienceTest, OrderBookTest | an order survives a restart and is fetched |
+| Resale, limits (N23, N24) | ResaleTest, ExposureTest | - |
+| Capital, payback (N26, N27) | CapitalTest | payback line of a farm with three sales |
+| Changed screens (N31) | SignatureTest, practice shops | the real /ah and /order read as SAME from one purchase to the next |
+| Projects, several together (16, N34, N35), top planner (19) | ProjectTest, QueueTest, DirectorTest | one press carries a world through several projects |
+| Verified end product (N37) | FinishTest | one damaged build runs repair, clearing up, try-out, second look |
+| Workflow files (13) | ScriptTest, ScriptPluginTest | both example files from start to end |
+| Plugin API (5, 8, 49-99) | PluginApiTest | logs/client.sh newest |
+| Ledger, market brain (14, 15) | LedgerReserveTest, AcquireTest, EconomyTest and others in core/market | a workflow from an empty bag to a finished platform |
+| Safety on trips (25) | tests in core/run and core/plan | gathering at dusk, mining beside lava |
+
+Known gaps: orders cannot be cancelled by the mod, only flagged; a supplies job does not wait for ordered goods by itself; spawner farms and everything with animals are "cannot judge"; the camera stands still while the window is not in front; logs of prices grow without limit; an ocean is only learned as impassable by a failed walk.
+
+Names no older code uses, for the first compile: `net.minecraft.util.context.ContextMap` (GameBook), `Level.isRaining()/isThundering()` and `Entity.isInvisible()` (ApiWorld), `Player.experienceLevel` (ApiMe), `BlockPos.asLong(int,int,int)` (Plot), `Direction.getSerializedName()` (Forecast), `BlockPos.north()/east()/west()` (Survival), `Mirror.LEFT_RIGHT`, `Rotation.values()` (Plot, ApiBlueprint), `LongOpenHashSet.size()` (Sight).

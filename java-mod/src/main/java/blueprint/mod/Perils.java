@@ -51,7 +51,7 @@ final class Perils {
 			if (d == Danger.LAVA || d == Danger.ATTACKER) Recall.memory().danger(Recall.world(j), Recall.cell(j.feet()), d.name().toLowerCase(Locale.ROOT), d == Danger.LAVA ? 8 : 1.5, System.currentTimeMillis()); // one attacker does not close a place (2 and more does): whether it happens again and again there is what Ambush knows
 		}
 		if (d.ordinal() > Danger.FALL.ordinal()) return;
-		if (d == Danger.FALL && (j.miner.on || j.count(Items.WATER_BUCKET) == 0 || j.leaping)) return; // the miner has its own way out of a fall
+		if (d == Danger.FALL && (j.miner.on && !j.miner.handling || j.count(Items.WATER_BUCKET) == 0 || j.leaping)) return; // the miner has its own way out of a fall
 		if (d == Danger.FIRE && (world().endsWith("the_nether") || puddle() == null && j.count(Items.WATER_BUCKET) == 0)) { burnsOut = true; return; } // nothing to put it out with: the work goes on, it burns out by itself
 		burnsOut = false;
 		actedAt = j.age;

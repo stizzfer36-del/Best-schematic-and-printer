@@ -221,7 +221,7 @@ final class Miner {
 	}
 	/** On errands that do not look round by themselves (fetching from a chest, walking to the site): what comes into view on the way is remembered. */
 	private void glimpse() { if (on || j.survival.active || j.gather.busy || Gather.auto || j.mc.gui.screen() != null || j.mc.player.getDeltaMovement().horizontalDistance() < .08) return; s.look(j.mc); }
-	private boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
+	boolean handling; private final Map<BlockPos, Long> danger = new HashMap<>(); private List<BlockPos> sculk = List.of(); private int sculkAt = -1;
 	private boolean keepOut(BlockPos p) {
 		if (ghosts.contains(p) || ghosts.contains(p.above())) return true;
 		if (homing) return false; if (barred.contains(p) || barred.contains(p.above())) return true; for (var e : danger.entrySet()) if (e.getValue() > j.age && e.getKey().distSqr(p) < 16) return true; if (closed.contains(p) || closed.contains(p.above())) return true;
