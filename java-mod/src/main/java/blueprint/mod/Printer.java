@@ -535,7 +535,7 @@ public final class Printer {
 		/** Leaves out what lies on a straight level line. */
 		static List<Vec3> corners(List<Vec3> c) { List<Vec3> o = new ArrayList<>(); for (int i = 0; i < c.size(); i++) if (i == 0 || i == c.size() - 1 || c.get(i).subtract(c.get(i - 1)).distanceTo(c.get(i + 1).subtract(c.get(i))) > .01) o.add(c.get(i)); return o; }
 		/** Pushed or moved by something else: hands off, wait until it lies still, then the way is planned anew from there. */
-		void knocked() { say("knocked off course", track.how); shot = null; ease(); moves().settle(); }
+		void knocked() { say("knocked off course", track.how); shot = null; ease(); (moves == null ? moves() : moves).settle(); } // not moves(): that would take back what a walk under way was allowed
 		boolean walk(BlockPos stance, Planner.Flood now) { return walk(stance, now, null); }
 		/** Follows the way with the camera free: it looks along the way, then at the work, and with work to do it already clicks while arriving. */
 		boolean walk(BlockPos stance, Planner.Flood now, Work work) {
