@@ -87,6 +87,23 @@ public final class Project {
 		}
 		return out;
 	}
+	/** Seconds of the longest chain of jobs, not done yet, that begins with one that uses this item. */
+	public double behind(String item) {
+		double most = 0;
+		Map<String, Double> known = new HashMap<>();
+		for (Work w : works) if (w.state != State.DONE && w.needs.getOrDefault(item, 0) > 0) most = Math.max(most, chain(w, known));
+		return most;
+	}
+	private double chain(Work w, Map<String, Double> known) {
+		Double was = known.get(w.id);
+		if (was != null) return was;
+		known.put(w.id, 0.0); // a plan that waits for itself still comes to an end here
+		double next = 0;
+		for (Work x : works) if (x.state != State.DONE && (x.after.contains(w.id) || x.ended.contains(w.id))) next = Math.max(next, chain(x, known));
+		double all = Math.max(0, w.seconds) + Math.max(0, w.alone) + next;
+		known.put(w.id, all);
+		return all;
+	}
 	/** What is wrong with the plan itself; empty when it can be worked through. */
 	public List<String> problems() {
 		List<String> l = new ArrayList<>();

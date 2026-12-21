@@ -58,11 +58,11 @@ public final class Economy {
 		s.get.missing.forEach((k, v) -> { if (v != null && v > 0) left.put(k, v); });
 		if (left.isEmpty()) return out;
 		s.get.missing = left;
-		s.get.budget = Double.isFinite(s.balance) ? Math.max(0, Math.min(s.cap, s.balance - RESERVE)) : 0;
+		s.get.budget = Capital.room(s.balance, RESERVE, s.cap);
 		s.get.net = net(s);
 		Acquire get = new Acquire(s.get);
 
-		for (Acquire.Buy b : get.buys()) out.add(new Task(Kind.BUY, b.item(), b.n(), b.cost(), b.cost() / b.n(), b.why()));
+		for (Acquire.Buy b : first(s, get)) out.add(new Task(Kind.BUY, b.item(), b.n(), b.cost(), b.cost() / b.n(), b.why()));
 		if (!out.isEmpty()) return out;
 
 		Comparator<Task> next = Comparator.comparing((Task t) -> !s.get.urgent.contains(t.id));
@@ -100,6 +100,33 @@ public final class Economy {
 		n.later = s.later; n.shop = s.sellUnit; n.shut = s.sellFailed; n.unlisted = s.unlisted; n.listing = s.listing; n.fees = s.fees; n.stack = s.stack; n.demand = s.demand; n.sellable = Economy::sellable;
 		n.past = s.get.past; n.quotes = s.get.quotes; n.times = s.get.times; n.rate = s.get.rate; n.now = s.get.now;
 		return n;
+	}
+	/** What to buy now. When the money does not reach for all of it, what can only be got for money goes before what merely saves time, and that waits until the rest of the first is paid. */
+	private static List<Acquire.Buy> first(Scene s, Acquire get) {
+		double all = 0;
+		boolean saver = false;
+		Map<Capital.Want, Acquire.Buy> wants = new LinkedHashMap<>();
+		Map<String, Integer> got = new HashMap<>();
+		for (Acquire.Buy b : get.buys()) {
+			boolean must = !get.byHand(b.item());
+			saver |= !must;
+			all += b.cost();
+			got.merge(b.forItem(), b.n(), Integer::sum);
+			wants.put(new Capital.Want(b.item() + " for " + b.forItem(), b.cost(), b.saves(), 0, 0, must, b.urgent(), b.trust()), b);
+		}
+		List<Capital.Want> l = new ArrayList<>(wants.keySet());
+		// what has to be bought too but is out of reach now; where the player's limit is in the way, saving up for it would not help
+		if (saver && s.balance - RESERVE < s.cap) for (var e : s.get.missing.entrySet()) {
+			String id = e.getKey();
+			Quote q = s.get.blocked.contains(id) || get.plan(id, e.getValue()) != null ? null : s.get.quotes.get(id);
+			if (q == null || q.lots.isEmpty()) continue;
+			int had = got.getOrDefault(id, 0); // or its parts are bought now: then it is on its way
+			Depth d = q.depth(Math.min(e.getValue(), Depth.MOST));
+			int want = Math.min(e.getValue(), d.reach());
+			if (want > had) { double more = d.cost(want) - d.cost(had); l.add(Capital.Want.must(id, more, 0)); all += more; }
+		}
+		if (all <= s.get.budget + 1e-9) return get.buys();
+		return Capital.plan(l, s.get.budget, s.get.rate, 0).buys().stream().map(wants::get).filter(Objects::nonNull).toList();
 	}
 
 	/** The surplus that brings most for the way that is open to it. */

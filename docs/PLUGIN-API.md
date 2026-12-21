@@ -191,6 +191,7 @@ After an order with `trade()`, a build of the same blueprint is only started whi
 | `parts(seconds)` | Whether every part moves as in the simulator. |
 | `trace(from, to)` | Where the items get stuck. |
 | `measured()` `last()` `scale(item, cost, hoursAway)` | What farms gave; whether one more module, more chests or selling comes next. |
+| `payback(item, cost, hoursAway)` | After how many hours it has paid for itself, with a range; not known without a measurement and three sales. |
 
 A duper is built to design and not judged: the answer says so, with `ok` false.
 

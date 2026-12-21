@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.machine.*;
+import blueprint.mod.core.market.Capital;
 import blueprint.mod.core.market.Ledger;
 import blueprint.mod.core.market.Listings;
 import blueprint.mod.core.plan.Restore;
@@ -788,10 +789,12 @@ final class Projects {
   lack.replaceAll((k,n)->n-coming(p,k));lack.values().removeIf(n->n<=0);
   if(lack.isEmpty())return "! the rest is ordered and on its way";
   boolean build=forLoaded(p,w); // then it is booked on the build's own limit too, and keeps to it
-  double cap=Math.floor(Math.min(build?Math.min(p.room(),BlueprintMod.shop.room()):p.room(),balance-Economy.RESERVE));
+  double cap=Math.floor(Capital.room(balance,Economy.RESERVE,build?Math.min(p.room(),BlueprintMod.shop.room()):p.room()));
   if(!(cap>=1))return "! no money for "+Supplies.list(lack)+": "+Shopper.money(p.room())+" for this project, "+(build?Shopper.money(BlueprintMod.shop.room())+" for this build, ":"")+"balance "+Shopper.money(balance);
   List<Shopper.Wish> wishes=new ArrayList<>();
-  lack.forEach((k,v)->wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),v)));
+  List<Capital.Want> wants=new ArrayList<>(); // the shopper buys in this order until the money is gone
+  lack.forEach((k,v)->{double each=price(k);wants.add(Capital.Want.must(k,each>0?each*v:Double.NaN,p.behind(k)));});
+  for(String k:Capital.order(wants,cap))wishes.add(new Shopper.Wish(k,BlueprintAccounting.name(BlueprintAccounting.item(k)),lack.get(k)));
   p.paying(cap,balance);saveNow(); // written down before anything can be paid
   t.paid=true;
   if(BlueprintMod.shop.remote(wishes,true,cap,build,Exposed.project()))return null;

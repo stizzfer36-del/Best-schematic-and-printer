@@ -79,6 +79,8 @@ public final class Workflow {
 	/** It is at the sell screen or finds out what that paid. */
 	static boolean selling() { return active && s.sub != null && (s.sub.equals("do_sell") || s.sub.startsWith("sell_")); }
 	/** A listing was sold: that too is what the work brings in. */
+	/** What an hour of work was measured to earn; 0 when not known. */
+	static double hourValue() { return Economy.perHour(s.earned, s.activeTicks / 20.0); }
 	static void earned(double money) { if (active) s.earned += money; }
 	public static Phase phase() { return Phase.valueOf(s.phase); }
 	public static String statusLine() { return active ? "Workflow " + s.phase + (s.sub.isEmpty() ? "" : " / " + s.sub) + (s.lastError.isEmpty() ? "" : " - " + s.lastError) : (s.lastError.isEmpty() ? "Workflow idle" : "Workflow " + s.phase + ": " + s.lastError); }

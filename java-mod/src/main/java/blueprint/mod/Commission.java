@@ -2,6 +2,7 @@ package blueprint.mod;
 
 import blueprint.mod.core.machine.*;
 import blueprint.mod.core.machine.sim.Pos;
+import blueprint.mod.core.market.Payback;
 import java.io.IOException;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -161,6 +162,19 @@ final class Commission {
 	/** From the last measurement of this farm and the sales in the book. cost: money for one more module, NaN for what was worked out from the prices, if that is known. away: hours between two visits. Needs no job. */
 	static Scale.Answer scale(Placement p, String item, double cost, double away) {
 		Measured.Entry e = p == null ? null : book().get(key(p)); long now = System.currentTimeMillis(); String what = item == null || item.isEmpty() ? e == null ? "" : e.item : item; Scale.Sold s = Scale.sold(Mind.ledger.all(), what, now - 7 * 86_400_000L, now);
-		return Scale.next(new Scale.Facts(e == null ? 0 : e.perHour, e == null ? 0 : e.used, e == null ? 0 : e.room, s.perHour(), s.price(), s.sales(), Double.isNaN(cost) && e != null && e.cost > 0 ? e.cost : cost, away));
+		Scale.Answer a = Scale.next(new Scale.Facts(e == null ? 0 : e.perHour, e == null ? 0 : e.used, e == null ? 0 : e.room, s.perHour(), s.price(), s.sales(), Double.isNaN(cost) && e != null && e.cost > 0 ? e.cost : cost, away));
+		Payback.Result r = payback(p, what, cost, away);
+		return r.known() ? new Scale.Answer(a.next(), a.text() + ". By what was really sold, " + r.text(), a.hoursUntilFull(), a.payback()) : a;
+	}
+	/** When this farm has brought in what one like it costs, by its last measurement and what was really sold. The same numbers as for scale(). */
+	static Payback.Result payback(Placement p, String item, double cost, double away) {
+		Measured.Entry e = p == null ? null : book().get(key(p));
+		if (e == null) return Payback.UNKNOWN;
+		long now = System.currentTimeMillis();
+		String what = item == null || item.isEmpty() ? e.item : item;
+		Scale.Sold s = Scale.sold(Mind.ledger.all(), what, now - 7 * 86_400_000L, now);
+		var placing = Mind.meter.guess("place", "");
+		double build = placing == null ? 0 : placing.seconds(p.visible.size());
+		return Payback.of(new Payback.Seen(Double.isNaN(cost) && e.cost > 0 ? e.cost : cost, build, e.perHour, e.seconds, s.perHour(), s.price(), s.sales(), e.room, away, Workflow.hourValue()));
 	}
 }
