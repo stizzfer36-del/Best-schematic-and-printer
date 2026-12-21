@@ -735,7 +735,7 @@ final class Gather {
 	private Explore.Trail trail;
 	private double pace(){return j.feel().gait()>0?5:4;}
 	private double foodInBag(){int n=0;for(ItemStack t:j.bag())if(Care.plain(t))n+=t.getCount();return n*4;}
-	private boolean night(){var f=j.feet();return j.level.isDarkOutside()&&j.level.canSeeSky(f)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,f)<8;}
+	private boolean night(){var f=j.feet();return !j.mc.player.isInWater()&&j.level.isDarkOutside()&&j.level.canSeeSky(f)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,f)<8;}
 	private static double flat(BlockPos a,BlockPos b){return Math.hypot(a.getX()-b.getX(),a.getZ()-b.getZ());}
 	/** Set for one journey: asked at every stretch, a reason ends the journey there. Then the bag is taken as it is, nobody packs for the way, turns back for want of tools or waits for the light. */
 	java.util.function.Supplier<String> enough;
@@ -753,7 +753,7 @@ final class Gather {
 		if(trail==null||!trail.home().equals(Recall.cell(home)))trail=new Explore.Trail(Recall.cell(home));
 		var timed=Mind.begin("explore","",j.age);boolean there=false;Set<BlockPos> been=new HashSet<>(),bad=new HashSet<>();
 		try{
-			for(int hop=0,stuck=0;hop<80;hop++){
+			for(int hop=0,stuck=0,dry=0;hop<80;hop++){
 				BlockPos me=j.feet();been.add(me);trail.at(Recall.cell(me));
 				if(flat(me,goal)<=near&&Math.abs(me.getY()-goal.getY())<=high){there=true;return "";}
 				String stop=enough==null?turnBack(home,null,15):enough.get();if(stop!=null){if(enough==null)backHome();return stop;}
@@ -769,9 +769,12 @@ final class Gather {
 					if(stuck>0)for(BlockPos b:been)if(flat(b,q)<8)v+=12; // nothing nearer from here: somewhere it has not been
 					if(v<least&&ground(q)&&f.path(q).stream().allMatch(this::routeSafe)){least=v;best=q;}
 				}
+				if((best==null||flat(best,goal)>flat(me,goal)-3)&&(stuck>0||j.mc.player.isInWater())&&dry<3){ // an island, a ledge: walking alone goes to and fro here
+					if(across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;}
+					dry++;if(!j.feet().equals(me))continue;
+				}
 				if(best==null||stuck==0&&flat(best,goal)>flat(me,goal)-3){
 					if(++stuck>4)return "no way on from "+me.toShortString();
-					if((stuck>1||j.mc.player.isInWater())&&across(me,goal,been)){trail.at(Recall.cell(j.feet()));stuck=0;continue;} // an island, a ledge: walking alone goes to and fro here
 					lookAround();if(best==null)continue;
 				}
 				j.say("on the way",goal.toShortString()+" via "+best.toShortString());
@@ -795,24 +798,28 @@ final class Gather {
 				for(int y=8;y>=-12;y--){
 					BlockPos q=c.above(y);
 					if(j.sight.wet(q)&&j.sight.open(q.above())&&j.level.getFluidState(q).is(FluidTags.WATER)){if(x*x+z*z>=64)l.add(new Shore(q,left+.7*Math.hypot(x,z)+Math.abs(y)+40));break;} // the top of the water: only where no ground will do
-					if(!j.sight.knows(q)||!j.sight.knows(q.below())||!ground(q))continue;
+					if(!j.sight.knows(q)||!j.sight.knows(q.below())||j.level.getBlockState(q.below()).is(BlockTags.LEAVES)||!ground(q))continue;
 					l.add(new Shore(q,left+.7*Math.hypot(x,z)+Math.abs(y)));
 					break;
 				}
 			}
 		}
 		l.sort(Comparator.comparingDouble(Shore::v));List<BlockPos> tried=new ArrayList<>();
-		Moves m=j.moves();int most=m.most;double pull=m.pull;m.most=6000;m.pull=12; // swimming takes about so many ticks a block
-		try{
-			for(Shore k:l){
-				if(tried.stream().anyMatch(q->flat(q,k.at)<8))continue;
-				if(tried.size()==3||j.dead)return false;
-				tried.add(k.at);j.say("across",k.at.toShortString());
-				if(m.go(k.at)&&flat(j.feet(),goal)<now-3)return true;
-				if(flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
-			}
-			return false;
-		}finally{m.most=most;m.pull=pull;}
+		for(Shore k:l){
+			if(tried.stream().anyMatch(q->flat(q,k.at)<8))continue;
+			boolean wet=!j.level.getFluidState(k.at).isEmpty();
+			if(tried.size()>=3||j.dead)return false;
+			if(tried.size()==2&&!wet&&l.stream().anyMatch(q->!j.level.getFluidState(q.at).isEmpty()))continue; // the last try is for the open water
+			tried.add(k.at);j.say("across",k.at.toShortString());
+			if(over(k.at)&&flat(j.feet(),goal)<now-3)return true;
+			if(flat(j.feet(),goal)<now-5)return true; // not all the way, but further on
+		}
+		return false;
+	}
+	/** There by any move there is, a long swim too. */
+	private boolean over(BlockPos to){
+		Moves m=j.moves();int most=m.most;double pull=m.pull;m.most=6000;m.pull=17; // swimming takes about 12 ticks a block, and only straight or square
+		try{return m.go(to);}finally{m.most=most;m.pull=pull;}
 	}
 	/** Home by the way it came, bends cut short. */
 	boolean backHome(){
@@ -824,7 +831,8 @@ final class Gather {
 				if(night()&&!shelter())return false;
 				BlockPos to=Recall.pos(next);var f=Planner.flood(j.level,j.feet(),j.feet(),Math.min(48,j.feet().distManhattan(to)+10),null,1,j::breathe);
 				if(f.contains(to)&&walk(to,f))continue;
-				if(next.equals(trail.home()))return j.moves().go(to);
+				if(over(to))continue; // back over the water it came by
+				if(next.equals(trail.home()))return false;
 				trail.lost(next);
 			}
 			return false;
