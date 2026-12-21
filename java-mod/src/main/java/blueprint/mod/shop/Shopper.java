@@ -161,20 +161,26 @@ public final class Shopper {
 	private Pick probe(Map<String, Integer> need) { Pick q = null; for (String i : need.keySet()) for (Lot l : found.getOrDefault(i, List.of())) if (!dead.contains(key(l)) && !l.loose() && !dear(l)) { Pick x = new Pick(l, l.o.count(), l.o.total(null)); if (cheap(x) <= purse.left() && (q == null || cheap(x) < cheap(q))) q = x; } return q; }
 	private boolean dear(Lot l) { Double b = bound.get(l.o.id()); return b != null && l.o.total(k.each()) / l.o.count() > b * 1.0051 + 1e-9; }
 	private void find(List<Wish> wishes) {
-		found = new LinkedHashMap<>(); Set<String> want = new LinkedHashSet<>(); wishes.forEach(w -> want.add(w.id)); auction(); boolean knew = k.ways.stream().anyMatch(w -> !Auction.is(w)); if (!knew) learn(want); look(wishes, want);
+		found = new LinkedHashMap<>(); Set<String> want = new LinkedHashSet<>(); wishes.forEach(w -> want.add(w.id));
+		boolean knew = !k.ways.isEmpty(); auction(); if (!knew) learn(want); look(wishes, want);
 		if (found.isEmpty() && knew) { note("look", "nothing is as remembered, learning again"); k.forgetShop(); auction(); learn(want); look(wishes, want); } shut();
 		for (var e : found.entrySet()) if (e.getValue().stream().anyMatch(l -> l.from == null || l.from.which() == Page.Side.SELLS)) e.getValue().removeIf(l -> l.from != null && l.from.which() != Page.Side.SELLS); // what is sure to be for sale counts, not what only looks like it
 	}
 	private void look(List<Wish> wishes, Set<String> want) {
 		for (List<String> way : List.copyOf(k.ways)) {
+			if (covered(wishes)) break;
 			if (way.equals(List.of("use"))) { trades(want); continue; } if (way.stream().anyMatch(s -> s.contains("{q}"))) { for (Wish w : wishes) browse(way, Text.low(w.name), Auction.is(way) ? Auction.PAGES : PAGES, want); continue; }
 			Map<String, List<Lot>> keep = found; found = new LinkedHashMap<>(); boolean end = browse(way, "", 3, want); List<String> s = end ? null : search(way); if (end) { found.forEach((i, x) -> keep.computeIfAbsent(i, y -> new ArrayList<>()).addAll(x)); found = keep; continue; }
 			boolean ok = s != null; if (ok) { found = new LinkedHashMap<>(); for (Wish w : wishes) { browse(s, Text.low(w.name), PAGES, want); if (!found.containsKey(w.id)) note("search", "nothing found for " + w.name); } if (found.isEmpty()) { k.doubt("search"); ok = false; } } if (!ok) { found = new LinkedHashMap<>(); browse(way, "", PAGES, want); }
 			found.forEach((i, x) -> keep.computeIfAbsent(i, y -> new ArrayList<>()).addAll(x)); found = keep;
 		}
 	}
+	private boolean covered(List<Wish> wishes) { for (Wish w : wishes) { int n = 0; for (Lot l : found.getOrDefault(w.id(), List.of())) n += l.o.count(); if (n < w.need()) return false; } return !wishes.isEmpty(); }
 	/** For a build: "/ah <name>", sorted cheapest first, when the server has an auction house that takes a name. */
-	private void auction() { List<String> w = Auction.way(h.commands()); if (w != null && !k.ways.contains(w)) { k.ways.addFirst(w); k.dirty = true; note("learned", "way to offers: " + String.join(", then ", w)); } }
+	private void auction() {
+		List<String> w = Auction.way(h.commands()); if (w == null) return;
+		if (k.ways.isEmpty() || !k.ways.getFirst().equals(w)) { boolean had = k.ways.remove(w); k.ways.addFirst(w); k.dirty = true; if (!had) note("learned", "way to offers: " + String.join(", then ", w)); }
+	}
 	private static String key(Lot l) { return l.o.id() + l.o.count() + " " + l.o.stated() + l.o.lines(); }
 
 	/** The cheapest way to at least that many: whole listings once each, things a shop has without end as often as needed. */
