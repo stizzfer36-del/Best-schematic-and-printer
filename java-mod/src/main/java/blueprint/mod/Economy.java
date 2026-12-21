@@ -16,6 +16,8 @@ public final class Economy {
 	public static final class Scene {
 		public final Acquire.Scene get = new Acquire.Scene();
 		public double balance;
+		/** The most the player still lets it spend here, besides the reserve. */
+		public double cap = Double.POSITIVE_INFINITY;
 		/** Needed for nothing at all: may be sold. sellUnit: what /sell paid for one. */
 		public Map<String, Integer> surplus = Map.of();
 		public Map<String, Double> sellUnit = Map.of();
@@ -53,7 +55,7 @@ public final class Economy {
 		s.get.missing.forEach((k, v) -> { if (v != null && v > 0) left.put(k, v); });
 		if (left.isEmpty()) return out;
 		s.get.missing = left;
-		s.get.budget = Double.isFinite(s.balance) ? Math.max(0, s.balance - RESERVE) : 0;
+		s.get.budget = Double.isFinite(s.balance) ? Math.max(0, Math.min(s.cap, s.balance - RESERVE)) : 0;
 		Acquire get = new Acquire(s.get);
 
 		for (Acquire.Buy b : get.buys()) out.add(new Task(Kind.BUY, b.item(), b.n(), b.cost(), b.cost() / b.n(), b.why()));
@@ -69,8 +71,8 @@ public final class Economy {
 		work.sort(next.thenComparing(Task::id));
 		if (!work.isEmpty()) return work;
 
-		// something is worth buying and the money is not enough
-		if (!Double.isNaN(get.lacks())) {
+		// something is worth buying and the money is not enough; where the player's limit is in the way, more money would not help
+		if (!Double.isNaN(get.lacks()) && s.balance - RESERVE < s.cap) {
 			Task t = sell(s, left.keySet());
 			if (t != null) { out.add(t); return out; }
 		}

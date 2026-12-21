@@ -1,5 +1,6 @@
 package blueprint.mod;
 
+import blueprint.mod.core.market.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.Minecraft;
@@ -61,7 +62,25 @@ final class MarketActions {
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); if (MSGS.size() > 300) {MSGS.remove(0);discarded++;} } });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { synchronized (MSGS) { MSGS.add(m == null ? "" : m.getString()); if (MSGS.size() > 300) {MSGS.remove(0);discarded++;} } if (m != null) heard(m.getString()); });
+	}
+	/** Every balance that is read goes into the book here. What it rose by just the price of a listing was that listing being sold. sure: that number is the balance and no guess, and nothing else is being sold just now. */
+	static synchronized void balance(double now, double step, boolean sure, String note) {
+		long at = System.currentTimeMillis();
+		if (sure && !Workflow.selling()) for (Listings.Sale x : Listings.shown(Mind.ledger.all(), now, step, at)) sold(x, "the balance rose by it", at);
+		Mind.ledger.add(at, Ledger.Kind.BALANCE, "", 0, now, "", "", 0, note);
+	}
+	/** The server says that a listing was sold. */
+	private static synchronized void heard(String line) {
+		if (!Listings.about(line) || Workflow.selling() && line.toLowerCase(Locale.ROOT).contains(" sold ") && !line.toLowerCase(Locale.ROOT).contains("your")) return;
+		long at = System.currentTimeMillis();
+		Listings.Sale x = Listings.told(Listings.open(Mind.ledger.all(), at), line, id -> { Item it = BlueprintAccounting.item(id); return it == null ? id : BlueprintAccounting.name(it); });
+		if (x != null) sold(x, "the server said so", at);
+	}
+	private static void sold(Listings.Sale x, String how, long at) {
+		if (!Listings.book(Mind.ledger, x, how, "market", at)) return;
+		Workflow.earned(x.money());
+		CommandInbox.log("listing sold: " + x.open().n() + " " + x.open().item() + " for " + Sell.plain(x.money()) + ", " + how);
 	}
 	private static List<String> since(int n) { synchronized (MSGS) { return new ArrayList<>(MSGS.subList(Math.clamp(n-discarded, 0, MSGS.size()), MSGS.size())); } }
 	private static int count() { synchronized (MSGS) { return discarded+MSGS.size(); } }
@@ -83,7 +102,7 @@ final class MarketActions {
 	private static void done(Minecraft mc, boolean ok, String why) {
 		String msg = (ok ? "OK " : "FAIL ") + kind + ": " + why + " | msgs=" + since(startMsg) + " | screen=" + ScreenControl.dump(mc);
 		if (msg.length() > 1600) msg = msg.substring(0, 1600) + "...";
-		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? blueprint.mod.core.market.Ledger.Kind.ORDER : blueprint.mod.core.market.Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
+		if (ok) { boolean order = kind.equals("order"); Mind.ledger.add(System.currentTimeMillis(), order ? Ledger.Kind.ORDER : Ledger.Kind.LIST, order ? itemName : itemId, order ? amount : -listing.getCount(), order ? -amount * price : 0, "", "market", wait / 20.0, order ? "paid in advance, " + Sell.plain(price) + " each" : "listed for " + Sell.plain(price)); }
 		lastStatus = msg; CommandInbox.log(msg); kind = ""; state = ""; listing=ItemStack.EMPTY;insertMenu=null;
 	}
 

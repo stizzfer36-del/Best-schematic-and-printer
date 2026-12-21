@@ -77,10 +77,10 @@ public final class Shop {
 	private int booked;
 	/** Every purchase goes into the book the moment it is counted. job: what it was for; the same job can be asked for later. */
 	private Shopper booking(Shopper s, String job) {
-		s.till = (id, n, cost, seen) -> Mind.ledger.add(System.currentTimeMillis(), n > 0 ? Ledger.Kind.BUY : Ledger.Kind.LOSS, id, n, -cost, "shop-" + System.currentTimeMillis() + "-" + ++booked, job, 0, n > 0 ? seen ? "" : "price not seen to go, the worst case" : "paid for, nothing came");
+		s.till = (id, n, cost, seen) -> Mind.ledger.add(System.currentTimeMillis(), n > 0 ? Ledger.Kind.BUY : Ledger.Kind.LOSS, id, n, -cost, "shop-" + System.currentTimeMillis() + "-" + ++booked, job, 0, n > 0 ? seen ? "" : "price not seen to go, the worst case" : id.isEmpty() ? "the balance fell by this much more than was counted" : "paid for, nothing came");
 		return s;
 	}
-	private static void balance(Double v) { if (v != null) Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.BALANCE, "", 0, v, "", "", 0, "read by the shop"); }
+	private static void balance(Double v, Shopper s) { if (v != null) MarketActions.balance(v, s.step, s.sure, "read by the shop"); }
 	/** How the last purchase of a workflow ended. spent: worst case where it was not seen. trouble: why it stopped, or empty. */
 	record Report(String job, Map<String, Integer> got, double spent, Double before, Double after, String trouble) {}
 	private volatile Report report; /** Null while the purchase of this job has not ended, or never began. */ Report report(String job) { Report r = report; return r != null && r.job.equals(job) ? r : null; }
@@ -115,14 +115,20 @@ public final class Shop {
 		String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; } if (BlueprintMod.placement == null) { answer = List.of("Load a blueprint first"); return false; } if (buy && limit() <= spent()) { answer = List.of("The limit for this build is used up"); return false; } showing(false); List<Shopper.Wish> w = missing(); if (w.isEmpty() && (buy || outstanding().isEmpty())) { answer = List.of(outstanding().isEmpty() ? "Nothing is missing" : "Everything that is missing is ordered"); return false; }
 		answer = List.of(); boolean ok = printer.errand(BlueprintMod.placement, j -> buy ? buying(j, w) : looking(j)); if (!ok) answer = List.of(printer.status); back = ok; return ok;
 	}
-	private Purse purse() { return new Purse(limit(), spent()) { @Override protected void save() { JsonObject b = build(true); b.addProperty("spent", spent()); Shop.this.save(); } }; }
+	/** What may still be spent for the loaded build; without a limit of the player nothing is in the way here, and whoever buys brings a cap of his own. */
+	double room() { double l = limit(); return l > 0 ? Math.max(0, l - spent()) : Double.POSITIVE_INFINITY; }
+	private Purse purse() { return purse(limit()); }
+	/** Counts on the loaded build, up to this sum. The place where it is written down stays the same to the end. */
+	private Purse purse(double most) { JsonObject b = build(true); return new Purse(most, spent()) { @Override protected void save() { if (b == null) throw new Shopper.Halt("there is no build to count the money for"); b.addProperty("spent", spent()); Shop.this.save(); } }; }
+	/** forBuild: it counts on the limit of the loaded build as every purchase from the menu does, and takes no more than is left of that. Otherwise only the cap holds. */
+	private Purse purse(double cap, boolean forBuild) { double most = Math.max(0, cap); return forBuild ? purse(spent() + Math.min(most, room())) : new Purse(most, 0); }
 	private void begin(Printer.Job j) { hands.j = j; hands.fresh(); hearing = true; }
 	private void end() { hearing = false; hands.j = null; if (known.dirty()) try { save(); known.saved(); } catch (Shopper.Halt e) { BlueprintMod.LOG.warn("shop: {}", e.getMessage()); } }
 	private String looking(Printer.Job j) {
-		begin(j); shopper = booking(new Shopper(hands, known, purse()), "shop"); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> { outstanding(o.id(), o.n()); Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.ORDER, o.id(), o.n(), -o.total(), "", "shop", 0, "paid in advance, " + Shopper.money(o.price()) + " each"); }; shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
+		begin(j); shopper = booking(new Shopper(hands, known, purse()), "shop"); shopper.highest = highest(); shopper.gate = this::why; shopper.ordering = orders(); shopper.ordered = o -> { outstanding(o.id(), o.n()); Mind.ledger.add(System.currentTimeMillis(), Ledger.Kind.ORDER, o.id(), o.n(), -o.total(), "", "shop", 0, "paid in advance, " + Shopper.money(o.price()) + " each"); }; shopperFor = key(); try { collect(shopper); List<Shopper.Wish> w = missing(); list = shopper.list(w); balance(shopper.balance, shopper); listed = System.currentTimeMillis(); answer = text(w); return "prices found, see the list in the menu"; } catch (Shopper.Halt e) { hands.leave(); list = List.of(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { end(); }
 	}
 	private String buying(Printer.Job j, List<Shopper.Wish> w) {
-		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); Map<String, Integer> left = shopper.buy(w); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
+		begin(j); List<String> l = new ArrayList<>(); try { double had = spent(); shopper.purse(purse()); shopper.highest = highest(); /* both may have changed since the list was made: a limit, a purchase while building */ Map<String, Integer> left = shopper.buy(w); balance(shopper.after, shopper); l.add("Bought for " + Shopper.money(spent() - had) + ", " + Shopper.money(limit() - spent()) + " of the limit left"); shopper.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n)); shopper.placed.forEach(o -> l.add("  ordered: " + o.n() + " " + o.name() + " at " + Shopper.money(o.price()) + " each. Look for prices again later, then I fetch it")); left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing")); shopper.problems.forEach(p -> l.add("! " + p)); l.addAll(shopper.held); if (shopper.before != null) l.add("Balance: " + Shopper.money(shopper.before) + " before" + (shopper.after != null ? ", " + Shopper.money(shopper.after) + " after" : "")); return l.getFirst().toLowerCase(Locale.ROOT); }
 		catch (Shopper.Halt e) { hands.leave(); l.add("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); } finally { answer = l; list = List.of(); end(); }
 	}
 	/** For the local command inbox: check the balance using the same Shopper code the shop uses, without needing a blueprint. */
@@ -133,27 +139,30 @@ public final class Shop {
 			begin(j);
 			try {
 				Shopper s = new Shopper(hands, known, new Purse(0, 0)); shopper = s; s.gate = this::why;
-				Double b = s.readBalance(); balance(b); answer = List.of(b == null ? "Balance not seen" : "Balance: " + Shopper.money(b)); write("balance", answer.getFirst()); return answer.getFirst();
+				Double b = s.readBalance(); balance(b, s); answer = List.of(b == null ? "Balance not seen" : "Balance: " + Shopper.money(b)); write("balance", answer.getFirst()); return answer.getFirst();
 			} catch (Shopper.Halt e) { hands.leave(); answer = List.of("Stopped: " + e.getMessage()); return "shop: " + e.getMessage(); }
 			finally { end(); }
 		});
 		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
 	}
 	/** For the local command inbox: run the mod's own price lookup and buying for these wishes, independent of a blueprint, within cap. */
-	public boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap) {
+	public boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap) { return remote(wishes, buy, cap, false); }
+	/** forBuild: it is for the loaded blueprint. Then it counts on the limit of that build besides the cap, and keeps to the highest price of the player. Not for somebody who counts it on the same limit himself. */
+	boolean remote(List<Shopper.Wish> wishes, boolean buy, double cap, boolean forBuild) {
 		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
 		if (wishes.isEmpty()) { answer = List.of("No item to look for"); return false; }
+		if (buy && forBuild && room() <= 0) { answer = List.of("The limit for this build is used up"); return false; }
 		answer = List.of(); list = List.of(); shopperFor = ""; // what a look that ends early has seen is not a price list
 		boolean ok = printer.errand(null, j -> {
-			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0);
+			begin(j); List<String> l = new ArrayList<>(); Purse p = purse(cap, forBuild); double had = p.spent();
 			try {
-				Shopper s = booking(new Shopper(hands, known, p), "remote"); shopper = s; s.highest = Double.NaN; s.gate = this::why; s.ordering = false;
-				List<Shopper.Line> priced = s.list(wishes); balance(s.balance); list = priced; listed = System.currentTimeMillis(); shopperFor = "remote:" + server;
+				Shopper s = booking(new Shopper(hands, known, p), "remote"); shopper = s; s.highest = forBuild ? highest() : Double.NaN; s.gate = this::why; s.ordering = false;
+				List<Shopper.Line> priced = s.list(wishes); balance(s.balance, s); list = priced; listed = System.currentTimeMillis(); shopperFor = "remote:" + server;
 				l.add((s.balance == null ? "Balance not seen" : "Balance: " + Shopper.money(s.balance)) + ", order cap " + Shopper.money(cap) + ": cap covers " + s.fitTotal + " / " + s.needTotal + " items for about " + Shopper.money(s.fitCost));
 				for (Shopper.Line x : priced) l.add((x.can() >= x.need() ? "  " : "! ") + x.name() + ": " + x.can() + " / " + x.need() + (x.can() == 0 ? "" : " for " + Shopper.money(x.cost()) + ", one at most " + Shopper.money(x.highest())));
 				if (buy) {
-					Map<String, Integer> left = s.buy(wishes);
-					l.add("Bought for " + Shopper.money(p.spent()) + ", " + Shopper.money(Math.max(0, cap - p.spent())) + " of the cap left");
+					Map<String, Integer> left = s.buy(wishes); balance(s.after, s);
+					l.add("Bought for " + Shopper.money(p.spent() - had) + ", " + Shopper.money(p.left()) + " of the cap left");
 					s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
 					left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing"));
 					s.problems.forEach(pb -> l.add("! " + pb));
@@ -167,28 +176,29 @@ public final class Shop {
 		if (!ok) answer = List.of("Cannot start: " + printer.status); return ok;
 	}
 	/** Buys from the lots of the last remote price scan, without browsing the market again unless a listing changed. */
-	public boolean remoteBuy(List<Shopper.Wish> wishes, double cap) { return remoteBuy(wishes, cap, "remote"); }
-	/** job: under this name it stands in the book, and report() tells how it ended. */
-	boolean remoteBuy(List<Shopper.Wish> wishes, double cap, String job) {
+	public boolean remoteBuy(List<Shopper.Wish> wishes, double cap) { return remoteBuy(wishes, cap, "remote", false); }
+	/** job: under this name it stands in the book, and report() tells how it ended. forBuild: as in remote(). */
+	boolean remoteBuy(List<Shopper.Wish> wishes, double cap, String job, boolean forBuild) {
 		showing(false); String no = why(); if (no != null) { answer = List.of("Not possible: " + no); return false; }
 		if (wishes.isEmpty()) { answer = List.of("No item to buy"); return false; }
+		if (forBuild && room() <= 0) { answer = List.of("The limit for this build is used up"); return false; }
 		answer = List.of(); report = null;
 		Shopper cached = shopper; boolean reuse = cached != null && shopperFor.equals("remote:" + server) && wishes.stream().allMatch(w -> cached.knows(w.id()));
 		boolean ok = printer.errand(null, j -> {
-			begin(j); List<String> l = new ArrayList<>(); Purse p = new Purse(Math.max(0, cap), 0); Shopper s = reuse ? cached : new Shopper(hands, known, p); booking(s, job); String trouble = "";
+			begin(j); List<String> l = new ArrayList<>(); Purse p = purse(cap, forBuild); double had = p.spent(); Shopper s = reuse ? cached : new Shopper(hands, known, p); booking(s, job); String trouble = "";
 			try {
-				s.gate = this::why; s.ordering = false;
+				s.gate = this::why; s.ordering = false; s.highest = forBuild ? highest() : Double.NaN;
 				if (reuse) { s.purse(p); s.freshReport(); s.before = s.after = null; }
-				else { shopper = s; shopperFor = ""; s.highest = Double.NaN; s.list(wishes); shopperFor = "remote:" + server; }
+				else { shopper = s; shopperFor = ""; s.list(wishes); shopperFor = "remote:" + server; }
 				Map<String, Integer> left = s.buy(wishes);
-				l.add("Bought for " + Shopper.money(p.spent()) + ", " + Shopper.money(Math.max(0, cap - p.spent())) + " of the cap left");
+				l.add("Bought for " + Shopper.money(p.spent() - had) + ", " + Shopper.money(p.left()) + " of the cap left");
 				s.got.forEach((i, n) -> l.add("  " + name(i) + ": " + n));
 				left.forEach((i, n) -> l.add("! " + name(i) + ": " + n + " still missing"));
 				s.problems.forEach(pb -> l.add("! " + pb));
 				if (s.before != null) l.add("Balance: " + Shopper.money(s.before) + " before" + (s.after != null ? ", " + Shopper.money(s.after) + " after" : ""));
 				answer = List.copyOf(l); return l.getFirst().toLowerCase(Locale.ROOT);
 			} catch (Shopper.Halt e) { hands.leave(); trouble = e.getMessage(); l.add("Stopped: " + trouble); answer = List.copyOf(l); return "shop: " + e.getMessage(); }
-			finally { if (!j.dead) { report = new Report(job, new TreeMap<>(s.got), p.spent(), s.before, s.after, trouble); balance(s.after); } end(); }
+			finally { if (!j.dead) { report = new Report(job, new TreeMap<>(s.got), p.spent() - had, s.before, s.after, trouble); balance(s.after, s); } end(); }
 		});
 		if (!ok) answer = List.of("Cannot start: " + printer.status);
 		return ok;
