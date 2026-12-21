@@ -20,6 +20,8 @@ public final class Project {
 	public double pending, before;
 	/** What was asked for the goods put up for sale and not seen to be sold yet, and the balance before that. */
 	public double asked, had;
+	/** When that balance was read. */
+	public long hadAt;
 	/** What it cannot get by itself, as counted the last time supplies were planned. */
 	public Map<String, Integer> shortage = new LinkedHashMap<>();
 	/** What each blueprint still took when it could last be seen whole, by its Spot.key(): for when it is too far away to look. */

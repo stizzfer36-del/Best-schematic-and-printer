@@ -126,7 +126,7 @@ final class Miner {
 			if (free() < 2 && !empty() && free()==0) throw new Home("inventory full after consolidation");
 			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 || ore != null && pick.tool(ore) < 0) newPick(); // from the bag, before it is asked whether the tools still do
 			String turn = turnBack(); if (turn != null) throw new Home(turn); // hungry with nothing left to eat goes home too: there is no hunting down here
-			if (!j.unhealed() && !perils.before(Danger.LOW_HEALTH) && p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); }
+			if (!j.unhealed() && !perils.before(Danger.LOW_HEALTH) && p.getHealth() <= 7) { j.say("recover", "health low: resting"); j.rest(); j.releaseAll(); /* it rests crouched */ }
 			if (j.unhealed()) throw new Home("health " + (int) Math.ceil(p.getHealth()) + " and it does not come back");
 			if (ore != null && pick.tool(ore) < 0) { j.say("recover", "pickaxe gone: making another"); recoverPick(); if (pick.tool(ore) < 0) throw new Home("no pickaxe left for " + target.key()); }
 		} finally { busy = false; }

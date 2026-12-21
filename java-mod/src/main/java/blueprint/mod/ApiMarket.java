@@ -127,7 +127,7 @@ final class ApiMarket implements MarketApi, TradeApi {
 	private static String closed0() { return BlueprintMod.shop.why(); }
 	@Override public List<ListingView> listings(long sinceMillis) {
 		c.check();
-		return Mind.ledger.since(sinceMillis).stream().filter(e -> e.kind() == Ledger.Kind.LIST).map(e -> new ListingView(e.at(), e.item(), Math.abs(e.n()), Proceeds.asked(e))).toList();
+		return Mind.ledger.since(sinceMillis).stream().filter(e -> e.kind() == Ledger.Kind.LIST && e.n() < 0).map(e -> new ListingView(e.at(), e.item(), Math.abs(e.n()), Proceeds.asked(e))).toList();
 	}
 	@Override public ProceedsView proceeds(long sinceMillis) {
 		c.check();

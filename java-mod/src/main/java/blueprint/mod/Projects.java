@@ -3,6 +3,7 @@ package blueprint.mod;
 import blueprint.mod.core.Cell;
 import blueprint.mod.core.machine.*;
 import blueprint.mod.core.market.Ledger;
+import blueprint.mod.core.market.Listings;
 import blueprint.mod.core.plan.Restore;
 import blueprint.mod.core.plan.Salvage;
 import blueprint.mod.core.project.*;
@@ -781,19 +782,26 @@ final class Projects {
   }
   balance=Project.balance(BlueprintMod.shop.answer);
   if(t.kind==Kind.SHOP){
-   p.settle(balance);
+   p.settle(balance-Listings.lately(Mind.ledger.all())); // a listing sold meanwhile does not make the purchase cheaper
    if(Double.isNaN(balance))return "the balance cannot be read, so nothing is bought";
    w.phase=1;return AGAIN;
   }
   if(Double.isNaN(balance))return "the balance cannot be read, so a sale could not be seen";
   if(w.phase==0){
    price(w.what); // asked for early, so that it is read when the listing needs it
-   p.had=balance;p.asked=0;w.phase=1;w.rounds=0;
+   p.had=balance;p.hadAt=at;p.asked=0;w.phase=1;w.rounds=0;
    return AGAIN;
   }
   double was=p.asked,had=p.earned;
   p.sold(balance);
-  if(p.earned>had)Mind.ledger.add(at,Ledger.Kind.SELL,w.what,-Math.max(1,(int)Math.round(w.gained*(p.earned-had)/Math.max(1,was+had))),p.earned-had,p.id+"/"+w.id+"/"+Math.round(p.earned),p.toString(),0,"seen in the balance");
+  if(p.earned>had){
+   double open=p.earned-had-Listings.since(Mind.ledger.all(),w.what,p.hadAt>0?p.hadAt:w.began); // sold listings are booked when the balance is read (MarketActions): only what is left, or it stands there twice
+   p.hadAt=at;
+   if(open>=1){
+    Mind.ledger.add(at,Ledger.Kind.SELL,w.what,-Math.max(1,(int)Math.round(w.gained*open/Math.max(1,was+had))),open,"listing-"+p.id+"/"+w.id+"/"+Math.round(p.earned),p.toString(),0,"seen in the balance");
+    Mind.ledger.add(at,Ledger.Kind.BALANCE,"",0,balance,"","",0,"with this sale");
+   }
+  }
   t.note="sold for "+Shopper.money(p.earned)+(p.asked>1?", "+Shopper.money(p.asked)+" still up for sale":"");
   if(p.asked<=1||p.earned>0&&p.asked==was&&w.rounds>=3)return DONE;
   if(++w.rounds>15)return p.earned>0?DONE:"nobody bought it in 45 min. It is still up for sale";

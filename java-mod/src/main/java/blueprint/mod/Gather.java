@@ -493,7 +493,7 @@ final class Gather {
 		var was=Planner.seen;if(was==null)return collect1(p);
 		// the few cells round the spot where it broke: the drop was seen falling there, the ground beside a trunk is walked round as anybody would
 		Planner.seen=q->was.test(q)||Math.abs(q.getX()-p.getX())<=2&&Math.abs(q.getZ()-p.getZ())<=2&&q.getY()<=p.getY()+1&&q.getY()>=p.getY()-6&&!j.level.getBlockState(q.below()).getFluidState().is(net.minecraft.tags.FluidTags.LAVA);
-		try{return collect1(p);}finally{Planner.seen=was;}
+		try{return collect1(p);}finally{if(!j.dead)Planner.seen=was;}
 	}
 	private boolean collect1(BlockPos p){
 		if(!flushing){var had=bagNow();boolean ok=collect2(p);taken(had);return ok;}

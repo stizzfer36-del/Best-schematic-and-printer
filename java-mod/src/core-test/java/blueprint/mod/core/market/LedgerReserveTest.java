@@ -23,5 +23,10 @@ public final class LedgerReserveTest {
 		b.add(6, Ledger.Kind.BALANCE, "", 0, 15_900, "", "", 0, ""); t = Proceeds.since(b.all(), 0); near(6400, t.came(), 1e-9, "the iron went"); near(-500, t.booked(), 0, "bought meanwhile");
 		b.add(7, Ledger.Kind.BALANCE, "", 0, 99_000, "", "", 0, ""); near(7650.5, Proceeds.since(b.all(), 0).came(), 1e-9, "never more than was asked: the rest came from elsewhere");
 		near(1250.5, Proceeds.since(b.all(), 4).asked(), 0, "from the second one on"); near(0, Proceeds.asked(b.all().get(2)), 0, "a purchase is no listing");
+		// a sale that was recognized stands in the book itself: it is what the listing brought, and it ends no other listing
+		b = new Ledger(null); b.add(1, Ledger.Kind.BALANCE, "", 0, 10_000, "", "", 0, ""); b.add(2, Ledger.Kind.LIST, "iron", -64, 0, "", "market", 0, "listed for 6400");
+		var sold = Listings.shown(b.all(), 16_400, 1, 5); same(1, sold.size(), "the listing is seen to be sold"); same(true, Listings.book(b, sold.getFirst(), "test", "market", 5), "booked"); b.add(6, Ledger.Kind.BALANCE, "", 0, 16_400, "", "", 0, "");
+		near(6400, Proceeds.since(b.all(), 0).came(), 1e-9, "a booked sale still counts as what the listing brought"); same(null, Proceeds.since(b.all(), 4), "the line that ends a listing is no new listing");
+		near(6400, Listings.since(b.all(), "iron", 1), 0, "after the first look"); near(0, Listings.since(b.all(), "iron", 5), 0, "counted already"); near(0, Listings.since(b.all(), "gold", 0), 0, "something else");
 	}
 }

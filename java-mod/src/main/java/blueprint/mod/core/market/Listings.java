@@ -89,12 +89,20 @@ public final class Listings {
 		return List.of();
 	}
 
+	/** This line is a sale out of a listing. */
+	static boolean sale(Ledger.Entry e) { return e.kind() == Ledger.Kind.SELL && e.id() != null && e.id().startsWith("listing-"); }
 	/** What listings brought between the last two balances in the book, so that it is not taken for something else that was sold then. */
 	public static double lately(List<Ledger.Entry> book) {
 		double sum = 0;
 		int seen = 0;
-		for (int i = book.size() - 1; i >= 0 && seen < 2; i--) { Ledger.Entry e = book.get(i); if (e.kind() == Ledger.Kind.BALANCE) seen++; else if (e.kind() == Ledger.Kind.SELL && e.id().startsWith("listing-")) sum += e.money(); }
+		for (int i = book.size() - 1; i >= 0 && seen < 2; i--) { Ledger.Entry e = book.get(i); if (e.kind() == Ledger.Kind.BALANCE) seen++; else if (sale(e)) sum += e.money(); }
 		return seen < 2 ? 0 : sum;
+	}
+	/** What listings of this item brought after that moment, as far as it is in the book. */
+	public static double since(List<Ledger.Entry> book, String item, long after) {
+		double sum = 0;
+		for (Ledger.Entry e : book) if (e.at() > after && sale(e) && item.equals(e.item())) sum += e.money();
+		return sum;
 	}
 	/** Into the book, once. False: it stands there already. */
 	public static boolean book(Ledger to, Sale s, String how, String job, long now) {

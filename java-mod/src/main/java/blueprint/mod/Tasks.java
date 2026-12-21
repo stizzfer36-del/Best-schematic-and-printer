@@ -205,11 +205,14 @@ final class Tasks {
   String what=builds();
   var had=counted.get(what);
   if(had!=null&&counted.age()<200)return had;
-  List<Tally.Part> parts;
-  while((parts=parts())==null)j.tick();
-  var t=new Tally(j.level,parts);
-  while(!t.step(j.pr().slice))j.half();
-  counted.put(what,t.result());
+  Tally t;int again=0;
+  do{
+   List<Tally.Part> parts;
+   while((parts=parts())==null)j.tick();
+   t=new Tally(j.level,parts);
+   while(!t.step(j.pr().slice))j.half();
+  }while(t.broken()&&++again<3); // moved while it was counted: once more
+  if(!t.broken())counted.put(what,t.result());
   return t.result();
  }
  /** On the game's thread: as counted last, or null while a large one is not counted yet. */
