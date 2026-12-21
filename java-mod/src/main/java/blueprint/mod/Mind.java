@@ -11,7 +11,7 @@ final class Mind {
 	private static final Path ROOT = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod").resolve("mind");
 	/** Times and success of every skill: the same in every world. */
 	static final Meter meter = new Meter(ROOT.resolve("skills.json"));
-	static final Events events = new Events();
+	static final Events events = new Events(Mind::now); // one clock for all: a job counts its own ticks from 0
 	/** The parts that belong to one place. Set by enter(), never null. */
 	static Ledger ledger = new Ledger(null); static Reserve reserve = new Reserve(); static Path here;
 	private static String place = "";

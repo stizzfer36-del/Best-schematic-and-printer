@@ -70,8 +70,8 @@ final class OnTheWay {
 	void tick() {
 		if (targets == null || inside || j.dead) return;
 		var p = j.mc.player;
-		if (j.fight.busy() || j.miner.perils.acting() || j.inventory || j.mc.gui.screen() != null || p.isUsingItem() || j.held.contains(j.mc.options.keyUse)) { drop(); return; }
-		if (fights != j.fight.times || perils != j.miner.perils.times) { fights = j.fight.times; perils = j.miner.perils.times; drop(); } // interrupted: everything is looked at again
+		if (j.fight.busy() || j.miner.perils.acting() || j.inventory || j.mc.gui.screen() != null || p.isUsingItem() || j.held.contains(j.mc.options.keyUse)) { if (now != null) drop(); return; } // a button that somebody else holds down now stays his
+		if (fights != j.fight.times || perils != j.miner.perils.times) { fights = j.fight.times; perils = j.miner.perils.times; if (now != null) drop(); } // interrupted: everything is looked at again
 		while (at + 1 < way.size() && near(way.get(at + 1)) <= near(way.get(at))) at++;
 		if (now != null && j.level.getBlockState(now).getBlock() != was.getBlock()) { finish(); if (j.dead || targets == null) return; }
 		if (now != null && !still(now)) drop();

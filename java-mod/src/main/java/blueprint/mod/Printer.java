@@ -147,7 +147,7 @@ public final class Printer {
 		repairing = true;
 		repairExtras = extras;
 		boolean ok = start(pl, false);
-		if (!ok) repairing = false;
+		if (!ok) repairing = repairExtras = false;
 		return ok;
 	}
 	/** Only the ground: everything natural that stands where the blueprint wants something else is dug out, whether digFirst is on or not. Builds nothing. */
@@ -264,7 +264,7 @@ public final class Printer {
 		}
 
 		@Override public void run() {
-			try { waitTurn(); if (mc.player.isCreative()) for (int n = 0; n < 200 && !mc.player.onGround(); n++) tick(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } String end = construct(); releaseAll(); if (trips != null || notes.length() > 0) writeNotes(); finish(end); }
+			try { waitTurn(); if (mc.player.isCreative()) for (int n = 0; n < 200 && !mc.player.onGround(); n++) tick(); var other = errand; errand = null; if (other != null) { caring = shopping = true; String end = other.apply(this); if (dead) throw new Stopped(); /* stopped, and whoever wrote the errand caught that: this run ends nothing any more */ shopping = false; releaseAll(); writeNotes(); finish(end); return; } if (temporary.contains(feet().below()) && !stairs.contains(feet().below())) raised = 99; if (goal != null) { if (raised == 99 && goal.getY() < feet().getY()) lower(); boolean ok = reach(goal); releaseAll(); writeNotes(); finish(ok ? "there" : "not there: " + way); return; } lower(); downAgain(); if (pl == null) { home = feet(); String end = fight.guard(); releaseAll(); writeNotes(); finish(end); return; } String end = construct(); releaseAll(); if (trips != null || notes.length() > 0) writeNotes(); finish(end); }
 			catch (Stopped e) { if (pl == null && goal == null || BlueprintMod.care.fight()) writeNotes(); /* keys were already released by stop() */ }
 			catch (Halt e) { releaseAll(); if(survival.owns(mc.gui.screen()) || inventory && mc.gui.screen() instanceof InventoryScreen)later(()->mc.player.closeContainer()); writeNotes(); finish("stopped: " + e.getMessage()); }
 			catch (Throwable e) { BlueprintMod.LOG.error("Printer failed", e); if (!dead) { releaseAll(); finish("stopped by an error: " + e); } }
@@ -1499,7 +1499,7 @@ public final class Printer {
 		Planner.Click busiest(ItemStack stack, BlockPos t, BlockState w, Planner.Flood now, Planner.Flood safe, Set<BlockPos> tried) {
 			List<BlockPos> cells = new ArrayList<>(), todo = new ArrayList<>(); int y = t.getY();
 			for (BlockPos c : now.prev.keySet()) if (Math.abs(c.getX() - t.getX()) <= 4 && Math.abs(c.getZ() - t.getZ()) <= 4 && Math.abs(c.getY() - y) <= 5 && !c.equals(t) && !c.above().equals(t) && !tried.contains(c) && safe.contains(c) && Planner.standable(level, c)) cells.add(c);
-			for (BlockPos p : rows.get(y)) if (p.distSqr(t) < 80 && level.getBlockState(p).canBeReplaced() && ready(p)) todo.add(p);
+			for (BlockPos p : rows.getOrDefault(y, List.of())) if (p.distSqr(t) < 80 && level.getBlockState(p).canBeReplaced() && ready(p)) todo.add(p);
 			Map<BlockPos, Double> value = new HashMap<>(); Map<BlockPos, Integer> seen = new HashMap<>();
 			Map<Item, Integer> no = new HashMap<>(); int[] of = new int[todo.size()]; for (int i = 0; i < of.length; i++) { Item a = Steps.item(want.get(todo.get(i))); Integer k = no.get(a); if (k == null) no.put(a, k = count(a) == 0 ? -1 : Math.min(63, no.size())); of[i] = k; } // materials by number; what is not in the bag cannot be placed from anywhere
 			long bar = 0; for (var e : no.entrySet()) if (e.getValue() >= 0 && slotOf(e.getKey()) >= 0) bar |= 1L << e.getValue(); int mine = no.getOrDefault(Steps.item(w), -1); long own = mine < 0 ? 0 : 1L << mine;

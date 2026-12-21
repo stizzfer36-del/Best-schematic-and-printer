@@ -131,8 +131,7 @@ public final class WorkflowPlugins {
 			return;
 		}
 		HostImpl h = activeHost;
-		h.before();
-		try { p.tick(h); }
+		try { h.before(); p.tick(h); } // before() tells the plugin's own listeners
 		catch (Throwable t) { BlueprintMod.LOG.warn("workflow plugin {} tick failed", p.id(), t); h.status = "plugin error: " + t; h.stopRequested = true; h.stopReason = "plugin error"; }
 		if (h.completed && !h.stopRequested) { lastStatus = h.statusLine(); active = null; activeHost = null; h.letGo("workflow complete"); }
 		else if (h.stopRequested) {

@@ -103,6 +103,13 @@ public final class WayTest {
 		same(new Cell(0, 64, 0), at, "home by the way it came");
 		t.at(new Cell(6, 64, 0));
 		same(2, t.size(), "back at an old place: the loop is cut off");
+		var gap = new Explore.Trail(new Cell(0, 64, 0));
+		for (int x : new int[]{8, 40, 48, 56}) gap.at(new Cell(x, 64, 0)); // between 8 and 40 nothing is left
+		at = new Cell(56, 64, 0);
+		n = 0;
+		for (Cell c; (c = gap.back(at, 10)) != null && n < 40; n++) at = c;
+		same(new Cell(0, 64, 0), at, "over a gap in the trail too, not to and fro before it");
+		same(4, n, "each place once");
 		var one = new Explore.Trail(new Cell(0, 0, 0));
 		same(new Cell(0, 0, 0), one.back(new Cell(50, 0, 0), 12), "far off the trail: the nearest crumb");
 		done(WayTest.class);
