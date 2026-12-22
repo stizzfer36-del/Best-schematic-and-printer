@@ -1370,7 +1370,7 @@ public final class Printer {
 				turn(mc.player.getYRot(), 90, 30, .5); aimed(b, 3); mine(b);
 				for (int n = 0; n < 20 && !mc.player.onGround(); n++) tick();
 				if (!until(() -> level.getBlockState(b).isAir(), 40)) { if (++again > 3) break; i--; continue; } // a slow server: once more, not left standing half way down
-				again = 0; temporary.remove(b); BlueprintMod.saveWork(); until(() -> mc.player.onGround(), 20);
+				again = 0; temporary.remove(b); BlueprintMod.saveWork(); until(() -> feet().getY() <= b.getY() && mc.player.onGround(), 20);
 			}
 			tick(); until(() -> mc.player.onGround(), 5);
 		}
