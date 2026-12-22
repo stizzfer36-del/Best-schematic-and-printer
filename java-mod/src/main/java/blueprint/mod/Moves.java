@@ -155,7 +155,7 @@ final class Moves {
 			if (from.cell.equals(to) && arrived(Model.of(j.mc.player), from, .35)) { if (n == 0) return true; j.halt(); return true; }
 			List<Leg> l = path(from, to); if (first == 0) first = expected; expected = first; if (l == null) { why = "no way the model calls safe, from " + from.cell.toShortString() + " to " + to.toShortString(); j.say("no way", why); return false; }
 			StringBuilder b = new StringBuilder(); How h = null; for (Leg k : l) if (k.how != h) b.append(b.isEmpty() ? "" : ", ").append((h = k.how).name().toLowerCase(Locale.ROOT)).append(k.jump == null ? "" : String.format(Locale.ROOT, " of %d (run-up %d, %s, margin %.2f)", k.from.cell.distManhattan(k.to.cell) - 1, k.jump.back, k.jump.sprint ? "sprinting" : "walking", k.jump.margin)); took += (took.isEmpty() ? "" : " | ") + b; j.say("way", b + ", " + Math.round(expected) + " ticks by the model");
-			Vec3 from0 = j.mc.player.position(); int gaps = missed.size(); if (follow(l)) { if (!l.getLast().to.cell.equals(to)) { j.halt(); why = "only part of the way to " + to.toShortString(); j.say("part of the way", "on from here"); continue; } j.halt(); j.release(j.mc.options.keyShift); return true; }
+			Vec3 from0 = j.mc.player.position(); int gaps = missed.size(); if (follow(l)) { if (!l.isEmpty() && !l.getLast().to.cell.equals(to)) { j.halt(); why = "only part of the way to " + to.toShortString(); j.say("part of the way", "on from here"); continue; } j.halt(); j.release(j.mc.options.keyShift); return true; }
 			if (!j.pr().track.knocked && from0.distanceTo(j.mc.player.position()) < .5 && missed.size() == gaps) failed = j.mc.player.position();
 		}
 		return false;
