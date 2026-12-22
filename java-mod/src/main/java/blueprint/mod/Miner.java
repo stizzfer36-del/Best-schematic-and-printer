@@ -61,7 +61,7 @@ final class Miner {
     }
 
     String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ j.gather.ashore(); home = j.home = j.feet(); barred = Dug.barred(j); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(!j.pr().oldHands && target == Ore.IRON && j.feet().getY() < Game.band(target).best() - 20 ? Game.band(target).best() : Game.level(target, surface()), "the game's ore heights"); /* from far below: up to where there is most of it, that is the way home as well */ plan=Tasks.plan(plan);
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ j.gather.ashore(); home = j.home = j.feet(); barred = Dug.barred(j); trail.clear(); lastOre = null; wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(!j.pr().oldHands && target == Ore.IRON && j.feet().getY() < Game.band(target).best() - 20 ? Game.band(target).best() : Game.level(target, surface()), "the game's ore heights"); /* from far below: up to where there is most of it, that is the way home as well */ plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
         String end; boolean relog = false, there = false; Mind.Run timed = null;
@@ -226,7 +226,7 @@ final class Miner {
 	/** Between two pieces of work: light, food, tool, bag. Says when it is time to go home. */
 	void chores() {
 		if (busy) return; busy = true; try {
-			if (!j.meal.soon()) j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount || enough > 0 && got(target) >= enough && beside() == 0) { int more = j.pr().oldHands || !quick || enough > 0 || target != Ore.IRON || amount > 3 ? 0 : Math.min(3, beside()); if (more == 0) throw new Home("enough " + target.key()); enough = amount; amount += more; j.say("more", more + " raw iron right here: enough for a second pickaxe, smelted in one go"); }
+			if (!j.meal.soon()) j.eat(); var p = j.mc.player; if (homing) return; if (got(target) >= amount && rest() == 0 || enough > 0 && got(target) >= enough && beside() == 0) { int more = j.pr().oldHands || !quick || enough > 0 || target != Ore.IRON || amount > 3 ? 0 : Math.min(3, beside()); if (more == 0) throw new Home("enough " + target.key()); enough = amount; amount += more; j.say("more", more + " raw iron right here: enough for a second pickaxe, smelted in one go"); }
 			if (j.filling.tight(pick.broken, pick.left()) && !empty() && (free()==0 || free()==1 && j.filling.over(RUBBLE))) throw new Home("inventory full after consolidation");
 			if (Pick.spare > 0 && j.age > cheapAt && (blunt() || dull())) { cheapAt = j.age + 1200; boolean was = j.survival.active; j.survival.active = true; try { if (j.pr().oldHands) j.survival.make(Map.of(Items.STONE_PICKAXE, 1)); else { /* worn out ones in the bag do not count; several at one stay at the table */ if (j.count(Items.STICK) >= (target == Ore.DIAMOND ? 4 : 2) && j.count(Items.RAW_IRON) + j.count(Items.IRON_INGOT) >= 3 && j.survival.make(Map.of(Items.IRON_PICKAXE, j.count(Items.IRON_PICKAXE) + 1))) { j.say("better", "a second iron pickaxe: three ticks in ten less for every block"); j.survival.fold(); } else if (blunt()) { int left = j.count(Items.STICK) - (target == Ore.DIAMOND ? 2 : 0), more = Math.clamp(left / 2, 1, 3); if (left < 2 && j.survival.wood() < 2) { j.say("save", "the last sticks are for the diamond pickaxe: the iron one digs"); Pick.spare = Math.min(Pick.spare, 12); } else if (j.survival.make(Map.of(Items.STONE_PICKAXE, j.count(Items.STONE_PICKAXE) + more)) || j.survival.fresh(Items.STONE_PICKAXE)) j.survival.fold(); } } } finally { j.survival.active = was; pick.forget(); } if (pick.tool(Blocks.DEEPSLATE.defaultBlockState()) < 0) Pick.spare = 0; } // the good one is for the ore, plain rock goes with a cheap one
 			if (pick.left() < 30 + home.distManhattan(j.feet()) / 2 || ore != null && pick.tool(ore) < 0) newPick(); // from the bag, before it is asked whether the tools still do
@@ -244,6 +244,11 @@ final class Miner {
 	/** What it came for at first, when it stays for a little more that lies right here. */ private int enough;
 	/** How many of the ore asked for it sees within a few steps. */
 	private int beside() { int n = 0; BlockPos me = j.feet(); for (var e : s.ores.entrySet()) if (Ore.of(e.getValue()) == target && e.getKey().distManhattan(me) <= 6 && !failed.contains(e.getKey()) && !keepOut(e.getKey())) n++; return n; }
+	/** The ore of the kind asked for that it broke last. */ private BlockPos lastOre;
+	/** This belongs to the vein it is at: nobody walks off and leaves it in the wall. */
+	private boolean sameVein(BlockPos p) { return !quick && lastOre != null && Math.max(Math.abs(p.getX() - lastOre.getX()), Math.max(Math.abs(p.getY() - lastOre.getY()), Math.abs(p.getZ() - lastOre.getZ()))) <= 2; }
+	/** How much of that vein it still sees. */
+	private int rest() { if (quick || lastOre == null) return 0; int n = 0; for (var e : s.ores.entrySet()) if (Ore.of(e.getValue()) == target && sameVein(e.getKey()) && !failed.contains(e.getKey()) && !keepOut(e.getKey())) n++; return n; }
 	/** So far to the side before it goes down again: the last place was no good. */ static int aside;
 	private boolean away(int far) {
 		List<Direction> ways = new ArrayList<>(List.of(heading, heading.getClockWise(), heading.getCounterClockWise(), heading.getOpposite())); if (sculk() && !sculk.isEmpty()) ways.sort(Comparator.comparingDouble(d -> -sculk.stream().mapToDouble(p -> p.distSqr(j.feet().relative(d, far))).min().orElse(0)));
@@ -588,7 +593,7 @@ final class Miner {
 		if (homing) return; for (int n = 0; n < 200; n++) {
 			chores(); BlockPos me = j.feet(), best = null; List<BlockPos> way = null; int cost = 1 << 20; List<BlockPos> l = new ArrayList<>(); Map<BlockPos, Integer> most = new HashMap<>(); for (var e : s.ores.entrySet()) { BlockPos p = e.getKey(); int w = worth(Ore.of(e.getValue())); if (w > 0 && !failed.contains(p) && !keepOut(p) && 4 * p.distManhattan(me) < 3 * w && 4 * p.distManhattan(me) < limit(p, Ore.of(e.getValue()), w, most) && (!start || p.distManhattan(me) <= 24) && pick.ticks(e.getValue()) < 1 << 20) l.add(p); }
 			l.sort(Comparator.comparingInt(p -> p.distManhattan(me))); int tried = 0; for (BlockPos p : l) { if (4 * (p.distManhattan(me) - 3) > cost || ++tried > 8) break; int limit = Math.min(cost, limit(p, Ore.of(s.get(p)), worth(Ore.of(s.get(p))), most)); if (beside(me, p)) { best = p; way = List.of(me); break; } List<BlockPos> q = shaft.find(me, c -> beside(c, p), c -> Math.max(0, 4 * (c.distManhattan(p) - 3)), true, 3000, limit); if (q != null && shaft.found < cost) { cost = shaft.found; best = p; way = q; } else if (q == null && tried > 1 && limit < cost) failed.add(p); /* only too dear for now, beside a nearer one: it is looked at again */ }
-			if (best == null) return; List<BlockPos> w = way; BlockPos p = best; j.say("go for", Printer.name(s.get(p)) + " at " + p.toShortString()); int changes = s.changes; if (w.size() > 1 && !calmly(() -> follow(w)) && !beside(j.feet(), p)) { if (changes == s.changes || n > 150) failed.add(p); tries.merge(p, 1, Integer::sum); if (tries.get(p) > 4) failed.add(p); continue; }
+			if (best == null) { lastOre = null; /* the rest of that vein cannot be had */ return; } List<BlockPos> w = way; BlockPos p = best; j.say("go for", Printer.name(s.get(p)) + " at " + p.toShortString()); int changes = s.changes; if (w.size() > 1 && !calmly(() -> follow(w)) && !beside(j.feet(), p)) { if (changes == s.changes || n > 150) failed.add(p); tries.merge(p, 1, Integer::sum); if (tries.get(p) > 4) failed.add(p); continue; }
 			if (calmly(() -> take(p))) veins++; else failed.add(p);
 		}
 	}
@@ -597,18 +602,18 @@ final class Miner {
 		Integer had = seen.get(p); if (had != null) return had; boolean wanted = o == target; List<BlockPos> vein = new ArrayList<>(List.of(p)); // the ores of this kind that touch each other
 		for (int i = 0; i < vein.size() && vein.size() < 12; i++) for (BlockPos q : BlockPos.betweenClosed(vein.get(i).offset(-1, -1, -1), vein.get(i).offset(1, 1, 1))) { BlockState b = s.ores.get(q); if (b != null && Ore.of(b) == o && !vein.contains(q)) vein.add(q.immutable()); }
 		int room = free() * 64; for (ItemStack t : j.bag()) if (t.is(o.drop)) room += t.getMaxStackSize() - t.getCount(); BlockPos h = home == null ? j.feet() : home;
-		SideVein.Choice c = SideVein.judge(worth, wanted, vein.size(), wanted ? amount - got(o) : 64, pick.left(), 8 + wayDig * 6 / 5 /* as turnBack counts it: what it still mines for, it also takes */, shaft.rock(p.getY()), Shaft.WALK * (p.distManhattan(h) - j.feet().distManhattan(h)), room);
+		SideVein.Choice c = SideVein.judge(worth, wanted, vein.size(), wanted ? Math.max(amount - got(o), sameVein(p) ? 1 : 0) : 64, pick.left(), 8 + wayDig * 6 / 5 /* as turnBack counts it: what it still mines for, it also takes */, shaft.rock(p.getY()), Shaft.WALK * (p.distManhattan(h) - j.feet().distManhattan(h)), room);
 		if (!c.go()) j.note("vein left", p, Printer.name(s.ores.get(p)) + ": " + c.why()); for (BlockPos q : vein) seen.put(q, c.limit()); return c.limit();
 	}
 	private final Map<BlockPos, Integer> tries = new HashMap<>();
 	/** Breaks the ore, first what is in front of it, and picks up what falls out. */
 	private boolean take(BlockPos p) {
 		for (int n = 0; n < 6; n++) {
-			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) { ghost(p); return false; } if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) {
+			if (pick.see(p) != null) { Item drop = Ore.of(j.level.getBlockState(p)) == null ? null : Ore.of(j.level.getBlockState(p)).drop; if (!pick.cut(p)) { ghost(p); return false; } if (drop == target.drop) lastOre = p.immutable(); if (pick.leak(p) != null) { leaks++; if (!pick.calm(p)) return true; } if (drop != null) {
      pickUp(p, drop);
      // A diagonal ore can be hidden by the block we just broke. Inspect the
      // exposed faces from the pickup position before leaving the vein.
-     if (!homing && got(target)<amount && p.distSqr(j.feet())<16) {
+     if (!homing && (got(target)<amount || !quick) && p.distSqr(j.feet())<16) {
       glance(p);
       // A foot-height ore can have a cap hiding diagonal neighbours.
       BlockPos cap=p.above();
