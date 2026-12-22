@@ -366,9 +366,24 @@ final class Gather {
 		j.releaseAll();j.stopped(5);
 		try{
 			if(!j.raise(up))return false;
-			for(BlockPos q:all)if(q.getY()>=j.feet().getY()&&q.distSqr(j.feet())<=25&&j.level.getBlockState(q).is(BlockTags.LOGS))dig(q,false);
+			var near=new LinkedHashSet<BlockPos>();var stem=new ArrayList<BlockPos>();
+			for(BlockPos q=p;q.getY()>=j.feet().getY()&&j.level.getBlockState(q).is(BlockTags.LOGS);q=q.below())stem.add(q);
+			near.addAll(stem.reversed());near.addAll(all); // a log under this one is in the way from here: that one first
+			for(BlockPos q:near)if(q.getY()>=j.feet().getY()&&q.distSqr(j.feet())<=25&&j.level.getBlockState(q).is(BlockTags.LOGS))dig(q,false);
+			shake();
 			return j.level.getBlockState(p).isAir();
 		}finally{if(!j.dead){j.lower();j.releaseAll();}}
+	}
+	/** From the pillar: logs that came to lie on the leaves fall down when the leaf under them is cut. */
+	private void shake(){
+		AABB round=j.mc.player.getBoundingBox().inflate(4,5,4);landed(round,12);
+		for(var e:j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,round,e->e.isAlive()&&log(e.getItem())&&e.getY()>j.mc.player.getY()-1)){
+			for(int n=0;n<6&&!j.dead&&e.isAlive()&&e.onGround();n++){
+				BlockPos q=BlockPos.containing(e.getX(),e.getY()-.1,e.getZ());if(!j.level.getBlockState(q).is(BlockTags.LEAVES))break;
+				var hidden=leavesTo(j.mc.player.getEyePosition(),q,Planner.REACH);if(hidden==null||!leaf(hidden.isEmpty()?q:hidden.getFirst(),q))break;
+				j.ticks(3);
+			}
+		}
 	}
 	/** All the bag holds, to see a pick-up. */ private int total(){int n=0;for(ItemStack x:j.bag())n+=x.getCount();return n;}
 	/** Until the server answered for the broken block and a drop lies round it, or something came into the bag, at most this many ticks. A block that drops nothing waits it out. */
