@@ -126,8 +126,10 @@ final class Fight {
 	private record Decision(Choice what, Plan plan, Result expect, int danger, BlockPos spot, String why) { }
 	private double strength() { return mc.player.getHealth() + mc.player.getAbsorptionAmount(); }
 	private int bag(java.util.function.Predicate<ItemStack> ok) { return j.find(ok); }
-	private boolean shieldReady() { return mc.player.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS); }
-	private boolean shieldThere() { return shieldReady() || !Care.saves(mc.player.getOffhandItem()) && bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)) >= 0; }
+	private boolean shieldHeld() { return mc.player.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS); }
+	/** An axe that hits it puts it out of use for five seconds: held up then, it stops nothing. */
+	private boolean shieldReady() { return shieldHeld() && !mc.player.getCooldowns().isOnCooldown(mc.player.getOffhandItem()); }
+	private boolean shieldThere() { return shieldHeld() ? shieldReady() : !Care.saves(mc.player.getOffhandItem()) && bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)) >= 0; }
 	/** Whether it may choose a place to hold: up on two blocks, or a spot with one way in. Off: the owner does not need it, and it was not proven. The shield stays. */
 	private static final boolean PLACES = false;
 	private JsonArray options; private boolean noTower, noNarrow;
@@ -140,7 +142,7 @@ final class Fight {
 		BlockPos narrow = !PLACES || noNarrow || foes.size() < 2 || j.raised > 0 ? null : narrow(foes);
 		List<Plan> plans = new ArrayList<>(); for (Weapon w : melee) {
 			if (j.raised > 0) { plans.add(new Plan(Way.TOWER, w, null)); continue; }
-			plans.add(new Plan(Way.HIT, w, null)); if (open(2) && !near.creeper() && !(near.e() instanceof Phantom)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield) plans.add(new Plan(Way.SHIELD, w, null)); if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));
+			plans.add(new Plan(Way.HIT, w, null)); if (open(2) && !near.creeper() && !(near.e() instanceof Phantom)) plans.add(new Plan(Way.CRIT, w, null)); plans.add(new Plan(Way.SPRINT, w, null)); if (w.sweeps() && foes.size() > 1 && !bystander(near.e())) plans.add(new Plan(Way.SWEEP, w, null)); if (shield && (w.delay() >= 16 || !printer.force.isEmpty() || foes.stream().anyMatch(f -> f.creeper() || f.shots() != null))) plans.add(new Plan(Way.SHIELD, w, null)); /* it stops nothing in its first 5 ticks: between two blows of a fast weapon that is most of the time */ if (narrow != null) plans.add(new Plan(Way.NARROW, w, null)); if (up) plans.add(new Plan(Way.TOWER, w, null));
 			if (bow != null && w == melee.getFirst()) plans.add(new Plan(Way.BOW, w, bow));
 		}
 		String force = printer.force; List<Plan> only = plans.stream().filter(q -> force.equals("hold") ? holds(q) : force.equals("fight") ? !holds(q) : q.name().equals(force)).toList(); if (!only.isEmpty()) plans = only;
@@ -293,7 +295,7 @@ final class Fight {
 	/** By kind, not by state: every blow wears the weapon a little. */
 	private static boolean same(ItemStack a, Weapon w) { return ItemStack.isSameItem(a, w.stack()) && a.getEnchantments().equals(w.stack().getEnchantments()); }
 	private boolean weapon(Weapon w) { ItemStack now = mc.player.getMainHandItem(); if (w.slot() < 0 ? now.isEmpty() : same(now, w)) return true; int i = w.slot() < 0 ? -1 : bag(s -> same(s, w)); return (w.slot() < 0 || i >= 0) && hand(i); }
-	private void shieldOn() { if (shieldReady()) return; int i = bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)); if (i >= 0 && j.openBag("the shield into the other hand")) { j.bagClick(Printer.Job.place(i), 40, ContainerInput.SWAP); j.closeBag(); } }
+	private void shieldOn() { if (shieldHeld()) return; int i = bag(s -> s.has(DataComponents.BLOCKS_ATTACKS) && !Care.worn(s)); if (i >= 0 && j.openBag("the shield into the other hand")) { j.bagClick(Printer.Job.place(i), 40, ContainerInput.SWAP); j.closeBag(); } }
 	private void heal(List<Foe> foes, BlockPos away) {
 		Foe k = foes.getFirst(); if (away != null && j.raised == 0 && k.pace() < .26 && k.away() - k.reach() < (k.shots() == null ? 36 * k.pace() : 99)) follow(away, foes, 100); int i = healer(); if (i >= 0) use(i);
 	}
@@ -420,7 +422,7 @@ final class Fight {
 			if (d < 7.5) { drop(); j.say("step back", "its fuse burns"); j.look(Printer.Job.yaw(-ux, -uz), 10); stuckAt = j.age; if (go(-ux, -uz, true)) { j.tick(); return; } }
 		}
 		j.look(Printer.Job.yaw(to.x, to.z), Printer.Job.pitch(to)); boolean lined = lined(e), soon = left <= 4;
-		if (shield) j.set(o.keyUse, !soon && d < 5 || k.shots() != null && d > 4 && e.isUsingItem()); // up between the blows
+		if (shield) j.set(o.keyUse, left > 2 && d < 5 || k.shots() != null && d > 4 && e.isUsingItem()); // up between the blows
 		// feet
 		boolean falling = !p.onGround() && p.fallDistance > 0 && !p.isInWater() && !p.onClimbable(); double keep = c != null ? ready ? 3.05 : 3.8 : Math.clamp(k.reach() + .8, 2.1, 2.7), stop = c != null ? 3.15 : crit ? 3.1 : 2.6; // a jump carries on: started closer, it ends within his reach
 		if (still || flying) j.halt();
