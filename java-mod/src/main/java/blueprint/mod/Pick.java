@@ -22,8 +22,13 @@ final class Pick {
 	/** What grows or lies in the ground by itself. Anything else may belong to somebody and is left alone. */
 	static final Set<Block> NATURAL = new HashSet<>(List.of(Blocks.STONE, Blocks.DEEPSLATE, Blocks.COBBLESTONE, Blocks.COBBLED_DEEPSLATE, Blocks.ANDESITE, Blocks.DIORITE, Blocks.GRANITE, Blocks.TUFF, Blocks.CALCITE, Blocks.SMOOTH_BASALT, Blocks.BASALT, Blocks.DRIPSTONE_BLOCK, Blocks.POINTED_DRIPSTONE,
 		Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.MUD, Blocks.CLAY, Blocks.GRAVEL, Blocks.SAND, Blocks.RED_SAND, Blocks.SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.MOSS_BLOCK, Blocks.SNOW_BLOCK, Blocks.SNOW, Blocks.ICE, Blocks.PACKED_ICE,
-		Blocks.NETHERRACK, Blocks.BLACKSTONE, Blocks.INFESTED_STONE, Blocks.INFESTED_DEEPSLATE, Blocks.OBSIDIAN, Blocks.SHORT_GRASS, Blocks.TALL_GRASS, Blocks.FERN, Blocks.GLOW_LICHEN));
-	static { for (Ore o : Ore.values()) NATURAL.addAll(o.blocks); }
+		Blocks.NETHERRACK, Blocks.BLACKSTONE, Blocks.INFESTED_STONE, Blocks.INFESTED_DEEPSLATE, Blocks.OBSIDIAN, Blocks.SHORT_GRASS, Blocks.TALL_GRASS, Blocks.FERN, Blocks.GLOW_LICHEN,
+		Blocks.SOUL_SAND, Blocks.SOUL_SOIL, Blocks.CRIMSON_NYLIUM, Blocks.WARPED_NYLIUM, Blocks.MAGMA_BLOCK, Blocks.MOSSY_COBBLESTONE, Blocks.AMETHYST_BLOCK, Blocks.MOSS_CARPET));
+	static {
+		for (Ore o : Ore.values()) NATURAL.addAll(o.blocks);
+		// rock of the sulfur caves, by name: a game version without them gives air here
+		for (String n : List.of("sulfur", "cinnabar", "potent_sulfur")) { Block b = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.parse("minecraft:" + n)); if (b != Blocks.AIR) NATURAL.add(b); }
+	}
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
