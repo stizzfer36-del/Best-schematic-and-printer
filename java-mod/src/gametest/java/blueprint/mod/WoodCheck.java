@@ -40,6 +40,7 @@ public record WoodCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ch
 		if (part.isEmpty() || part.contains("jungle")) jungle();
 		if (part.isEmpty() || part.contains("survive")) survive();
 		if (part.isEmpty() || part.contains("night")) night();
+		if (part.isEmpty() || part.contains("tops")) tops();
 	}
 	/** "Gather oak log" among jungle trees and one birch: what happened to the owner on 2026-12-21. A box marked somewhere else must not matter. */
 	private void jungle() {
@@ -69,6 +70,18 @@ public record WoodCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ch
 		check.is("survive_food", has(x -> x.is(Items.BEEF) || x.is(Items.COOKED_BEEF)) > 0, s + " " + bag());
 		ticks(5); String here = bag(), there = w.getServer().computeOnServer(s0 -> s0.getPlayerList().getPlayers().getFirst().getInventory().getNonEquipmentItems().stream().filter(x -> !x.isEmpty()).toList().toString());
 		check.is("bag_as_on_the_server", here.equals(there), here + " / server " + there);
+	}
+	/** Trees somebody left without trunks, one or two logs high up in their leaves, and whole trees further on: the whole ones first, no pillar for nothing. */
+	private void tops() {
+		ground(1000);
+		for (int[] p : new int[][]{{7, 7}, {-9, 5}, {5, -10}, {-8, -8}, {11, -2}}) cmd("fill " + (p[0] - 1) + " " + (Y + 6) + " " + (p[1] - 1) + " " + (p[0] + 1) + " " + (Y + 6) + " " + (p[1] + 1) + " jungle_leaves[distance=1]", "setblock " + p[0] + " " + (Y + 9) + " " + p[1] + " jungle_leaves[distance=1]", "fill " + p[0] + " " + (Y + 7) + " " + p[1] + " " + p[0] + " " + (Y + 8) + " " + p[1] + " jungle_log");
+		for (int x : new int[]{16, 20}) cmd("fill " + (x - 1) + " " + (Y + 3) + " 11 " + (x + 1) + " " + (Y + 5) + " 13 oak_leaves", "fill " + x + " " + Y + " 12 " + x + " " + (Y + 4) + " 12 oak_log");
+		cmd("give @a dirt 16", "give @a stone_axe"); ticks(20);
+		ctx.runOnClient(c -> { Tasks.add(new Tasks.Task(Tasks.Kind.GATHER, "oak_log", 16, 0, 1, null)); Tasks.running = true; });
+		int n = 0; while (n < 6000 && ctx.computeOnClient(c -> Tasks.running || printer.on())) { ctx.waitTick(); n++; }
+		int logs = has(s -> s.is(ItemTags.LOGS)); long stray = ctx.computeOnClient(c -> BlockPos.betweenClosedStream(new BlockPos(-12, Y, -12), new BlockPos(24, Y + 12, 16)).filter(q -> c.level.getBlockState(q).is(net.minecraft.world.level.block.Blocks.DIRT)).count());
+		check.is("tops_too", logs >= 16 && stray == 0, logs + " logs in " + n + " ticks, dirt left " + stray + ", " + Tasks.status + ", " + ctx.computeOnClient(c -> printer.status) + " " + bag());
+		ctx.runOnClient(c -> { Tasks.reset(); if (printer.on()) printer.stop("tops done"); });
 	}
 	/** Night, empty hands, no roof and no tree in reach of the eye: into the ground, and in the morning on with it. */
 	private void night() {

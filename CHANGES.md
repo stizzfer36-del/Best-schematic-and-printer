@@ -1,5 +1,10 @@
 # Versions
 
+## 0.9.8 (2026-12-22) for Minecraft 26.4.1
+
+- Holding Space to talk while the mod has the backpack, a chest or the shop open no longer stops the run.
+- Logs high up in their leaves: from the pillar it cuts the leaves and takes the log; it went up and down for nothing. Whole trees near by come first.
+
 ## 0.9.7 (2026-12-22) for Minecraft 26.4.1
 
 - Holding Space to talk no longer stops the work. The Printer took the held key for a jump of its own.

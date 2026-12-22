@@ -270,13 +270,13 @@ final class Gather {
 		record Spot(BlockPos at,int cost){}
 		List<Spot> l=new ArrayList<>();
 		for(BlockPos q:f.prev.keySet()){
-			if(q.distSqr(p)>30||q.below().equals(p)||!ground(q))continue;
+			if(q.distSqr(p)>30||q.below().equals(p)||!q.equals(j.feet())&&(j.raised>0||!ground(q)))continue; // where it stands is good, on its own pillar too
 			var hidden=leavesTo(Vec3.atBottomCenterOf(q).add(0,1.62,0),p,Planner.PLAN_REACH-.35);if(hidden!=null)l.add(new Spot(q,f.cost.get(q)+8*hidden.size()));
 		}
 		l.sort(Comparator.comparingInt(Spot::cost));int tried=0;if(l.isEmpty())j.say("no place to cut the leaves from",p.toShortString());
 		for(Spot k:l){
 			if(++tried>6||j.dead)return false;
-			if(!walk(k.at,k.at.equals(j.feet())||f.from.equals(j.feet())?f:Planner.flood(j.level,j.feet(),j.feet(),40,p,1,j::breathe)))continue;
+			if(!k.at.equals(j.feet())&&!walk(k.at,k.at.equals(j.feet())||f.from.equals(j.feet())?f:Planner.flood(j.level,j.feet(),j.feet(),40,p,1,j::breathe)))continue;
 			j.stopped(3);
 			for(int n=0;n<8;n++){
 				if(Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())!=null)return true;
@@ -291,7 +291,7 @@ final class Gather {
 		BlockPos me=j.feet();double now=flat(me,p);if(now<7||!j.level.getBlockState(p).is(BlockTags.LOGS))return false;
 		List<BlockPos> l=new ArrayList<>();for(BlockPos q:f.prev.keySet())if(flat(q,p)<now-3&&f.cost.get(q)<=60&&ground(q))l.add(q);
 		l.sort(Comparator.comparingDouble(q->flat(q,p)+.1*f.cost.get(q)));int tried=0;
-		for(BlockPos q:l){if(++tried>12||j.dead)return false;if(f.path(q).stream().allMatch(this::routeSafe)&&walk(q,f)){j.say("closer to the tree",p.toShortString());return flat(j.feet(),p)<now-3;}if(!j.feet().equals(me))return flat(j.feet(),p)<now-3;}
+		for(BlockPos q:l){if(++tried>150||j.dead)return false;if(tried%16==0)j.breathe();if(f.path(q).stream().allMatch(this::routeSafe)&&walk(q,f)){j.say("closer to the tree",p.toShortString());return flat(j.feet(),p)<now-3;}if(!j.feet().equals(me))return flat(j.feet(),p)<now-3;}
 		return false;
 	}
 	/** Breaks this leaf, the first on the line to the trunk: it looks at the trunk, for the leaf's own middle is mostly hidden by others. */
@@ -306,7 +306,7 @@ final class Gather {
 	boolean aim(BlockPos p){
 		var c=Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition());
 		if(c==null){
-			if(j.raised>0)return false; // on a pillar: no step off it
+			if(j.raised>0)return uncover(p,Planner.flood(j.level,j.feet(),j.feet(),1,p,1,j::breathe))&&aim(p); // on a pillar: no step off it, only the leaves in between
 			int radius=Math.min(128,Math.max(40,j.feet().distManhattan(p)+12));
 			var f=Planner.flood(j.level,j.feet(),j.feet(),radius,p,1,j::breathe);
 			var k=Planner.reach(j.level,j.mc.player,p,f,new HashSet<>());
@@ -355,9 +355,9 @@ final class Gather {
 	private boolean climb(BlockPos p,List<BlockPos> all,int depth){
 		if(j.raised!=0||p.getY()-j.feet().getY()<5||!j.survival.tree(p)||!j.mc.player.onGround())return false;
 		var f=Planner.flood(j.level,j.feet(),j.feet(),24,p,1,j::breathe);BlockPos at=null;int up=0;
-		for(BlockPos q:f.prev.keySet()){
-			int dx=Math.abs(q.getX()-p.getX()),dz=Math.abs(q.getZ()-p.getZ()),h=p.getY()-4-q.getY();
-			if(dx+dz==0||dx>2||dz>2||h<1||h>10||at!=null&&f.cost.get(q)>=f.cost.get(at)||!ground(q))continue;
+		for(int gap=3;gap<=4&&at==null;gap++)for(BlockPos q:f.prev.keySet()){ // one lower where the wide leaves are in the way
+			int dx=Math.abs(q.getX()-p.getX()),dz=Math.abs(q.getZ()-p.getZ()),h=p.getY()-gap-q.getY();
+			if(dx+dz==0||dx>2||dz>2||gap==4&&dx+dz>3||h<1||h>11||at!=null&&f.cost.get(q)>=f.cost.get(at)||!ground(q))continue;
 			boolean free=true;for(int k=0;k<=h+1&&free;k++)free=j.level.getBlockState(q.above(k)).isAir();
 			if(free){at=q;up=h;}
 		}
@@ -655,7 +655,7 @@ final class Gather {
 			out.add(p);
 		}
 		// like a player: take what sticks up first; digging into the floor leaves pits, and a drop under a covering block is hard to pick up
-		if(local)out.sort(Comparator.comparingInt(p->p.distManhattan(at)+(p.getY()<at.getY()?8:0)+(j.sight.solid(p.above())?16:0)));
+		if(local)out.sort(Comparator.comparingInt(p->p.distManhattan(at)+(p.getY()<at.getY()?8:0)+(j.sight.solid(p.above())?16:0)+(p.getY()-at.getY()>4&&j.sight.get(p).is(BlockTags.LOGS)?24:0))); // a whole trunk further on before a log that needs a pillar
 		else out.sort(Comparator.comparingInt(p->p.distManhattan(at)));
 		return out;
 	}
@@ -1260,7 +1260,7 @@ final class Gather {
 				String why=turnBack(j.home,Items.OAK_LOG,15);
 				if(why!=null&&!settle(j.home,Items.OAK_LOG,why))return false;
 				looks=Math.max(looks,1);
-				if(knownWood()||goUnseen(likelyWood(),total-before))continue;
+				if(knownWood()||goUnseen(likelyWood(),total-before)){failed.clear();continue;} // from another place a log may be in reach
 				if(j.survival.active&&j.survival.explore(true))continue;
 			}
 			return logs()>=total;

@@ -55,13 +55,15 @@ final class Talk {
 		boolean ear = m != null && m.until == 0;
 		if (!ear && (!busy() || !s.listening() || mc.player == null)) { trail.clear(); synchronized (shots) { shots.clear(); } return; }
 		String line = line(mc); trail.addLast(line); while (trail.size() > BEFORE) trail.removeFirst(); if (ear) m.trail.add(line);
-		if (press && !ear && mc.gui.screen() == null) begin(mc, s);
+		if (press && !ear) { if (mc.gui.screen() == null) begin(mc, s); else was = false; } // the backpack is open: it begins as soon as that is shut
 		else if (ear && !down) { m.until = System.currentTimeMillis(); s.release(); keep(m, mc); }
 		if (now != null && now.until == 0) quiet(mc);
 		if (ticks % (now != null && now.until == 0 ? 5 : 10) == 0) shoot(mc, false);
 	}
 	/** At the start of a tick, before the feet move: the press that begins a talk is no jump either. Before the Printer plans its step too, or it counts on a jump that never comes and stops as "knocked off course". */
 	static void hush(Minecraft mc) { if (site != null && mc.player != null && (now != null && now.until == 0 || mc.gui.screen() == null && busy() && listening()) && mc.isWindowActive() && key.getAsBoolean()) quiet(mc); }
+	/** Is this key press the talk's? With the Printer's own chest or backpack open it is no wish to stop. */
+	static boolean uses(net.minecraft.client.input.KeyEvent k) { return k.key() == InputConstants.KEY_SPACE && (now != null && now.until == 0 || busy() && listening()); }
 	/** Space belongs to the talk now: no jump, unless the mod itself jumps. */
 	private static void quiet(Minecraft mc) { if (!printer.holds(mc.options.keyJump)) { mc.options.keyJump.setDown(false); while (mc.options.keyJump.consumeClick()) { } } }
 

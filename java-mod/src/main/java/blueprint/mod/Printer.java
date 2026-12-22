@@ -254,7 +254,7 @@ public final class Printer {
 			workerTurn = true; lock.notifyAll();
 			while (workerTurn) try { lock.wait(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
 		}
-		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start && job == j) {
+		List<Runnable> r = List.copyOf(forGameThread); forGameThread.clear(); r.forEach(Runnable::run); if (start) Talk.hush(mc); /* a screen it just shut gives a held Space back to the game */ if (start && job == j) {
 			if (Gather.safety || j.gather.busy || j.survival.active || j.miner.on) {
 				String hazard=track.unsafe(mc); var shift=mc.options.keyShift;
 				if(j.edgeHeld){j.release(shift);j.edgeHeld=false;hazard=track.unsafe(mc);} // held only while the drop is ahead
@@ -1365,12 +1365,12 @@ public final class Printer {
 		/** Back down by mining our own pillar from the top. */
 		void lower() {
 			if (raised == 0) return; int most = Math.min(raised, 12); raised = 0; releaseAll();
-			for (int i = 0; i < most; i++) {
+			for (int i = 0, again = 0; i < most; i++) {
 				BlockPos b = feet().below(); if (!temporary.contains(b) || stairs.contains(b) || !ours(level.getBlockState(b))) break;
 				turn(mc.player.getYRot(), 90, 30, .5); aimed(b, 3); mine(b);
 				for (int n = 0; n < 20 && !mc.player.onGround(); n++) tick();
-				if (!level.getBlockState(b).isAir()) break;
-				temporary.remove(b); BlueprintMod.saveWork();
+				if (!until(() -> level.getBlockState(b).isAir(), 40)) { if (++again > 3) break; i--; continue; } // a slow server: once more, not left standing half way down
+				again = 0; temporary.remove(b); BlueprintMod.saveWork(); until(() -> mc.player.onGround(), 20);
 			}
 			tick(); until(() -> mc.player.onGround(), 5);
 		}

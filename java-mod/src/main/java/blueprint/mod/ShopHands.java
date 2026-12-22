@@ -157,7 +157,7 @@ final class ShopHands implements Hands {
 		} }
 	@Override public void set(int at, String v) {
 		if (!(mc.gui.screen() instanceof DialogScreen<?> d)) return; var l = inputs(d); if (at >= l.size()) return; AbstractWidget w = l.get(at);
-		if (w instanceof EditBox e) run(() -> e.setValue(v)); else if (w instanceof MultiLineEditBox e) run(() -> e.setValue(v)); else if (w instanceof Checkbox c) { if (c.selected() != Boolean.parseBoolean(v)) run(() -> mouse(c, 5)); }
+		if (w instanceof EditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); else if (w instanceof MultiLineEditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); // no focus: a Space held to talk writes nothing into it else if (w instanceof Checkbox c) { if (c.selected() != Boolean.parseBoolean(v)) run(() -> mouse(c, 5)); }
 		else if (McShop.choice(w)) { for (int i = 0; i < 64 && !(McShop.chosen(w) instanceof SingleOptionInput.Entry e && e.displayOrDefault().getString().equals(v)); i++) { run(() -> mouse(w, w.getWidth() / 2.0)); j.ticks(3); } }
 		else if (w instanceof AbstractSliderButton) { Field f = look().fields().get(at); var r = ((NumberRangeInput) ((Dialog) field(d, DialogScreen.class, "dialog")).common().inputs().get(at).control()).rangeInfo(); double to = (Double.parseDouble(v) - r.start()) / (r.end() - r.start()); run(() -> mouse(w, 4 + to * (w.getWidth() - 8))); }
 		j.ticks(2 + (w instanceof EditBox ? v.length() : 0));
@@ -173,8 +173,8 @@ final class ShopHands implements Hands {
 	/** Into what is open now: a sign or an anvil. When that shuts in the meantime nothing is written anywhere. */
 	@Override public void type(String t) {
 		Screen s = mc.gui.screen(); j.ticks(2 + t.length()); if (mc.gui.screen() != s) return;
-		if (s instanceof AbstractSignEditScreen g) { run(() -> { McShop.sign(g, 0, t); }); j.ticks(2); run(g::onClose); }
-		else if (s instanceof AnvilScreen a) { run(() -> ((EditBox) field(a, AnvilScreen.class, "name")).setValue(t)); j.until(() -> a.getMenu().getSlot(2).hasItem() && a.getMenu().getSlot(2).getItem().getHoverName().getString().equals(t), 8); if (a.getMenu().getSlot(2).hasItem()) run(() -> mc.gameMode.handleContainerInput(a.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); }
+		if (s instanceof AbstractSignEditScreen g) { run(() -> { g.setFocused(null); McShop.sign(g, 0, t); }); j.ticks(2); run(g::onClose); }
+		else if (s instanceof AnvilScreen a) { run(() -> { a.setFocused(null); ((EditBox) field(a, AnvilScreen.class, "name")).setValue(t); }); j.until(() -> a.getMenu().getSlot(2).hasItem() && a.getMenu().getSlot(2).getItem().getHoverName().getString().equals(t), 8); if (a.getMenu().getSlot(2).hasItem()) run(() -> mc.gameMode.handleContainerInput(a.getMenu().containerId, 2, 0, ContainerInput.PICKUP, mc.player)); }
 	}
 	@Override public void close() { run(this::shut); }
 	/** The learner gave up: nothing is left open. */ void leave() { if (mc.gui.screen() != null) { close(); j.until(() -> mc.gui.screen() == null, 3); } } /** The Printer stopped: on the game thread. */ void away() { shut(); }

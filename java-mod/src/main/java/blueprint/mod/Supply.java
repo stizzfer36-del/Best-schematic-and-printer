@@ -65,7 +65,7 @@ final class Supply {
 	static void listen(Printer p) {
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (!(screen instanceof ContainerScreen) && !(screen instanceof InventoryScreen)) return;
-			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !p.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while a chest or the backpack was open"));
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, k) -> !Talk.uses(k) && !p.interrupt(s, BlueprintMod.stopKey.matches(k) ? "Stop key" : "a key was pressed while a chest or the backpack was open"));
 			ScreenMouseEvents.allowMouseClick(screen).register((s, k) -> !p.interrupt(s, "the mouse was clicked while a chest or the backpack was open"));
 		});
 	}
