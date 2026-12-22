@@ -97,7 +97,7 @@ public final class Track {
 			else if (n > 1 && s.ground()) { leap = null; if (Math.abs(s.y() - w.will.y()) < .1) Mind.moves.add(w.kind, w.ground, w.length(), w.along(s.x(), s.z()), w.used); else if (s.y() < w.will.y() && w.kind.equals("gap")) Mind.moves.miss(w.kind, w.ground, w.used); }
 		}
 	}
-	private void add(String k, double e) { errors.computeIfAbsent(k, x -> new ArrayList<>()).add(e); }
+	private void add(String k, double e) { var l = errors.computeIfAbsent(k, x -> new ArrayList<>()); if (l.size() < 20_000) l.add(e); } // enough for a table, and it does not grow all day
 	private void knock(String why) { if (!knocked) { knocks++; how = why; } knocked = true; promises.clear(); }
 	/** Read and forget. */
 	boolean takeKnock() { boolean k = knocked; knocked = false; return k; }
