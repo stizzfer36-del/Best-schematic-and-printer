@@ -793,7 +793,7 @@ final class Gather {
 		var own=j.sight.get(p);
 		if(own!=null&&own.getBlock() instanceof CropBlock)return false; // a ripe crop may be taken from a farm, it is planted again
 		if(built(p))return true;
-		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.miner.pick.lamps.contains(q)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
+		for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))){var b=j.sight.get(q);if(b!=null&&madeBlock(b)&&!j.survival.stations.contains(q)&&!ours.contains(q))return true; /* its own table, furnace and torches do not count */}
 		return false;
 	}
 	private BlockPos looked;private long lookedAt=-9999;
@@ -925,7 +925,7 @@ final class Gather {
 		if(j.survival.nearWant(at)||site(at))return true;
 		boolean old=j.pr().oldHands;
 		int r=j.level.getBrightness(net.minecraft.world.level.LightLayer.SKY,at)==0?3:8; // deep in a cave the timber of a mineshaft further off is no reason to give up; each block is still looked at before it is dug
-		for(BlockPos q:BlockPos.betweenClosed(at.offset(-r,-3,-r),at.offset(r,4,r)))if(j.level.hasChunkAt(q)&&(old||j.sight.knows(q)&&!j.miner.pick.lamps.contains(q)&&!ours.contains(q))&&( /* what it has not seen it does not know of, and its own torches are nobody's house */j.level.getBlockEntity(q)!=null&&!wildEntity(j.level.getBlockState(q))||madeBlock(j.level.getBlockState(q)))&&!j.survival.stations.contains(q)){if(!old)j.say("somebody's",Printer.name(j.level.getBlockState(q))+" at "+q.toShortString()+": no hole close to it");return true;}
+		for(BlockPos q:BlockPos.betweenClosed(at.offset(-r,-3,-r),at.offset(r,4,r)))if(j.level.hasChunkAt(q)&&(old||j.sight.knows(q)&&!ours.contains(q))&&( /* what it has not seen it does not know of, and its own torches are nobody's house */j.level.getBlockEntity(q)!=null&&!wildEntity(j.level.getBlockState(q))||madeBlock(j.level.getBlockState(q)))&&!j.survival.stations.contains(q)){if(!old)j.say("somebody's",Printer.name(j.level.getBlockState(q))+" at "+q.toShortString()+": no hole close to it");return true;}
 		return false;
 	}
 	/** Waits until the feet are on the ground again: half a step down is no reason to give up a whole trip. */

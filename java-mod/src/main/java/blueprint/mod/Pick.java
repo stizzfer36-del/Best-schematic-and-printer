@@ -13,11 +13,10 @@ import net.minecraft.world.item.enchantment.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.*;
 import net.minecraft.tags.ItemTags;
 
-/** The hands of the miner: take the right tool, break one block, shut a hole, set a torch. One block at a time, with the crosshair on it, as a player does. */
+/** The hands of the miner: take the right tool, break one block, shut a hole. One block at a time, with the crosshair on it, as a player does. */
 final class Pick {
 	/** What grows or lies in the ground by itself. Anything else may belong to somebody and is left alone. */
 	static final Set<Block> NATURAL = new HashSet<>(List.of(Blocks.STONE, Blocks.DEEPSLATE, Blocks.COBBLESTONE, Blocks.COBBLED_DEEPSLATE, Blocks.ANDESITE, Blocks.DIORITE, Blocks.GRANITE, Blocks.TUFF, Blocks.CALCITE, Blocks.SMOOTH_BASALT, Blocks.BASALT, Blocks.DRIPSTONE_BLOCK, Blocks.POINTED_DRIPSTONE,
@@ -27,7 +26,7 @@ final class Pick {
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
-	final Printer.Job j; final Sight s; /** The latest blocks it broke, newest first: what a new hole can have opened. */ final ArrayDeque<BlockPos> recent = new ArrayDeque<>(); final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(), /** Its own torches: these may be taken down again. */ lamps = new HashSet<>(); int broken, plugs, torches; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
+	final Printer.Job j; final Sight s; /** The latest blocks it broke, newest first: what a new hole can have opened. */ final ArrayDeque<BlockPos> recent = new ArrayDeque<>(); final Set<BlockPos> dug = new HashSet<>(), filled = new HashSet<>(); int broken, plugs; /** On the way home the last uses of a worn pickaxe may be spent. */ boolean spend; private long brokeAt = -99; String why = "";
 	Pick(Printer.Job j) { this.j = j; s = j.sight; }
 	// ---- attack chaining: hold Attack across batches of more than two blocks ----
 	private boolean chaining, linkedAttack; private BlockPos ghostBlock;
@@ -109,13 +108,13 @@ final class Pick {
 	boolean cut(BlockPos p) {
 		ghostBlock = null; joinChain(p); boolean keep = false; var attack = j.mc.options.keyAttack;
 		try {
-			BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above())) && !(rising && p.getY() > me.getY() + 1)) return no("in my own column");
+			BlockPos me = j.feet(); boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above())) && !(rising && p.getY() > me.getY() + 1)) return no("in my own column");
 			afresh: for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
 				if (!j.pr().oldHands && p.distManhattan(me.below()) == 1 && !p.equals(me) && j.mc.player.onGround() && s.loose(me.below(), false)) return no("the gravel underfoot would go with it");
-				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
+				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
 				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); j.look(a.yaw, a.pitch); /* the head turns while the tool changes */ if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
-				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
+				j.say("dig", Printer.name(b)); int limit = Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
 				int breaks = j.gather.breaks(); Item held = j.mc.player.getMainHandItem().isEmpty() ? null : j.mc.player.getMainHandItem().getItem();
 				j.digging = p; Vec3 spot = j.mc.player.getEyePosition().add(Vec3.directionFromRotation(a.pitch, a.yaw).scale(a.far)), eye0 = j.mc.player.getEyePosition();
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
@@ -182,17 +181,6 @@ final class Pick {
 	boolean place(BlockPos c, int slot, BlockState want) { return set(c, slot, want); }
 	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
 	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
-	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
-	boolean torch(Direction going) {
-		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
-		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
-			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); Gather.ours.add(head.immutable()); torches++; return true; }
-		}
-		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
-			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); Gather.ours.add(c.immutable()); torches++; return true; }
-		}
-		return no("no place for a torch");
-	}
 	/** A crafting table into the wall beside the feet, so that it stands in nobody's way: a niche is dug for it first. */
 	boolean table(Direction going) {
 		for (Direction d : new Direction[]{going.getClockWise(), going.getCounterClockWise()}) {
@@ -200,17 +188,5 @@ final class Pick {
 			int i = j.find(x -> x.is(Items.CRAFTING_TABLE)); if (i < 0) return no("no crafting table"); if (set(c, i, Blocks.CRAFTING_TABLE.defaultBlockState())) return true;
 		}
 		return no("no place for a crafting table");
-	}
-	/** Torches from the coal and sticks in the bag: enough for about 16, not every coal and stick it carries (sticks are kept for a new pickaxe). */
-	boolean craftTorches() {
-		int coal = j.find(x -> x.is(Items.COAL) || x.is(Items.CHARCOAL)), stick = j.find(x -> x.is(Items.STICK)); if (coal < 0 || stick < 0 || j.bag().stream().noneMatch(ItemStack::isEmpty)) return false; int had = j.count(Items.TORCH);
-		int n = Math.max(1, Math.min(Math.min(j.bag().get(coal).getCount(), j.bag().get(stick).getCount()), (16 - had + 3) / 4)); if (!j.openBag("make torches")) return false;
-		try { var m = j.mc.player.inventoryMenu; if (!m.getCarried().isEmpty()) return false; int a = Printer.Job.place(coal), b = Printer.Job.place(stick);
-			// one at a time with the right button, the rest back where it was: the result is then n crafts, 4n torches
-			j.bagClick(a, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(1, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(a, 0, ContainerInput.PICKUP);
-			j.bagClick(b, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(3, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(b, 0, ContainerInput.PICKUP);
-			for (int t = 0; t < 20 && !m.getSlot(0).getItem().is(Items.TORCH); t++) j.tick(); if (m.getSlot(0).getItem().is(Items.TORCH)) j.bagClick(0, 0, ContainerInput.QUICK_MOVE); j.bagClick(1, 0, ContainerInput.QUICK_MOVE); j.bagClick(3, 0, ContainerInput.QUICK_MOVE);
-		} finally { if (!j.dead) j.closeBag(); }
-		j.until(() -> j.count(Items.TORCH) > had, 3); return j.count(Items.TORCH) > had;
 	}
 }
