@@ -53,7 +53,7 @@ import net.minecraft.world.phys.AABB;
  * Only local files are used; there is no network listener. Server permissions still apply.
  */
 public final class CommandInbox {
-	private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
+	static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("blueprintmod"), INBOX = DIR.resolve("commands.txt"), REPLIES = DIR.resolve("replies.log");
 	private static final String HEADER = "# Blueprint Mod command inbox. Lines appended while in a world:\n# /command ...  -> sent as a slash command\n# chat text...  -> sent as public chat\n# @shop balance | @shop find <id> <count> [cap] | @shop buy <id> <count> [cap] | @shop status | @status | @screen | @close | @printer stop\n# @site compare [radius] | @site list | @site use <number> | @site ground | @repair [extras] | @supply sort | @plan start [money]|next|why|stop | @farm check|parts [seconds]|trace <x y z> [x y z]|scale [item] [cost]|list\n# @api state|seen [block_id] [n]|skills|ledger [hours]|income [hours]|reserve|events [n]|tasks|prices <item_id>|places|blueprint -> one line of JSON\n# Empty lines and lines starting with # are ignored. Append lines with a newline; do not rewrite old lines.\n";
 	private static long offset = -1; private static int errors; private static boolean registered;
 
@@ -61,7 +61,7 @@ public final class CommandInbox {
 
 	static void register() {
 		if (registered) return; registered = true;
-		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (Minecraft.getInstance().level != null && BlueprintMod.permission.allowed()) reply(m.getString()); });
+		ClientReceiveMessageEvents.GAME.register((m, overlay) -> { if (Minecraft.getInstance().level != null && BlueprintMod.permission.allowed() && !overlay) reply("chat| " + m.getString().replace("\n", " ")); }); // marked: what others write is no answer of the mod
 	}
 
 	static void log(String s) { reply(s); }
