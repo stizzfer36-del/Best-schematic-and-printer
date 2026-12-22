@@ -85,7 +85,7 @@ final class Gather {
 			var q=p.relative(d); if(!j.level.hasChunkAt(q))return false;
 			if(!j.sight.knows(q))continue; // what is behind a block shows when it is gone
 			var n=j.level.getBlockState(q);
-			if(!n.getFluidState().isEmpty()||n.is(Blocks.TNT)||n.getBlock() instanceof FallingBlock&&d==Direction.UP||j.level.getBlockEntity(q)!=null)return false;
+			if(!n.getFluidState().isEmpty()||n.is(Blocks.TNT)||n.getBlock() instanceof FallingBlock&&d==Direction.UP||j.level.getBlockEntity(q)!=null&&!n.is(Blocks.BEE_NEST))return false;
 		}
 		return !j.mc.player.getBoundingBox().move(0,-.15,0).intersects(new AABB(p));
 	}
@@ -785,6 +785,8 @@ final class Gather {
 		return b.is(BlockTags.PLANKS)||b.is(BlockTags.WOOL)||b.is(BlockTags.BEDS)||b.is(BlockTags.DOORS)||b.is(BlockTags.FENCES)||b.is(BlockTags.WALLS)||b.is(BlockTags.STAIRS)||b.is(BlockTags.SLABS)||b.is(BlockTags.SIGNS)||b.is(BlockTags.TRAPDOORS)
 			||b.is(Blocks.CHEST)||b.is(Blocks.BARREL)||b.is(Blocks.FURNACE)||b.is(Blocks.CRAFTING_TABLE)||b.is(Blocks.TORCH)||b.is(Blocks.WALL_TORCH)||b.is(Blocks.FARMLAND)||b.is(Blocks.BRICKS)||b.is(Blocks.STONE_BRICKS)||b.is(Blocks.GLASS)||b.is(Blocks.GLASS_PANE)||b.is(Blocks.LANTERN)||b.is(Blocks.LADDER)||b.is(Blocks.SMOOTH_STONE)||b.is(Blocks.DIRT_PATH)||b.is(Blocks.HAY_BLOCK);
 	}
+	/** These hold something too, but the game puts them there: bee nests on trees, sculk, sand that hides a find. Nobody lives there. They themselves stay untouched. */
+	static boolean wildEntity(BlockState b){return b.is(Blocks.BEE_NEST)||b.is(Blocks.SCULK_SENSOR)||b.is(Blocks.SCULK_CATALYST)||b.is(Blocks.SUSPICIOUS_SAND)||b.is(Blocks.SUSPICIOUS_GRAVEL);}
 	/** Looks like somebody's work: touching a made block, or part of the owner's build. Left alone. */
 	boolean made(BlockPos p){
 		if(j.want.containsKey(p)||j.want.containsKey(p.above()))return true;
@@ -922,7 +924,8 @@ final class Gather {
 	private boolean occupied(BlockPos at){
 		if(j.survival.nearWant(at)||site(at))return true;
 		boolean old=j.pr().oldHands;
-		for(BlockPos q:BlockPos.betweenClosed(at.offset(-8,-3,-8),at.offset(8,4,8)))if(j.level.hasChunkAt(q)&&(old||j.sight.knows(q)&&!j.miner.pick.lamps.contains(q)&&!ours.contains(q))&&( /* what it has not seen it does not know of, and its own torches are nobody's house */j.level.getBlockEntity(q)!=null||madeBlock(j.level.getBlockState(q)))&&!j.survival.stations.contains(q)){if(!old)j.say("somebody's",Printer.name(j.level.getBlockState(q))+" at "+q.toShortString()+": no hole close to it");return true;}
+		int r=j.level.getBrightness(net.minecraft.world.level.LightLayer.SKY,at)==0?3:8; // deep in a cave the timber of a mineshaft further off is no reason to give up; each block is still looked at before it is dug
+		for(BlockPos q:BlockPos.betweenClosed(at.offset(-r,-3,-r),at.offset(r,4,r)))if(j.level.hasChunkAt(q)&&(old||j.sight.knows(q)&&!j.miner.pick.lamps.contains(q)&&!ours.contains(q))&&( /* what it has not seen it does not know of, and its own torches are nobody's house */j.level.getBlockEntity(q)!=null&&!wildEntity(j.level.getBlockState(q))||madeBlock(j.level.getBlockState(q)))&&!j.survival.stations.contains(q)){if(!old)j.say("somebody's",Printer.name(j.level.getBlockState(q))+" at "+q.toShortString()+": no hole close to it");return true;}
 		return false;
 	}
 	/** Waits until the feet are on the ground again: half a step down is no reason to give up a whole trip. */
