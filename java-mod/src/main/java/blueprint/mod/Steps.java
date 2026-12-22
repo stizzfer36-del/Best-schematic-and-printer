@@ -8,12 +8,15 @@ import net.minecraft.world.level.block.state.properties.*;
 /** What one click should produce, separate from what neighbours or later clicks will change. */
 final class Steps {
 	/** Set by neighbours or by power, never by the click itself. */
-	private static final Set<String> DERIVED = Set.of("north", "south", "east", "west", "up", "powered", "power", "lit", "triggered", "distance", "snowy", "instrument", "in_wall", "locked", "attached", "extended", "enabled", "occupied", "has_book", "age", "stage", "moisture", "persistent");
-	private static final Set<String> TUNED = Set.of("delay", "mode", "open", "note");
+	private static final Set<String> DERIVED = Set.of("north", "south", "east", "west", "up", "powered", "power", "lit", "triggered", "distance", "snowy", "instrument", "in_wall", "locked", "attached", "extended", "enabled", "occupied", "has_book", "age", "stage", "moisture", "persistent",
+		"thickness", "tip", "leaves", "berries", "honey_level", "bottom", "down", "disarmed", "unstable", "tilt", "bites", "eye", "charges", "hatch", "cracked", "signal_fire", "has_record", "has_bottle_0", "has_bottle_1", "has_bottle_2",
+		"slot_0_occupied", "slot_1_occupied", "slot_2_occupied", "slot_3_occupied", "slot_4_occupied", "slot_5_occupied", "bloom", "shrieking", "can_summon", "sculk_sensor_phase", "crafting", "dusted", "hydration", "side_chain");
+	private static final Set<String> TUNED = Set.of("delay", "mode", "open", "note", "inverted");
 
 	private static boolean skip(BlockState s, Property<?> p) {
 		String n = p.getName(); if (s.getBlock() instanceof MultifaceBlock || s.getBlock() instanceof VineBlock) return false;
 		if (n.equals("shape") && s.getBlock() instanceof StairBlock) return true;
+		if (n.equals("level") && s.getBlock() instanceof ComposterBlock) return true; // filled by use, never by placing it
 		return DERIVED.contains(n) || TUNED.contains(n);
 	}
 	static boolean wet(BlockState s) { return s.hasProperty(BlockStateProperties.WATERLOGGED) && s.getValue(BlockStateProperties.WATERLOGGED); }
@@ -24,7 +27,7 @@ final class Steps {
 	static boolean worked(BlockState w) { return w.is(Blocks.FARMLAND) || w.is(Blocks.DIRT_PATH); }
 	static boolean till(BlockState now, BlockState want) { return worked(want) && (now.is(Blocks.DIRT) || now.is(Blocks.GRASS_BLOCK)); }
 	/** Plants that change their block while they grow: the young one is what a hand can place. */
-	private static final Map<Block, Block> YOUNG = Map.of(Blocks.ATTACHED_MELON_STEM, Blocks.MELON_STEM, Blocks.ATTACHED_PUMPKIN_STEM, Blocks.PUMPKIN_STEM, Blocks.BAMBOO_SAPLING, Blocks.BAMBOO, Blocks.TWISTING_VINES_PLANT, Blocks.TWISTING_VINES, Blocks.WEEPING_VINES_PLANT, Blocks.WEEPING_VINES, Blocks.CAVE_VINES_PLANT, Blocks.CAVE_VINES);
+	private static final Map<Block, Block> YOUNG = Map.of(Blocks.ATTACHED_MELON_STEM, Blocks.MELON_STEM, Blocks.ATTACHED_PUMPKIN_STEM, Blocks.PUMPKIN_STEM, Blocks.BAMBOO_SAPLING, Blocks.BAMBOO, Blocks.TWISTING_VINES_PLANT, Blocks.TWISTING_VINES, Blocks.WEEPING_VINES_PLANT, Blocks.WEEPING_VINES, Blocks.CAVE_VINES_PLANT, Blocks.CAVE_VINES, Blocks.KELP_PLANT, Blocks.KELP, Blocks.BIG_DRIPLEAF_STEM, Blocks.BIG_DRIPLEAF);
 	static boolean kin(Block a, Block b) { return a == b || YOUNG.getOrDefault(a, a) == YOUNG.getOrDefault(b, b) || a == Blocks.CAULDRON && FILLED.contains(b) || b == Blocks.CAULDRON && FILLED.contains(a); }
 	static net.minecraft.world.item.Item item(BlockState w) { return worked(w) ? net.minecraft.world.item.Items.DIRT : filled(w) ? net.minecraft.world.item.Items.CAULDRON : w.is(Blocks.POWDER_SNOW) ? net.minecraft.world.item.Items.POWDER_SNOW_BUCKET : YOUNG.getOrDefault(w.getBlock(), w.getBlock()).asItem(); }
 	/** A full cauldron is an empty one first, then its bucket: lava, water or powder snow. */
