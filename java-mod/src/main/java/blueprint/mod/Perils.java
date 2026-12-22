@@ -193,7 +193,7 @@ final class Perils {
 	private List<Ambush.Spot> spots = List.of();
 	private long spotsAt = -999;
 	private BlockPos foughtAt;
-	private boolean foughtOpen;
+	private boolean foughtOpen, foughtDark;
 	private int foughtTime;
 	/** The spots where it was attacked again and again at this time of day. */
 	List<Ambush.Spot> ambushes() {
@@ -205,11 +205,13 @@ final class Perils {
 	void fightBegins() {
 		foughtAt = j.feet().immutable();
 		foughtOpen = j.level.canSeeSky(foughtAt);
+		foughtDark = j.level.isDarkOutside();
 		foughtTime = (int) j.survival.time();
 	}
 	/** who: the mobs, "2 zombie, 1 skeleton". lost: health it cost. */
 	void fought(String who, double lost) {
 		if (foughtAt == null || who.isEmpty()) return;
+		if (foughtOpen && foughtDark) { foughtAt = null; return; } // at night in the open they come anywhere: that says where the character was, nothing about the place
 		met.get().met(world(), Recall.cell(foughtAt), who, foughtTime, foughtOpen, lost, System.currentTimeMillis());
 		foughtAt = null;
 		spotsAt = -999;
