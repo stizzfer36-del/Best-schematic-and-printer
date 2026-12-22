@@ -187,17 +187,6 @@ final class Pick {
 	boolean place(BlockPos c, int slot, BlockState want) { if (!set(c, slot, want)) return false; Gather.own(c); return true; }
 	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
 	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
-	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
-	boolean torch(Direction going) {
-		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
-		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
-			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); Gather.own(head); torches++; return true; }
-		}
-		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
-			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); Gather.own(c); torches++; return true; }
-		}
-		return no("no place for a torch");
-	}
 	/** A crafting table into the wall beside the feet, so that it stands in nobody's way: a niche is dug for it first. */
 	boolean table(Direction going) {
 		for (Direction d : new Direction[]{going.getClockWise(), going.getCounterClockWise()}) {
@@ -205,17 +194,5 @@ final class Pick {
 			int i = j.find(x -> x.is(Items.CRAFTING_TABLE)); if (i < 0) return no("no crafting table"); if (set(c, i, Blocks.CRAFTING_TABLE.defaultBlockState())) { Gather.own(c); return true; }
 		}
 		return no("no place for a crafting table");
-	}
-	/** Torches from the coal and sticks in the bag: enough for about 16, not every coal and stick it carries (sticks are kept for a new pickaxe). */
-	boolean craftTorches() {
-		int coal = j.find(x -> x.is(Items.COAL) || x.is(Items.CHARCOAL)), stick = j.find(x -> x.is(Items.STICK)); if (coal < 0 || stick < 0 || j.bag().stream().noneMatch(ItemStack::isEmpty)) return false; int had = j.count(Items.TORCH);
-		int n = Math.max(1, Math.min(Math.min(j.bag().get(coal).getCount(), j.bag().get(stick).getCount()), (16 - had + 3) / 4)); if (!j.openBag("make torches")) return false;
-		try { var m = j.mc.player.inventoryMenu; if (!m.getCarried().isEmpty()) return false; int a = Printer.Job.place(coal), b = Printer.Job.place(stick);
-			// one at a time with the right button, the rest back where it was: the result is then n crafts, 4n torches
-			j.bagClick(a, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(1, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(a, 0, ContainerInput.PICKUP);
-			j.bagClick(b, 0, ContainerInput.PICKUP); for (int k = 0; k < n; k++) j.bagClick(3, 1, ContainerInput.PICKUP); if (!m.getCarried().isEmpty()) j.bagClick(b, 0, ContainerInput.PICKUP);
-			for (int t = 0; t < 20 && !m.getSlot(0).getItem().is(Items.TORCH); t++) j.tick(); if (m.getSlot(0).getItem().is(Items.TORCH)) j.bagClick(0, 0, ContainerInput.QUICK_MOVE); j.bagClick(1, 0, ContainerInput.QUICK_MOVE); j.bagClick(3, 0, ContainerInput.QUICK_MOVE);
-		} finally { if (!j.dead) j.closeBag(); }
-		j.until(() -> j.count(Items.TORCH) > had, 3); return j.count(Items.TORCH) > had;
 	}
 }
