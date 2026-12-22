@@ -93,7 +93,7 @@ public final class CommandInbox {
 				String line = new String(all, from, end - from, StandardCharsets.UTF_8).trim();
 				from = i + 1; sent++; offset=from;
 				if (!line.isEmpty() && !line.startsWith("#")) { if (line.startsWith("@")) action(mc, line); else send(mc, line); }
-                if(offset<0)return;
+                if(offset<0){offset=from;return;} // the line stopped everything: what stands behind it was written after the stop and comes next tick
 			}
 			offset = from;
 		} catch (IOException e) { if (errors++ % 200 == 0) BlueprintMod.LOG.warn("command inbox: {}", e.getMessage()); }
