@@ -88,7 +88,8 @@ public final class SimRun {
 		g.contents.forEach((p, l) -> { for (Grid.Stack s : l) w.fill(p, s.slot(), s.id(), s.count()); });
 		int closed = 0; for (Pos p : g.all(Grid::holds)) if (!g.contents.containsKey(p) && !Grid.store(g.at(p)) && !g.at(p).shortName().equals("hopper") && !g.at(p).shortName().equals("composter")) closed++; if (closed > 0) notes.add(closed + " machines nobody looked into start empty here");
 		for (Grid.Cart c : g.carts) CartModule.spawn(w, c.id(), c.x(), c.y(), c.z());
-		MobWorld m = MobWorld.of(w); m.light.recheckInterval = 200; m.minY = lo.y() - 4; m.dimension = want.dimension.equals("the_nether") ? Dimension.NETHER : want.dimension.equals("the_end") ? Dimension.END : Dimension.OVERWORLD;
+		MobWorld m = MobWorld.of(w); m.light.recheckInterval = 200; m.dimension = want.dimension.equals("the_nether") ? Dimension.NETHER : want.dimension.equals("the_end") ? Dimension.END : Dimension.OVERWORLD;
+		m.minY = Math.min(lo.y() - 4, m.dimension == Dimension.OVERWORLD ? -64 : 0); // the game draws the height from the bottom of the world, not of the farm
 		m.biome = m.dimension == Dimension.NETHER ? Biome.netherWastes() : m.dimension == Dimension.END ? Biome.theEnd() : Biome.plains();
 		m.daylightCycle = !want.night; if (want.player != null) { m.anchor(want.player[0], want.player[1], want.player[2]).targetable = false; g.spawners.forEach(m.spawnerTypes::put); }
 		if (want.grown) { Random r = new Random(want.seed); for (var e : g.cells.entrySet()) { String n = e.getValue().shortName(); int most = switch (n) { case "sugar_cane", "cactus" -> 16; case "wheat", "carrots", "potatoes" -> 7; case "beetroots", "nether_wart" -> 3; default -> 0; }; if (most > 0) w.forceGrowthStage(e.getKey(), r.nextInt(most)); } }
