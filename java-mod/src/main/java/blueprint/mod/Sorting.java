@@ -19,8 +19,6 @@ final class Sorting {
 	/** By itself only when it saves clearly more than it costs, and enough to be worth starting for. */
 	private static final double MARGIN = 1.5, WORTH = 30;
 	private static final String FINE = "the chests are fine as they are: no move would save more walking than it costs";
-	/** The newest trip when the chests were last looked at by themselves. */
-	private static long lookedAt;
 	private Sorting() {}
 
 	/** After a trip: what came from the chests. */
@@ -29,15 +27,6 @@ final class Sorting {
 		Map<String, Integer> m = new LinkedHashMap<>();
 		got.forEach((i, n) -> m.put(BlueprintAccounting.id(i), n));
 		book.get().add(Survival.cell(work), m, System.currentTimeMillis());
-	}
-	/** The queue has nothing else to do. Game thread. */
-	static void idle() {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || !mc.player.isAlive() || !mc.player.onGround() || mc.player.isCreative() || !BlueprintMod.permission.allowed()) return;
-		List<Fetches.Trip> trips = book.get().recent(System.currentTimeMillis());
-		if (BlueprintMod.printer.supplies.size() < 2 || trips.size() < Rebalance.OFTEN || trips.getLast().at == lookedAt) return; // nothing was fetched since the last look: the answer would be the same
-		lookedAt = trips.getLast().at;
-		start(false);
 	}
 	/** asked: by the player, who also gets an answer when there is nothing to do. */
 	static boolean start(boolean asked) {
