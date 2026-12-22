@@ -98,51 +98,13 @@ final class Excavate {
 	}
 
 	// ---- the plan ----
-	/** Stances a player needs for these blocks, as a plain cover: per band of three layers, from on top of it, the spot that reaches the most blocks still left, until none is left. Sight lines into closed ground are not known yet, so it is an estimate. */
-	static int stances(Collection<BlockPos> blocks, double reach, Runnable breathe) {
-		if (blocks.isEmpty()) return 0; int top = Integer.MIN_VALUE; for (BlockPos p : blocks) top = Math.max(top, p.getY());
-		Map<Integer, List<BlockPos>> bands = new TreeMap<>(); for (BlockPos p : blocks) bands.computeIfAbsent((top - p.getY()) / 3, k -> new ArrayList<>()).add(p);
-		int n = 0; double r2 = reach * reach;
-		for (List<BlockPos> band : bands.values()) {
-			List<BlockPos> rest = new ArrayList<>(band); int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z0 = x0, z1 = x1, y = Integer.MIN_VALUE;
-			for (BlockPos p : rest) { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); z0 = Math.min(z0, p.getZ()); z1 = Math.max(z1, p.getZ()); y = Math.max(y, p.getY()); }
-			double eye = y + 1 + 1.62;
-			List<BitSet> coverage = new ArrayList<>();
-            for(int x=x0-1;x<=x1+1;x+=2) {
-                breathe.run();
-                for(int z=z0-1;z<=z1+1;z+=2){
-                    BitSet reachable=new BitSet(rest.size());
-                    for(int i=0;i<rest.size();i++){
-                        BlockPos p=rest.get(i);
-                        double dx=p.getX()-x,dy=p.getY()+.5-eye,dz=p.getZ()-z;
-                        if((dx!=0 || dz!=0) && dx*dx+dy*dy+dz*dz<=r2)reachable.set(i);
-                    }
-                    if(!reachable.isEmpty())coverage.add(reachable);
-                }
-            }
-            int remaining=rest.size();
-            while(remaining>0){
-                breathe.run();
-                BitSet best=null;int most=0;
-                for(BitSet cells:coverage){
-                    int count=cells.cardinality();
-                    if(count>most){most=count;best=cells;}
-                }
-                if(best==null){n+=remaining;break;}
-                remaining-=most;n++;
-                for(BitSet cells:coverage)if(cells!=best)cells.andNot(best);
-                best.clear();
-            }
-		}
-		return n;
-	}
-	/** Blocks, stances and a time, said once before the first block. */
+	/** Blocks and a time, said once before the first block. */
 	private String summary() {
 		double ticks = 0; int noTool = 0;
 		for (BlockPos p : todo) { double t = plan.target(p).ticks(); if (Double.isFinite(t)) ticks += Math.min(t, 600); else noTool++; }
-		int st = stances(todo, Planner.PLAN_REACH, j::breathe), n = todo.size();
-		ticks += n * 4 + st * 24 + Math.ceil(n / 24.0) * 80; // aim per block, a few steps per stance, a walk round for every batch of drops
-		long s = Math.round(ticks / 20); return n + " blocks, about " + st + " stances, about " + (s >= 60 ? s / 60 + " min " : "") + s % 60 + " s" + (noTool > 0 ? ", " + noTool + " need a tool it does not have" : "");
+		int n = todo.size();
+		ticks += n * 5 + Math.ceil(n / 24.0) * 80; // aim and steps per block, a walk round for every batch of drops
+		long s = Math.round(ticks / 20); return n + " blocks, about " + (s >= 60 ? s / 60 + " min " : "") + s % 60 + " s" + (noTool > 0 ? ", " + noTool + " need a tool it does not have" : "");
 	}
 
 	// ---- the work ----
