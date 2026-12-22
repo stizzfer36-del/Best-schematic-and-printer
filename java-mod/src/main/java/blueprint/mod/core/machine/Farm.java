@@ -27,8 +27,8 @@ public final class Farm {
 	/** Long enough that a farm giving what is expected would show it (nothing at all in that time: less than 1 in 100), but no longer than MOST. */
 	public static int watch(double perHour) { return perHour <= 0 ? 180 : (int) Math.clamp(Math.ceil(5 * 3600 / perHour) + 30, LEAST, MOST); }
 
-	/** The same, and long enough for a farm that harvests now and then: twice its longest quiet stretch in the simulator (seconds; under 0: not known). */
-	public static int watch(double perHour, double quiet) { return (int) Math.clamp(Math.max(watch(perHour), Math.ceil(2 * quiet) + 30), LEAST, MOST); }
+	/** The same, and long enough for a farm that harvests now and then: twice its longest quiet stretch in the simulator (seconds; under 0: not known). When even MOST is too short for that, nobody stands there for it. */
+	public static int watch(double perHour, double quiet) { return 2 * quiet > MOST ? watch(perHour) : (int) Math.clamp(Math.max(watch(perHour), Math.ceil(2 * quiet) + 30), LEAST, MOST); }
 
 	/** What settles it before anything is watched, or null: go on and watch. */
 	public static Verdict before(Facts f) {
@@ -55,8 +55,10 @@ public final class Farm {
 		if (!f.from.isEmpty() && !f.from.equals(PLANTS) && expect >= 12 && items < expect / 3 && seconds >= 2 * f.quiet) { List<String> s = suspects(f); return new Verdict(Kind.SLOW, rate, s.isEmpty() ? "" : s.getFirst(), "works, " + round(rate) + " per hour, far below the " + round(f.perHour) + " " + f.from + " gives" + (s.isEmpty() ? "" : ", first suspect: " + s.getFirst())); }
 		return new Verdict(Kind.WORKS, rate, "", "works, " + round(rate) + " per hour" + (f.from.isEmpty() ? "" : " (" + f.from + ": " + (f.from.equals(PLANTS) ? "at most " : "") + round(f.perHour) + ")") + (items < 10 ? ", counted from few items" : ""));
 	}
-	/** What the simulated run gave: per hour into all chests, per hour into those that are counted, how many mobs came by themselves, and whether it was played to its end. */
-	public record Played(double all, double counted, int mobs, boolean whole) {}
+	/** What the simulated run gave: per hour into all chests, per hour into those that are counted, how many mobs came by themselves, whether it was played to its end, and whether its plants give at least half of it: then it needs no mobs. */
+	public record Played(double all, double counted, int mobs, boolean whole, boolean plants) {
+		public Played(double all, double counted, int mobs, boolean whole) { this(all, counted, mobs, whole, false); }
+	}
 	/**
 	 * A second look at "gives nothing", because a farm that works must never be called broken. That verdict stays only when the simulator says that something should have come into the
 	 * counted chests by now, or when a whole run gives nothing either and something is wrong with it. played: null when there was no run that counts. chests: what makes counting useless, or "".
@@ -67,7 +69,7 @@ public final class Farm {
 		if (!chests.isEmpty()) return cannot("nothing was counted, but " + chests + look);
 		if (played != null && played.counted < played.all * .99) return cannot("nothing came into the marked chests, but in the simulator items come into others too; mark all of them" + look);
 		if (v.kind == Kind.CANNOT) return v;
-		if (played != null && played.mobs > 0) return cannot("nothing came out, but whether mobs come depends on what is round it: dark caves, the difficulty, where you stand" + look);
+		if (played != null && played.mobs > 0 && !played.plants) return cannot("nothing came out, but whether mobs come depends on what is round it: dark caves, the difficulty, where you stand" + look);
 		if (played != null && played.whole && played.all <= 0) return new Verdict(v.kind, 0, v.suspect, v.text + ". The simulator gets nothing out of it either");
 		return f.from.equals(SIMULATOR) ? v : cannot("nothing came out, and no simulated run says that something should have" + look);
 	}

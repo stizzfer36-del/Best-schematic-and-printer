@@ -64,8 +64,8 @@ final class Commission {
 			long started = j.age; String line = lines(now, design); var at = j.mc.player.position();
 			sim = Machines.simulate(now, SimRun.Want.of(24000, 12).asItStands().at(at.x, at.y, at.z).in(j.level.dimension().identifier().getPath())); Machines.Running mine = sim;
 			j.say("check farm", "work out what it should give"); j.until(() -> mine.report().isDone(), 20 * 20); SimRun.Report r = sim.report().isDone() && !sim.report().isCompletedExceptionally() ? sim.report().join() : null; sim.off();
-			boolean told = r != null && r.judged(); double all = told ? r.all() : 0, into = !told ? 0 : looked == 0 ? all : r.into(counted); Farm.Played played = told ? new Farm.Played(all, into, r.mobs(), r.ended().equals("ran")) : null;
-			double plants = Yield.perHour(design).values().stream().mapToDouble(d -> d).sum(), expect = all > 0 ? into : plants; String from = into > 0 ? Farm.SIMULATOR : all <= 0 && plants > 0 ? Farm.PLANTS : "";
+			double grown = Yield.perHour(design).values().stream().mapToDouble(d -> d).sum(); boolean told = r != null && r.judged(); double all = told ? r.all() : 0, into = !told ? 0 : looked == 0 ? all : r.into(counted); Farm.Played played = told ? new Farm.Played(all, into, r.mobs(), r.ended().equals("ran"), grown > 0 && grown * 2 >= into) : null;
+			double expect = all > 0 ? into : grown; String from = into > 0 ? Farm.SIMULATOR : all <= 0 && grown > 0 ? Farm.PLANTS : "";
 			Farm.Facts f = new Farm.Facts(wrong, true, needs.dark(), needs.dry(), line, false, expect, from, looked == 0 ? "" : "the marked chests", now.blind(), needs.inputs(), all > 0 ? r.quiet() / 20.0 : -1); // a run that gives nothing at all is no quiet stretch
 			int seconds = Math.max(Farm.watch(expect, f.quiet()), from.equals(Farm.PLANTS) ? 300 : 0); j.say("check farm", "watch it for " + seconds + " s" + (from.isEmpty() ? "" : ", about " + Math.round(expect) + " per hour expected")); Map<Pos, Integer> moves = watch(j, now, seconds * 20);
 			Map<Item, Integer> after = new HashMap<>(); int again = 0; double used = 0, room = 0; boolean full = true;

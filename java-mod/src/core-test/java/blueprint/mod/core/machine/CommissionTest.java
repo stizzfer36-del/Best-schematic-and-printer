@@ -26,7 +26,7 @@ public final class CommissionTest {
 	}
 	/** A farm that works must not be called broken because it was watched at the wrong moment or against a number that is only a bound. */
 	private static void patience() {
-		Facts rare = new Facts(List.of(), true, List.of(), List.of(), "", false, 6000, "the simulator", "chest", List.of(), List.of(), 200); same(430, Farm.watch(6000, 200), "twice its quiet time and a bit"); same(Farm.watch(6000), Farm.watch(6000, -1), "not known"); same(Farm.MOST, Farm.watch(6000, 5000), "never longer");
+		Facts rare = new Facts(List.of(), true, List.of(), List.of(), "", false, 6000, "the simulator", "chest", List.of(), List.of(), 200); same(430, Farm.watch(6000, 200), "twice its quiet time and a bit"); same(Farm.watch(6000), Farm.watch(6000, -1), "not known"); same(Farm.watch(6000), Farm.watch(6000, 5000), "no standing about when it could not tell anyway"); same(Farm.MOST, Farm.watch(1, 400), "never longer");
 		same(Kind.CANNOT, Farm.judge(rare, 60, 0, false).kind(), "between two harvests"); same(Kind.NOTHING, Farm.judge(rare, 430, 0, false).kind(), "two harvests missed"); same(Kind.WORKS, Farm.judge(rare, 60, 20, true).kind(), "little in a short look is no fault"); same(Kind.SLOW, Farm.judge(rare, 430, 20, true).kind(), "but in a long one");
 		Facts plants = facts(100_000, Farm.PLANTS, "chest"); Verdict v = Farm.judge(plants, 300, 0, false); same(Kind.CANNOT, v.kind(), v.text()); v = Farm.judge(plants, 300, 500, true); same(Kind.WORKS, v.kind(), v.text()); that(v.text().contains("at most 100,000"), v.text());
 	}
@@ -34,7 +34,7 @@ public final class CommissionTest {
 	private static void second() {
 		Facts f = facts(600, Farm.SIMULATOR, "chest"); Verdict v = Farm.judge(f, 300, 0, false); same(Kind.NOTHING, v.kind(), v.text()); Played all = new Played(600, 600, 0, true);
 		same(v, Farm.settle(f, v, all, ""), "it should have come: that stays"); same(Kind.CANNOT, Farm.settle(f, v, all, "the marked chests are full").kind(), "full"); that(Farm.settle(f, v, all, "the marked chests are full").text().contains("the marked chests are full"), "and says so");
-		same(Kind.CANNOT, Farm.settle(f, v, new Played(600, 600, 9, true), "").kind(), "a mob farm"); same(Kind.CANNOT, Farm.settle(f, v, new Played(900, 600, 0, true), "").kind(), "not all chests are marked");
+		same(Kind.CANNOT, Farm.settle(f, v, new Played(600, 600, 9, true), "").kind(), "a mob farm"); same(v, Farm.settle(f, v, new Played(600, 600, 9, true, true), ""), "mobs beside a cane farm excuse nothing"); same(Kind.CANNOT, Farm.settle(f, v, new Played(900, 600, 0, true), "").kind(), "not all chests are marked");
 		Facts none = facts(0, "", "chest"); Verdict c = Farm.judge(none, 300, 0, true); that(Farm.settle(none, c, new Played(900, 0, 0, true), "").text().contains("mark all of them"), "it goes elsewhere"); same(c, Farm.settle(none, c, null, ""), "not known stays not known");
 		Facts off = new Facts(List.of(), true, List.of("the lever is off"), List.of(), "", false, 5000, Farm.PLANTS, "chest", List.of(), List.of()); v = Farm.judge(off, 300, 0, false); same(Kind.NOTHING, v.kind(), v.text());
 		Verdict w = Farm.settle(off, v, null, ""); that(w.kind() == Kind.CANNOT && w.text().contains("the lever is off"), w.text()); same(Kind.CANNOT, Farm.settle(off, v, new Played(0, 0, 0, false), "").kind(), "half a run says nothing");
