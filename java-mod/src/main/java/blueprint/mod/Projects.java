@@ -842,6 +842,11 @@ final class Projects {
   }
   balance=Project.balance(BlueprintMod.shop.answer);
   if(t.kind==Kind.SHOP){
+   if(p.asked>0&&p.hadAt>0){ // sold after the selling step was over: that is this project's money too
+    double late=0;
+    for(String i:new HashSet<>(p.works.stream().filter(x->x.kind.equals("SELL")).map(x->x.what).toList()))late+=Listings.since(Mind.ledger.all(),i,p.hadAt);
+    p.booked(late);p.hadAt=at;
+   }
    p.settle(balance-Listings.lately(Mind.ledger.all())); // a listing sold meanwhile does not make the purchase cheaper
    if(Double.isNaN(balance))return "the balance cannot be read, so nothing is bought";
    w.phase=1;return AGAIN;
@@ -854,8 +859,10 @@ final class Projects {
   }
   double was=p.asked,had=p.earned;
   p.sold(balance);
+  double listed=Listings.since(Mind.ledger.all(),w.what,p.hadAt>0?p.hadAt:w.began);
+  p.booked(listed-(p.earned-had));
   if(p.earned>had){
-   double open=p.earned-had-Listings.since(Mind.ledger.all(),w.what,p.hadAt>0?p.hadAt:w.began); // sold listings are booked when the balance is read (MarketActions): only what is left, or it stands there twice
+   double open=p.earned-had-listed; // sold listings are booked when the balance is read (MarketActions): only what is left, or it stands there twice
    p.hadAt=at;
    if(open>=1){
     Mind.ledger.add(at,Ledger.Kind.SELL,w.what,-Math.max(1,(int)Math.round(w.gained*open/Math.max(1,was+had))),open,"listing-"+p.id+"/"+w.id+"/"+Math.round(p.earned),p.toString(),0,"seen in the balance");

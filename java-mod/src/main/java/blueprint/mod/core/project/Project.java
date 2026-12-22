@@ -292,11 +292,22 @@ public final class Project {
 	}
 	/** Goods are up for sale: what comes in from now on, up to the price asked, is taken as theirs. */
 	public void sold(double now) {
-		if (asked <= 0 || !(now > had)) return;
+		if (asked <= 0 || Double.isNaN(now)) return;
+		if (now <= had) { // something was paid for meanwhile: what comes in is counted from here
+			had = now;
+			return;
+		}
 		double in = Math.min(asked, now - had);
 		earned += in;
 		asked -= in;
 		had = now;
+	}
+	/** The book of the market knows of sales that the balance alone did not show, because something was paid for in between or they came late. */
+	public void booked(double more) {
+		double in = Math.min(asked, more);
+		if (!(in > 0)) return;
+		earned += in;
+		asked -= in;
 	}
 	/** The amount in "Bought for 1,234, ...". NaN: it does not say. */
 	static double bought(List<String> answer) {
