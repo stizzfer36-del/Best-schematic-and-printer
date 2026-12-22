@@ -131,11 +131,16 @@ final class Moves {
 	private List<Leg> path1(Node from, BlockPos to) {
 		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>(); long till = System.nanoTime() + (j.pr().oldHands ? Long.MAX_VALUE / 4 : 1_500_000_000L); // nobody stands there thinking for minutes
 		while (!q.isEmpty() && done.size() < most) {
-			if (System.nanoTime() > till) { j.say("no way", "not found in 1.5 s, " + done.size() + " places looked at"); break; }
+			if (System.nanoTime() > till) { j.say("no way", "not found in 1.5 s, " + done.size() + " places looked at"); return bold ? part(from, to, by, cost) : null; }
 			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
 			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + pull * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
 		}
-		return null;
+		return bold && !q.isEmpty() ? part(from, to, by, cost) : null;
+	}
+	/** The time is up: the way to the reached place on firm ground that is nearest to the goal, when it is at least 5 blocks nearer than here and nothing has to be built for it. Null: none. */
+	private List<Leg> part(Node from, BlockPos to, Map<BlockPos, Leg> by, Map<BlockPos, Double> cost) {
+		BlockPos best = null; double least = Math.sqrt(from.cell.distSqr(to)) - 5; for (var e : by.entrySet()) { double d = Math.sqrt(e.getKey().distSqr(to)); if (d <= least && e.getValue().to.kind == 'f') { least = d; best = e.getKey(); } } if (best == null) return null;
+		LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = best; !c.equals(from.cell); c = by.get(c).from.cell) { Leg k = by.get(c); if (k.how == How.SPAN || k.how == How.PILLAR) return null; out.addFirst(k); } expected = cost.get(best); return out;
 	}
 
 	// ---- going there ----
@@ -150,7 +155,7 @@ final class Moves {
 			if (from.cell.equals(to) && arrived(Model.of(j.mc.player), from, .35)) { if (n == 0) return true; j.halt(); return true; }
 			List<Leg> l = path(from, to); if (first == 0) first = expected; expected = first; if (l == null) { why = "no way the model calls safe, from " + from.cell.toShortString() + " to " + to.toShortString(); j.say("no way", why); return false; }
 			StringBuilder b = new StringBuilder(); How h = null; for (Leg k : l) if (k.how != h) b.append(b.isEmpty() ? "" : ", ").append((h = k.how).name().toLowerCase(Locale.ROOT)).append(k.jump == null ? "" : String.format(Locale.ROOT, " of %d (run-up %d, %s, margin %.2f)", k.from.cell.distManhattan(k.to.cell) - 1, k.jump.back, k.jump.sprint ? "sprinting" : "walking", k.jump.margin)); took += (took.isEmpty() ? "" : " | ") + b; j.say("way", b + ", " + Math.round(expected) + " ticks by the model");
-			Vec3 from0 = j.mc.player.position(); int gaps = missed.size(); if (follow(l)) { j.halt(); j.release(j.mc.options.keyShift); return true; }
+			Vec3 from0 = j.mc.player.position(); int gaps = missed.size(); if (follow(l)) { if (!l.getLast().to.cell.equals(to)) { j.halt(); why = "only part of the way to " + to.toShortString(); j.say("part of the way", "on from here"); continue; } j.halt(); j.release(j.mc.options.keyShift); return true; }
 			if (!j.pr().track.knocked && from0.distanceTo(j.mc.player.position()) < .5 && missed.size() == gaps) failed = j.mc.player.position();
 		}
 		return false;
