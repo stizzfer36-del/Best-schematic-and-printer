@@ -1506,7 +1506,7 @@ final class Survival {
 	/** How well off it is: the pickaxe first, then food and wood. */
 	private int means(){
 		int t=pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)?4:pick(Items.IRON_PICKAXE)?3:pick(Items.STONE_PICKAXE)?2:pick(Items.WOODEN_PICKAXE)?1:0;
-		return t*1000+(foods().isEmpty()?0:500)+Math.min(64,g.logs())+Math.min(64,j.count(Items.COBBLESTONE)+j.count(Items.RAW_IRON)+j.count(Items.IRON_INGOT));
+		return t*1000+(foods().isEmpty()?0:500)+Math.min(64,g.logs())+Math.min(64,j.count(Items.COBBLESTONE))+20*Math.min(24,j.count(Items.RAW_IRON)+j.count(Items.IRON_INGOT))+100*Math.min(8,j.count(Items.DIAMOND)); // one more piece of iron or a diamond counts for more than the logs burned on the way
 	}
 	/** Survive, wherever it stands: wood, tools, food and a safe night. What is not here is looked for further on, from each new place again. A marked box does not hold it back. */
 	String survive(){
