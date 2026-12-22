@@ -187,7 +187,7 @@ final class Projects {
    @Override public long at(){return System.currentTimeMillis();}
    @Override public boolean dark(){return mc.level.isDarkOutside();}
    @Override public Cell feet(){return cell(mc.player.blockPosition());}
-   @Override public int stock(Project p,String item){return Math.max(0,all.getOrDefault(item,0)-others(p,item));}
+   @Override public int stock(Project p,String item){return may(p,item,all.getOrDefault(item,0));}
    @Override public Boolean ripe(String area){return Projects.ripe(mc,area);}
    @Override public double balance(){return balance;}
   };
@@ -228,7 +228,7 @@ final class Projects {
  /** What this project may use of it. */
  static Map<String,Integer> mine(Minecraft mc,Project p){
   Map<String,Integer> m=new HashMap<>();
-  all(mc).forEach((k,v)->{int n=v-others(p,k);if(n>0)m.put(k,n);});
+  all(mc).forEach((k,v)->{int n=may(p,k,v);if(n>0)m.put(k,n);});
   return m;
  }
  private static Placement keyOf;
@@ -241,8 +241,12 @@ final class Projects {
   if(keyOf!=pl||keyVersion!=pl.version){key=spot(pl).key();keyOf=pl;keyVersion=pl.version;}
   return key;
  }
- /** Held by others: not by this project, nor by a queue entry that builds the same blueprint at the same place. What the Printer holds for the blueprint it builds ("build") is this project's own when it builds one itself; for all others the same goods are not counted twice when the queue holds them too. */
- static int others(Project p,String item){
+ /** What this project may use of so many: its own needs come before those of later ones in the queue. */
+ private static int may(Project p,String item,int there){
+  return Supplies.may(there,others(p,item,false),others(p,item,true),p==null?0:Mind.reserve.of(owner(p),item));
+ }
+ /** first: only by those before it in the queue. Held by others: not by this project, nor by a queue entry that builds the same blueprint at the same place. What the Printer holds for the blueprint it builds ("build") is this project's own when it builds one itself; for all others the same goods are not counted twice when the queue holds them too. */
+ private static int others(Project p,String item,boolean first){
   Set<String> mine=new HashSet<>(),same=new HashSet<>();
   String here=loaded();
   if(!here.isEmpty())for(Task t:Tasks.queue)if(t.spot!=null&&here.equals(t.spot.key())||t.project.spots.stream().anyMatch(s->here.equals(s.key())))same.add(owner(t.project));
@@ -251,6 +255,9 @@ final class Projects {
    Set<String> spots=new HashSet<>();
    p.spots.forEach(s->spots.add(s.key()));
    for(Task t:Tasks.queue)if(t.spot!=null&&spots.contains(t.spot.key()))mine.add(owner(t.project));
+   if(first)mine.addAll(Supplies.after(Tasks.queue.stream().map(t->owner(t.project)).toList(),owner(p))); // the queue's order counts: the first build gets its goods before the next
+   if(first)for(Task t:Tasks.queue)if(t.project.over()&&!t.project.ok())mine.add(owner(t.project)); // one that failed takes nothing until Run is pressed again
+   if(first&&!same.isEmpty()&&mine.containsAll(same))mine.add(Survival.BUILD); // the Printer's own hold is for one of those
    if(spots.contains(here)||p.works.stream().anyMatch(w->w.kind.equals("BUILD")))mine.add(Survival.BUILD);
   }
   return Supplies.held(Mind.reserve.all(),mine,Survival.BUILD,same,item);
@@ -752,7 +759,7 @@ final class Projects {
  private static String list(Minecraft mc,Task t){
   Journal.goods(mc); // one that nobody saw end counts first
   Work w=t.work;
-  int spare=Math.min(t.amount-w.gained,all(mc).getOrDefault(w.what,0)-others(null,w.what));
+  int spare=Math.min(t.amount-w.gained,all(mc).getOrDefault(w.what,0)-others(null,w.what,false));
   if(!Economy.sellable(w.what))return "! "+w.what+" is never sold";
   Item it=BlueprintAccounting.item(w.what);ItemStack first=null;
   var bag=mc.player.getInventory();

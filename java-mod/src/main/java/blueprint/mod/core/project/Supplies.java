@@ -50,6 +50,13 @@ public final class Supplies {
 		}
 		return out;
 	}
+	/** Everybody who comes after this one in the queue's order: their hold does not keep goods from it. Nobody, when it is not in the queue. */
+	public static Set<String> after(List<String> queue, String me) {
+		int i = queue.indexOf(me);
+		return i < 0 ? Set.of() : new HashSet<>(queue.subList(i + 1, queue.size()));
+	}
+	/** How many of an item a build may use. all, first: what all others hold, and what only those before it in the queue hold. own: what it needs of it itself; only that much is taken from a later one, for what it would craft away stays held. */
+	public static int may(int there, int all, int first, int own) { return Math.max(0, Math.max(there - all, Math.min(own, there - first))); }
 	/** What others hold of an item. mine: names whose goods are free for the one who asks. again: a second name for what the owners in same hold already; only what it holds beyond them counts. */
 	public static int held(Map<String, Map<String, Integer>> all, Set<String> mine, String again, Set<String> same, String item) {
 		int n = 0, twin = 0;
