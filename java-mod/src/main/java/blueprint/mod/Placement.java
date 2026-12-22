@@ -25,12 +25,12 @@ public final class Placement {
 
 	/** Turning keeps the lowest corner at the origin, so a turned blueprint does not jump away. */
 	public void update() {
-		Map<BlockPos, Blueprint.Cell> t = new HashMap<>(); int x = Integer.MAX_VALUE, z = x;
-		for (var e : bp.cells.entrySet()) { BlockPos p = turn(e.getKey()); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); t.put(p, e.getValue()); }
+		int x = Integer.MAX_VALUE, z = x;
+		for (BlockPos c : bp.cells.keySet()) { BlockPos p = turn(c); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); }
 		for (BlockPos a : bp.air) { BlockPos p = turn(a); x = Math.min(x, p.getX()); z = Math.min(z, p.getZ()); }
 		BlockPos o = origin.offset(-x, 0, -z); world.clear(); visible.clear(); air.clear(); minY = Integer.MAX_VALUE; maxY = Integer.MIN_VALUE;
-		for (var e : t.entrySet()) {
-			BlockPos p = e.getKey().offset(o).immutable(); BlockState s = e.getValue().state().mirror(mirror).rotate(rotation); if (s.is(Blocks.BUBBLE_COLUMN)) s = Blocks.WATER.defaultBlockState(); // water over soul sand or magma: the game makes the bubbles
+		for (var e : bp.cells.entrySet()) {
+			BlockPos p = turn(e.getKey()).offset(o).immutable(); BlockState s = e.getValue().state().mirror(mirror).rotate(rotation); if (s.is(Blocks.BUBBLE_COLUMN)) s = Blocks.WATER.defaultBlockState(); // water over soul sand or magma: the game makes the bubbles
 			world.put(p, s); minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
 			if (hidden.contains(e.getValue().region()) || !inLayer(p.getY()) || !inPart(p)) continue;
 			visible.put(p, s);
