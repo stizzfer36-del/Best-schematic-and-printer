@@ -82,6 +82,8 @@ public final class Model {
 	/** A second place to come back to, for a search inside a search. */
 	Model mark2() { copy(a, c); return this; }
 	Model back2() { copy(c, a); return this; }
+	/** Ticks a slide may take until it is over: about 9 on stone, 36 on ice. rest() ends by itself as soon as it lies still. */
+	static final int SLIDE = 40;
 	/** Where it comes to rest with no keys (or just crouch) from the present place of the rollout. Falls to the next floor. At most "max" ticks. The rollout itself stays where it is. */
 	public State rest(int keys, float yaw, int max) { copy(a, r); State s = of(a); for (int i = 0; i < max; i++) { r.run(keys & SNEAK, yaw, mc.player.getXRot()); s = of(r); if (s.ground && s.speed() < .003) break; } return s; }
 

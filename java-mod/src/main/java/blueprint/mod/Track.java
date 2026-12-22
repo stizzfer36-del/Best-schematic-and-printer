@@ -68,10 +68,10 @@ public final class Track {
 	/** The movement keys are let go this tick (keys: crouch or none): remembers where the model says it comes to rest. */
 	void slides(Minecraft mc, int keys) {
 		if (slide != null || !mc.player.onGround()) return;
-		Model.State s = Model.of(mc.player), to = mine(mc).now().rest(keys, mc.player.getYRot(), 14);
+		Model.State s = Model.of(mc.player), to = mine(mc).now().rest(keys, mc.player.getYRot(), Model.SLIDE);
 		double dx = to.x() - s.x(), dz = to.z() - s.z();
 		if (Math.hypot(dx, dz) < Corrections.SHORT || !to.ground()) return;
-		slide = new Watch("stop", ground(mc), s.x(), s.z(), to, tick, 0, 0, 0, longer(mc, "stop", dx, dz));
+		slide = new Watch("stop", ground(mc), s.x(), s.z(), to, tick, 0, 0, 0, 1); // braking goes by the model alone
 	}
 	/** It jumps this tick: these keys are held for "hold" ticks more, then none. Remembers where the model lands. */
 	void leaps(Minecraft mc, String kind, int keys, int hold) {

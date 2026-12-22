@@ -54,7 +54,7 @@ final class Moves {
 		boolean column = a.cell.getX() == g.cell.getX() && a.cell.getZ() == g.cell.getZ(), scaffold = level.getBlockState(BlockPos.containing(s.x(), s.y() - .01, s.z())).is(Blocks.SCAFFOLDING) || level.getBlockState(BlockPos.containing(s.x(), s.y() + .01, s.z())).is(Blocks.SCAFFOLDING); int k = 0;
 		if (column) { if (d > (s.ground() && dy < -.3 ? .02 : .2)) k = Model.toward(dx, dz, yaw, false); return k | (dy > .01 ? Model.JUMP : scaffold || g.kind == 'w' ? Model.SNEAK : 0); }
 		double along = s.vx() * ux + s.vz() * uz, sx = s.vx() - along * ux, sz = s.vz() - along * uz; boolean low = a.low || g.low || careful && s.ground() && (cliff(g) || cliff(a));
-		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, 14) : s; double factor = live && stop && s.ground() ? j.pr().track.longer(j.mc, "stop", r.x() - s.x(), r.z() - s.z()) : 1; boolean over = stop && ((r.x() - s.x()) * ux + (r.z() - s.z()) * uz) * factor >= d - .03;
+		Model.State r = stop || d < 1 ? model.rest(low ? Model.SNEAK : 0, yaw, s.ground() ? Model.SLIDE : 14) : s; boolean over = stop && (r.x() - s.x()) * ux + (r.z() - s.z()) * uz >= d - .03;
 		if (!over && d > .03) k = Model.toward(ux * .25 - sx, uz * .25 - sz, yaw, run && !low && (!stop || d > 1.2));
 		if (dy > .01 && (s.climb() || s.water()) || dy > .6 && s.ground() && d < 1.5 || g.kind == 'w' && s.water() && dy > -.35) k |= Model.JUMP;
 		return k | (low && (k & Model.JUMP) == 0 ? Model.SNEAK : 0);
