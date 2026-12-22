@@ -76,8 +76,8 @@ final class Miner {
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
 	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
 	String summary() { StringBuilder b = new StringBuilder("Mined"); boolean any = false; for (Ore o : Ore.values()) if (got(o) > 0) { b.append(any ? ", " : " ").append(got(o)).append(' ').append(new ItemStack(o.drop).getHoverName().getString().toLowerCase(Locale.ROOT)); any = true; } return any ? b.toString() : "Nothing found"; }
-	/** The height of the ground over its head, or of its feet when they are higher. */
-	private int surface() { BlockPos f = j.feet(); return Math.max(f.getY(), j.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, f.getX(), f.getZ())); }
+	/** The height of the ground over its head (of the bed, under a sea), or of its feet when they are higher. */
+	private int surface() { BlockPos f = j.feet(); int y = j.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, f.getX(), f.getZ()); while (y > f.getY() && !j.level.getFluidState(new BlockPos(f.getX(), y - 1, f.getZ())).isEmpty()) y--; return Math.max(f.getY(), y); }
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();
