@@ -110,7 +110,7 @@ public final class Printer {
 	private void turn(Minecraft mc, long now) {
 		Job j = job; if (j == null) return;
 		double dt = Math.min((now - j.looked) / 1e9, .06); j.looked = now;
-		if (!j.aiming || mc.gui.screen() != null || mc.player == null || mc.level != j.level || !mc.isWindowActive() || !permission.allowed()) { j.still(); return; }
+		if (!j.aiming || mc.gui.screen() != null || mc.player == null || mc.level != j.level || !permission.allowed()) { j.still(); return; }
 		j.swing(dt);
 	}
 
