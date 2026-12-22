@@ -834,8 +834,13 @@ final class Gather {
 	/** The way it was going while it looked for something, in degrees: it keeps to it. */ Double onward;
 	String clear(){
 		busy=true;int n=0;lanes=new Lanes(Recall.cell(a),Recall.cell(b),Recall.cell(j.feet()),5,3,8,(j.routes.seed&1)==1);
+		int all=standing(),least=all,same=0;
 		try{
 			while(n<4096){
+				if(n>0){ // counted in the world, after the server has answered: on protected ground every block comes back
+					j.until(()->!unanswered(),40);int now=standing();
+					if(now<least){least=now;same=0;}else if(++same>=3)return "Quarry stopped: "+now+" blocks are still there after three rounds. The server puts them back, or they fall in from above";
+				}
 				var todo=candidates(null,false);if(todo.isEmpty())break;
 				int before=n;
     n+=runGroups(todo,null,0,true);
@@ -847,14 +852,17 @@ final class Gather {
 				}
 				if(n==before)break;
 			}
-			int left=0;
-			for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(!j.level.hasChunkAt(p)||!j.level.getBlockState(p).isAir())left++;
+			int left=standing();
 			var lo=BlockPos.min(a,b);var hi=BlockPos.max(a,b);
 			var box=new AABB(lo.getX(),lo.getY()-5,lo.getZ(),hi.getX()+1,hi.getY()+2,hi.getZ()+1);
 			int drops=j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,box,e->e.isAlive()).stream().mapToInt(e->e.getItem().getCount()).sum();
-			return "Quarry: "+n+" blocks cleared, "+left+" blocks remain, "+drops+" dropped items remain (protected, unreachable or unsupported)";
+			return "Quarry: "+Math.max(0,all-left)+" blocks cleared, "+left+" blocks remain, "+drops+" dropped items remain (protected, unreachable or unsupported)";
 		}finally{busy=false;lanes=null;}
 	}
+	/** Blocks in the marked box that are not air, or not loaded. */
+	private int standing(){int n=0;for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(!j.level.hasChunkAt(p)||!j.level.getBlockState(p).isAir())n++;return n;}
+	/** The server has not yet said whether every block broken in the marked box is gone. */
+	private boolean unanswered(){for(var p:BlockPos.betweenClosed(BlockPos.min(a,b),BlockPos.max(a,b)))if(j.pending(p))return true;return false;}
 	boolean food(){
 		if((!auto&&!j.survival.active)||busy)return false;busy=true;
 		try{return j.survival.huntFood()||obtain(Items.CARROT,1,0)||obtain(Items.POTATO,1,0);}finally{busy=false;}
