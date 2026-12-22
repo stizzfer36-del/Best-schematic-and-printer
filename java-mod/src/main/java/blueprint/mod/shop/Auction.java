@@ -76,6 +76,4 @@ public final class Auction {
 		}
 		s.note("sort", "could not tell whether it sorts by lowest price; reading the prices as they come"); return v;
 	}
-	/** The seller, when the offer says. */
-	static String seller(List<String> lines) { for (String l : lines) if (Text.has(l, Text.Hint.SELLER) || l.matches("^(by|von|par|por|di|door|~)\\b.*")) { String c = Text.clean(l); int i = c.indexOf(':'); return ", seller " + (i >= 0 ? c.substring(i + 1).trim() : c); } return ""; }
 }
