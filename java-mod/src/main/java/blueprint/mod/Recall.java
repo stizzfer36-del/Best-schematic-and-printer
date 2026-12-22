@@ -132,7 +132,14 @@ final class Recall {
 			where.putIfAbsent(t, cell(f));
 		});
 		lies.forEach((k, n) -> terrain().found(w, where.get(k), k.substring(0, k.indexOf('|')), n));
-		some.forEach((k, l) -> m.see(w, k.substring(0, k.indexOf('|')), l, count.get(k), now));
+		some.forEach((k, l) -> {
+			String kind = k.substring(0, k.indexOf('|'));
+			for (Cell c : m.places(w, kind, l.getFirst())) { // what was remembered here and is now seen to be something else was taken by somebody
+				BlockState b = j.sight.get(pos(c));
+				if (b != null && !kind(b).equals(kind)) m.gone(w, kind, c, false);
+			}
+			m.see(w, kind, l, count.get(k), now);
+		});
 	}
 	/** Animals that are hunted for meat. */
 	static final List<String> HERDS = List.of("animal:cow", "animal:pig", "animal:sheep", "animal:rabbit");

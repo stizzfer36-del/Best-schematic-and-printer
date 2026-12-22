@@ -77,6 +77,11 @@ public final class WorldMemory {
 		if (all.size() > ALL) forget();
 		else if (!same) trim(world, kind);
 	}
+	/** The remembered places of this kind in the same part of the world as this cell. */
+	public synchronized List<Cell> places(String world, String kind, Cell c) {
+		Spot s = all.get(key(world, kind, c));
+		return s == null ? List.of() : s.at.stream().map(WorldMemory::cell).filter(Objects::nonNull).toList();
+	}
 	/** This one is gone: taken by the character, or not there any more when it came by. mine: it took it itself. */
 	public synchronized void gone(String world, String kind, Cell c, boolean mine) {
 		String k = key(world, kind, c);

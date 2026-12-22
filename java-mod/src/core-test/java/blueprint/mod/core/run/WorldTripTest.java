@@ -45,6 +45,19 @@ public final class WorldTripTest {
 		fades.danger(W, new Cell(10, 64, 10), "lava", 8, 0);
 		fades.danger(W, new Cell(10, 64, 10), "attacker", 1.5, 3 * 86_400_000L);
 		near(1.5, fades.dangerNear(W, new Cell(10, 64, 10), 16, 3 * 86_400_000L), 1e-9, "something small does not bring the old danger back");
+		// somebody else felled the tree: the places seen to be gone are struck out, the rest stays
+		WorldMemory tree = new WorldMemory(null);
+		List<Cell> logs = new ArrayList<>();
+		for (int i = 0; i < 6; i++) logs.add(new Cell(5, 64 + i, 5));
+		tree.see(W, "minecraft:oak_log", logs, 6, 0);
+		Cell other = new Cell(9, 64, 9);
+		same(6, tree.places(W, "minecraft:oak_log", other).size(), "remembered in this part of the world");
+		for (Cell c : tree.places(W, "minecraft:oak_log", other)) tree.gone(W, "minecraft:oak_log", c, false);
+		tree.see(W, "minecraft:oak_log", List.of(other), 1, 1);
+		var left = tree.near(W, "minecraft:oak_log", new Cell(5, 64, 5), 50, 9).getFirst();
+		same(other, left.where(), "the log that still stands");
+		same(1, left.n(), "and only that one");
+		same(List.of(), tree.places(W, "minecraft:oak_log", new Cell(500, 64, 5)), "nothing known there");
 		// small
 		WorldMemory big = new WorldMemory(f.resolveSibling("big.json"));
 		for (int i = 0; i < 4000; i++) big.see(W, "kind" + i % 3, List.of(new Cell(i * 16, 0, 0)), 5, i);
