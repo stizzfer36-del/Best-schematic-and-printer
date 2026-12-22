@@ -55,6 +55,7 @@ public final class ProjectTest {
 		templates();
 		saved();
 		money();
+		sales();
 		done(ProjectTest.class);
 	}
 
@@ -448,6 +449,24 @@ public final class ProjectTest {
 		}
 	}
 
+	static void sales() {
+		Project p = new Project("s", "", "s");
+		p.had = 10_000;
+		p.asked = 2000;
+		p.sold(7000); // 3,000 paid by hand
+		same(0.0, p.earned, "nothing came in");
+		p.sold(9000);
+		same(2000.0, p.earned, "the sale after it counts");
+		same(0.0, p.asked, "all is sold");
+		p.booked(500);
+		same(2000.0, p.earned, "never more than was asked");
+		p.asked = 28_000;
+		p.booked(7000);
+		p.booked(-3);
+		p.booked(Double.NaN);
+		same(9000.0, p.earned, "a late sale out of the book");
+		same(21_000.0, p.asked, "the rest is still up");
+	}
 	static void money() {
 		Project p = new Project("p", "", "p");
 		p.budget = 1000;

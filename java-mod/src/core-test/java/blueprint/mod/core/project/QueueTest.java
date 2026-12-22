@@ -71,6 +71,13 @@ public final class QueueTest {
 		same(5, Supplies.held(all, Set.of(), "build", Set.of("build:a"), "glass"), "what only the second name holds counts");
 		same(174, Supplies.held(all, Set.of(), "build", Set.of(), "stone"), "different builds add up");
 		same(10, Supplies.held(all, Set.of("build:a", "build"), "build", Set.of("build:a"), "stone"), "its own is free");
+		same(Set.of("build:b", "build:c"), Supplies.after(List.of("build:a", "build:b", "build:c"), "build:a"), "the first takes what the others hold");
+		same(Set.of(), Supplies.after(List.of("build:a", "build:b"), "build:b"), "the last takes from nobody");
+		same(64, Supplies.may(100, 64, 0, 64), "the first of two builds gets all it needs");
+		same(36, Supplies.may(100, 64, 64, 64), "the second gets what is left");
+		same(36, Supplies.may(100, 64, 0, 0), "what the first would only craft away stays held for the second");
+		same(0, Supplies.may(10, 64, 0, 0), "never less than nothing");
+		same(Set.of(), Supplies.after(List.of("build:a"), "x"), "not in the queue: from nobody");
 		same(0, Supplies.held(Map.of(), Set.of(), "build", Set.of(), "stone"), "nobody holds anything");
 		that(Supplies.felled("minecraft:oak_log") && !Supplies.felled("minecraft:stripped_oak_log") && !Supplies.felled("minecraft:mushroom_stem"), "what a tree gives");
 	}
