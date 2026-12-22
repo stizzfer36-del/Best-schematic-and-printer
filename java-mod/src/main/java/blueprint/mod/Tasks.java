@@ -273,6 +273,7 @@ final class Tasks {
  static void go(){
   if(queue.isEmpty())return;
   for(Task t:queue)if(!t.project.plain&&t.project.over()&&!t.project.ok()){t.project.retry();t.origin=null;}
+  for(Task t:queue)if(t.project.plain)for(Work w:t.project.works)if(w.state==Work.State.FAILED){w.state=Work.State.TODO;w.tries=0;}
   running=true;lookAt=0;status="Ready";said="";
  }
  /** The top planner has put the next project into the queue: it goes on, and what stopped before stays as it is. */
@@ -394,7 +395,6 @@ final class Tasks {
   if(!c.dead().isEmpty()){
    for(var d:c.dead()){
     d.project().give(d.work(),d.why(),at);
-    if(d.project().plain){status=d.why();running=false;d.work().state=Work.State.TODO;d.work().tries=0;}
    }
    tidy();return;
   }
@@ -416,7 +416,7 @@ final class Tasks {
    if(p.plain&&t.kind==Kind.BUILD)t.placement();
   }catch(RuntimeException e){
    String why=e.getMessage()==null?e.toString():e.getMessage();
-   if(p.plain){status=why;running=false;}else p.give(w,why,System.currentTimeMillis());
+   p.give(w,why,System.currentTimeMillis());
    Projects.changed();return;
   }
   if(t.origin==null)t.origin=mc.player.blockPosition();
@@ -455,8 +455,8 @@ final class Tasks {
   Mind.meter.add("task."+t.kind.name().toLowerCase(Locale.ROOT),Projects.about(t),ok,t.counted()?gain:ok?1:0,seconds,0,at);
   Mind.events.fire(ok?Events.Type.TASK_DONE:Events.Type.TASK_FAILED,Mind.now(),ok?t.label():t.label()+": "+r,w.place,gain);
   if(p.plain){
-   if(!ok){status=r;running=false;w.state=Work.State.TODO;w.phase=0;Projects.saveNow();return;}
-   if(--t.reps==0)queue.remove(t);
+   if(!ok){p.give(w,r,at);w.phase=0;} // it stays on the queue with its reason, and the queue goes on without it
+   else if(--t.reps==0)queue.remove(t);
    else{t.goal=t.counted()&&t.kind!=Kind.EXPLORE?t.goal+t.amount:0;t.origin=null;w.state=Work.State.TODO;w.phase=w.tries=0;}
   }else{
    if(t.kind!=Kind.SMELT)w.gained+=gain; // the furnace keeps its own count
