@@ -254,6 +254,7 @@ public final class Printer {
 		String why = stopReason(mc, j);
 		if (why != null) { if(!WorkflowPlugins.active() && Tasks.active==null && !Tasks.running && j.survival.active && Survival.recover && mc.player!=null && !mc.player.isAlive())BlueprintMod.respawn=true; stop(why); return; }
 		if (start) { if (byTick) turn(mc, j.looked + 50_000_000); else frame(mc); if (j.signed > 0) j.signed--; } else track.after(mc); if (j.signed > 0 && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen s) { s.onClose(); for (KeyMapping k : j.held) k.setDown(true); j.signed = 0; }
+		if (start) j.keep();
 		j.turnStart = System.nanoTime(); lateNow = 0; j.start = start;
 		synchronized (lock) {
 			workerTurn = true; lock.notifyAll();
@@ -497,6 +498,8 @@ public final class Printer {
 		/** The movement safety holds crouch for a drop ahead; whatever the work holds itself stays its own. */
 		boolean edgeHeld;
 		void hold(KeyMapping k) { if(k==mc.options.keyAttack)Tasks.attack(this); if (dead) throw new Stopped(); if (!grant(k)) return; if (k == mc.options.keyShift) edgeHeld = false; if (held.contains(k)) return; input(); if (!k.isDown()) k.setDown(true); held.add(k); }
+		/** The player tapped a key the work holds, and letting go of it let go for the work too: down again. On the game thread, while the worker is parked. */
+		void keep() { if (mc.gui.screen() == null) for (KeyMapping k : held) if (!k.isDown()) k.setDown(true); }
 		void release(KeyMapping k) { if (held.remove(k)) { grant(k); if (k == mc.options.keyAttack && lingers()) { linger = true; return; } up(k); } }
 		private static void up(KeyMapping k) { k.setDown(false); if (k.isDown()) k.setDown(true); } // second call covers toggle-sneak
 		void releaseAll() { for (KeyMapping k : List.copyOf(held)) release(k); letUp(); }
