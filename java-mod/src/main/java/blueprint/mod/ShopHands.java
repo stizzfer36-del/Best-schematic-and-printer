@@ -157,7 +157,7 @@ final class ShopHands implements Hands {
 		} }
 	@Override public void set(int at, String v) {
 		if (!(mc.gui.screen() instanceof DialogScreen<?> d)) return; var l = inputs(d); if (at >= l.size()) return; AbstractWidget w = l.get(at);
-		if (w instanceof EditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); else if (w instanceof MultiLineEditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); // no focus: a Space held to talk writes nothing into it else if (w instanceof Checkbox c) { if (c.selected() != Boolean.parseBoolean(v)) run(() -> mouse(c, 5)); }
+		if (w instanceof EditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); else if (w instanceof MultiLineEditBox e) run(() -> { d.setFocused(null); e.setValue(v); }); /* no focus: a Space held to talk writes nothing into it */ else if (w instanceof Checkbox c) { if (c.selected() != Boolean.parseBoolean(v)) run(() -> mouse(c, 5)); }
 		else if (McShop.choice(w)) { for (int i = 0; i < 64 && !(McShop.chosen(w) instanceof SingleOptionInput.Entry e && e.displayOrDefault().getString().equals(v)); i++) { run(() -> mouse(w, w.getWidth() / 2.0)); j.ticks(3); } }
 		else if (w instanceof AbstractSliderButton) { Field f = look().fields().get(at); var r = ((NumberRangeInput) ((Dialog) field(d, DialogScreen.class, "dialog")).common().inputs().get(at).control()).rangeInfo(); double to = (Double.parseDouble(v) - r.start()) / (r.end() - r.start()); run(() -> mouse(w, 4 + to * (w.getWidth() - 8))); }
 		j.ticks(2 + (w instanceof EditBox ? v.length() : 0));
