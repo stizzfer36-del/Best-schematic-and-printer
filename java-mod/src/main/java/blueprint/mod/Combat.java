@@ -167,7 +167,7 @@ final class Combat {
 	}
 
 	// ---- how to fight ----
-	enum Way { CRIT, HIT, SWEEP, SPRINT, BOW, SHIELD, NARROW, TOWER }
+	enum Way { CRIT, HIT, SWEEP, SPRINT, BOW, SHIELD }
 	record Plan(Way way, Weapon weapon, Weapon bow) { String name() { return way.name().toLowerCase(Locale.ROOT); } }
 
 }

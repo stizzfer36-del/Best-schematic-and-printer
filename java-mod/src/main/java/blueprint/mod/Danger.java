@@ -37,7 +37,7 @@ public final class Danger {
 
 	static Result play(Scene s, Arm a, Choice what, int rounds, long seed) {
 		mix = seed * 0x9E3779B97F4A7C15L | 1; int n = s.foes.size(), low = 0, die = 0, ended = 0; double[] lost = new double[rounds], at = new double[n], hp = new double[n], pace = new double[n]; double time = 0; int[] cool = new int[n], shoot = new int[n], back = new int[n], wait = new int[n];
-		boolean sprint = a != null && a.way.equals("sprint"), tower = a != null && a.way.equals("tower"), narrow = a != null && a.way.equals("narrow"), still = tower || narrow || a != null && a.way.equals("shield"), crit = a != null && a.way.equals("crit"), away = what == Choice.RUN; double open = away ? .5 : a == null ? 1 : open(a.way, s.shield); Foe[] f = s.foes.toArray(new Foe[0]);
+		boolean sprint = a != null && a.way.equals("sprint"), still = a != null && a.way.equals("shield"), crit = a != null && a.way.equals("crit"), away = what == Choice.RUN; double open = away ? .5 : a == null ? 1 : open(a.way, s.shield); Foe[] f = s.foes.toArray(new Foe[0]);
 		for (int r = 0; r < rounds; r++) {
 			double h = s.health, gone = 0, total = 0, dealt = 0, room = s.room, ran = 0, last = 0, ready = (a == null ? 0 : a.late) + dice() * 8, draw = 0; int safe = -99, left = 0, t = 0, heal = what == Choice.HEAL ? s.healTicks + 6 + (int) (dice() * 6) : 0; boolean totem = s.totem, dead = false, under = false;
 			for (int i = 0; i < n; i++) { boolean here = dice() < f[i].here; at[i] = f[i].away; hp[i] = here ? f[i].health : 0; if (here) { left++; total += hp[i]; } pace[i] = f[i].pace * (.8 + .35 * dice()); cool[i] = (int) (dice() * 6); shoot[i] = f[i].shotEvery == 0 ? 0 : (int) (f[i].shotEvery * (.2 + .8 * dice())); back[i] = 0; wait[i] = (int) (dice() * (f[i].here < 1 ? 160 : 12)); }
@@ -52,9 +52,9 @@ public final class Danger {
 				else if (!still && at[near] < (k.blast > 0 ? 3.8 : 2.7) && room > 0) { step = s.walk * .6; room -= step; }
 				left = 0; double hit = 0;
 				for (int i = 0; i < n; i++) {
-					if (hp[i] <= 0) continue; left++; Foe g = f[i]; if (wait[i] > 0) { wait[i]--; continue; } at[i] += i == near ? step : step * .6; cool[i]--; if (back[i] > 0) { back[i]--; at[i] += .22; } else if (at[i] > 1.2 && !(g.shotEvery > 0 && at[i] < Math.min(g.range, 9)) && !(narrow && i != near && at[i] < 2.4)) at[i] -= pace[i]; if (at[i] < .6) at[i] = .6;
+					if (hp[i] <= 0) continue; left++; Foe g = f[i]; if (wait[i] > 0) { wait[i]--; continue; } at[i] += i == near ? step : step * .6; cool[i]--; if (back[i] > 0) { back[i]--; at[i] += .22; } else if (at[i] > 1.2 && !(g.shotEvery > 0 && at[i] < Math.min(g.range, 9))) at[i] -= pace[i]; if (at[i] < .6) at[i] = .6;
 					if (g.blast > 0) { if (at[i] < 3 && dice() < g.melee / 20 * open) { hit = Math.max(hit, s.shield && still ? 0 : g.blast); hp[i] = 0; } }
-					else if (g.damage > 0 && at[i] < 3.2 && cool[i] <= 0 && !(g.swoops && t % 120 > 10) && !(tower && !g.tall && t > 45) && !(narrow && i != near) && dice() < g.melee / 20 * open) { hit = Math.max(hit, g.damage); cool[i] = g.every / 2; }
+					else if (g.damage > 0 && at[i] < 3.2 && cool[i] <= 0 && !(g.swoops && t % 120 > 10) && dice() < g.melee / 20 * open) { hit = Math.max(hit, g.damage); cool[i] = g.every / 2; }
 					if (g.shotEvery > 0 && at[i] < g.range && --shoot[i] <= 0) { shoot[i] = (int) (g.shotEvery * (.8 + .4 * dice())); if (!(away && s.hidden && ran >= s.flight) && dice() < g.aim * (s.shield && still ? .4 : 1)) hit = Math.max(hit, g.shot); }
 				}
 				if (s.burn > 0 && t < s.burnFor * 20 && t % 20 == 19) hit += s.burn;
