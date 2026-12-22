@@ -1286,13 +1286,13 @@ public final class Printer {
 		/** Nothing to click on beside it: one pillar right next to it, up to its height, and from the top the side of the pillar's own last block is clicked, leaning out. The pillar stays for what else is near. */
 		private final Set<BlockPos> pillared = new HashSet<>(); // once per block: what turns with the look cannot be clicked that way
 		boolean pillarBridge(BlockPos t, BlockState w, Planner.Flood now, Planner.Flood safe) {
-			if (aloft || Steps.directional(w) || !pillared.add(t) || !w.isCollisionShapeFullBlock(level, t) && !(w.getBlock() instanceof SlabBlock) || !level.getBlockState(t.above()).isAir()) return false; BlockPos best = null; int cost = Integer.MAX_VALUE, dirt = Math.min(8, count(HELPER.asItem()));
+			if (aloft || Steps.directional(w) || pillared.contains(t) || !w.isCollisionShapeFullBlock(level, t) && !(w.getBlock() instanceof SlabBlock) || !level.getBlockState(t.above()).isAir()) return false; BlockPos best = null; int cost = Integer.MAX_VALUE, dirt = Math.min(8, count(HELPER.asItem()));
 			for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) for (BlockPos c : now.prev.keySet()) {
 				if (c.getX() != t.getX() + d.getStepX() || c.getZ() != t.getZ() + d.getStepZ() || c.getY() > t.getY() || !safe.contains(c) || !Planner.standable(level, c) || Planner.low(level, c)) continue;
 				int up = t.getY() + 1 - c.getY(); if (up < 2 || up > dirt) continue; boolean free = true; for (int j = 0; j <= up + 1 && free; j++) free = level.getBlockState(c.above(j)).isAir() && !want.containsKey(c.above(j)) && !watched().contains(c.above(j));
 				if (free && now.cost.get(c) + 3 * up < cost) { cost = now.cost.get(c) + 3 * up; best = c; }
 			}
-			if (best == null || !walk(best, now)) return false; int up = t.getY() + 1 - best.getY(); settleSent(); say("pillar", "beside " + name(w) + " at " + t.toShortString() + ": nothing there to click on, so from the top of its own pillar");
+			if (best == null || !walk(best, now)) return false; pillared.add(t); /* used up only now: without dirt or a free spot it may be asked again */ int up = t.getY() + 1 - best.getY(); settleSent(); say("pillar", "beside " + name(w) + " at " + t.toShortString() + ": nothing there to click on, so from the top of its own pillar");
 			if (!raise(up, " for " + name(w) + " at " + t.toShortString()) || !feet().equals(best.above(up))) { lower(); return false; }
 			stayUp(t); ItemStack stack = new ItemStack(Steps.item(w)); return bridge(t, w, stack, around(feet(), null, t), around(home, null, t)) && (sent.containsKey(t) || Steps.same(level.getBlockState(t), w));
 		}
