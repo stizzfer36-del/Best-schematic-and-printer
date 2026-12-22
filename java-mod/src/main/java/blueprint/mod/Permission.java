@@ -11,7 +11,7 @@ public final class Permission {
 	/** remembered=false: the address does not reliably identify the place, so the tick lasts for this visit only. */
 	public record Place(String id, boolean remembered) {}
 	private final Path file; private final Set<String> allowed = new TreeSet<>(), met = new TreeSet<>(); private final Map<String, JsonObject> work = new TreeMap<>();
-	private Place here; private final Set<String> visit = new HashSet<>();
+	private Place here; private String dimension = ""; private final Set<String> visit = new HashSet<>();
 
 	Permission(Path file) {
 		this.file = file;
@@ -34,7 +34,7 @@ public final class Permission {
 	}
 
 	/** A world of his own is ticked on the first visit; when he takes the tick away it stays away. */
-	void arrive(Place p) { here = p; visit.clear(); if (p != null && p.remembered && p.id.startsWith("world:") && met.add(p.id)) { allowed.add(p.id); save(); } }
+	void arrive(Place p) { var l = Minecraft.getInstance().level; dimension = l == null ? "" : l.dimension().identifier().toString(); here = p; visit.clear(); if (p != null && p.remembered && p.id.startsWith("world:") && met.add(p.id)) { allowed.add(p.id); save(); } }
 	public Place here() { return here; }
 	public boolean allowed() { return here != null && (visit.contains(here.id) || here.remembered && allowed.contains(here.id)); }
 	public void set(boolean yes) {
@@ -42,8 +42,11 @@ public final class Permission {
 		if (yes) { if (here.remembered) allowed.add(here.id); else visit.add(here.id); } else { allowed.remove(here.id); visit.remove(here.id); }
 		save();
 	}
-	JsonObject work() { return here == null ? null : work.get(here.id); }
-	void work(JsonObject o) { if (here == null) return; if (o == null) work.remove(here.id); else work.put(here.id, o); save(); }
+	/** The unfinished work is kept for each dimension: the same three numbers are another place in the Nether. What older versions kept for all of them is the overworld's. */
+	private String spot() { return here.id + "|" + dimension; }
+	private boolean overworld() { return dimension.equals("minecraft:overworld"); }
+	JsonObject work() { if (here == null) return null; JsonObject o = work.get(spot()); return o != null || !overworld() ? o : work.get(here.id); }
+	void work(JsonObject o) { if (here == null) return; if (o == null) work.remove(spot()); else work.put(spot(), o); if (overworld()) work.remove(here.id); save(); }
 
 	private void save() {
 		JsonObject o = new JsonObject(); JsonArray a = new JsonArray(); allowed.forEach(a::add); o.add("allowed", a); JsonArray m = new JsonArray(); met.forEach(m::add); o.add("met", m); JsonObject w = new JsonObject(); work.forEach(w::add); o.add("work", w);
