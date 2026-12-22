@@ -930,7 +930,7 @@ final class Miner {
 		if (!clear(List.of(t, f), List.of(t, f))) return -1; if (!s.knows(w)) glance(w); if (!s.solid(w) || s.falls(w) || !shaft.floor(f)) return -1; // the wall the trapdoor hangs on stays as the tunnel's roof
 		if (!j.pr().oldHands && (slot = trapdoor()) < 0) return -1; // the digging may have put another tool in its place
 		BlockState door = Block.byItem(j.bag().get(slot).getItem()).defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()).setValue(BlockStateProperties.HALF, Half.BOTTOM);
-		j.say("crawl tunnel", "trapdoor at " + t.toShortString()); if (!pick.place(t, slot, door)) return -1; Gather.ours.add(t.immutable()); /* its own: nobody lives here */ if (!toggle(t, true)) return -1;
+		j.say("crawl tunnel", "trapdoor at " + t.toShortString()); if (!pick.place(t, slot, door)) return -1; /* Pick.place writes down that it is its own */ if (!toggle(t, true)) return -1;
 		if (!inch(f) || !toggle(t, false)) return -1; for (int n = 0; n < 10 && !crawling(); n++) j.tick(); if (!crawling()) { toggle(t, true); pick.no("did not lie down under the trapdoor"); return -1; }
 		int done = 1; saw = false; boolean chain = !j.pr().oldHands; if (chain) pick.beginChain(); try {
             while(done<len&&!saw){

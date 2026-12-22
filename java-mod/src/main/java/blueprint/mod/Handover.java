@@ -93,7 +93,7 @@ final class Handover {
 		if (!j.takeOut(b)) return false;
 		j.pickUp(kind.asItem());
 		j.survival.stations.remove(b);
-		Gather.ours.remove(b);
+		Gather.disown(b);
 		Survival.stood().gone(Projects.cell(b));
 		return true;
 	}

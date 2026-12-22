@@ -176,6 +176,7 @@ final class Gather {
 	void taken(Map<Item,Integer> had){for(var e:bagNow().entrySet()){int n=e.getValue()-had.getOrDefault(e.getKey(),0);if(n>0)Mind.events.fire(Events.Type.DROP_TAKEN,j.age,Recall.id(e.getKey()),Recall.at(j.feet()),n);}}
 	/** A block that the character broke and that was seen gone: for the log, for the listeners and for the memory of this world. */
 	void broke(BlockPos p,BlockState was){
+		disown(p);
 		if(fell.size()>400)fell.values().removeIf(t->j.age-t>200);fell.put(p.immutable(),j.age);Heard.broke(p,was);
 		String id=Recall.id(was);Mind.events.fire(Events.Type.BLOCK_BROKEN,j.age,id,Recall.at(p),1);Recall.took(j,p,was);
 		if(was.is(BlockTags.LOGS)&&!ready()&&stumps.size()<64&&(j.level.getBlockState(p.below()).is(Blocks.DIRT)||j.level.getBlockState(p.below()).is(Blocks.GRASS_BLOCK)))stumps.put(p.immutable(),was);
@@ -779,6 +780,22 @@ final class Gather {
 	}
 	/** Tables and furnaces it put down itself, also in earlier jobs of this game. */
 	static final Set<BlockPos> ours=new HashSet<>();
+	private static final blueprint.mod.core.PerDimension<blueprint.mod.core.plan.Stations> placed=new blueprint.mod.core.PerDimension<>("placed",blueprint.mod.core.plan.Stations::new);
+	/** It put this down itself: kept for this world and dimension, so that after a relog or a portal its own base is still its own. */
+	static void own(BlockPos p){
+		ours.add(p.immutable());
+		placed.in(Mind.here,Survival.dimension()).saw("own",Survival.cell(p),true,System.currentTimeMillis());
+	}
+	/** Taken away again. */
+	static void disown(BlockPos p){
+		if(ours.remove(p))placed.in(Mind.here,Survival.dimension()).gone(Survival.cell(p));
+	}
+	/** After arriving in a world or dimension: what it put down there before. */
+	static void recall(){
+		if(Survival.dimension()==null)return;
+		for(var p:placed.in(Mind.here,Survival.dimension()).of("own"))ours.add(Survival.pos(p.at()));
+		for(String kind:List.of("table","furnace"))for(var p:Survival.stood().of(kind))if(p.own())ours.add(Survival.pos(p.at()));
+	}
 	/** Gathering for a build without a marked area: only what is wild. */
 	boolean roam;
 	/** Blocks that people make or put down. */

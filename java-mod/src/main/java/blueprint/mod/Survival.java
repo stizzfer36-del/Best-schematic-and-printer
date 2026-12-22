@@ -209,7 +209,7 @@ final class Survival {
 		// two steps away on the same level first; standing in a dug hollow, one level up or down, or one or three steps away
 		for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,1,3})for(Direction dir:Direction.Plane.HORIZONTAL){
 			var p=at.relative(dir,far).above(dy);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir()||g.onWay(p))continue;
-			if(put(p,block)){stations.add(p);Gather.ours.add(p.immutable());return p;}
+			if(put(p,block)){stations.add(p);Gather.own(p);return p;}
 		}
 		return niche(block);
 	}
@@ -246,7 +246,7 @@ final class Survival {
 				if(++cut>3)return null;
 				if(!j.miner.pick.cut(p)||!j.level.getBlockState(p).isAir())continue;
 				if(j.miner.pick.leak(p)!=null){j.miner.pick.calm(p);continue;}
-				j.ticks(1);if(put(p,block)){stations.add(p.immutable());Gather.ours.add(p.immutable());return p.immutable();}
+				j.ticks(1);if(put(p,block)){stations.add(p.immutable());Gather.own(p);return p.immutable();}
 			}
 		}
 		return null;
@@ -285,7 +285,7 @@ final class Survival {
 		if(at==null)return null;
 		Cell here=cell(at);
 		boolean mine=stations.contains(at)||Gather.ours.contains(at)||stood().of(kind).stream().anyMatch(p->p.own()&&p.at().equals(here));
-		if(mine){stations.add(at);Gather.ours.add(at);}
+		if(mine){stations.add(at);Gather.own(at);}
 		stood().saw(kind,here,mine,System.currentTimeMillis());
 		return at;
 	}
@@ -788,7 +788,7 @@ final class Survival {
 				if(!j.level.getBlockState(q).isAir()||j.want.containsKey(q)||q.equals(j.feet())||q.equals(j.feet().above())||by.stream().anyMatch(o->!shows(o,q)))continue;
 				if(top?by.contains(b.below()):!g.ground(q)||!j.level.getBlockState(q.above()).isAir())continue;
 				if(put(q,Blocks.FURNACE)){
-					stations.add(q);Gather.ours.add(q);
+					stations.add(q);Gather.own(q);
 					stood().saw("furnace",cell(q),true,System.currentTimeMillis());
 					return q;
 				}

@@ -179,17 +179,17 @@ final class Pick {
 		return no("could not place at " + c.toShortString());
 	}
 	/** Places this block state (a trapdoor for crawling) from where the character stands. */
-	boolean place(BlockPos c, int slot, BlockState want) { return set(c, slot, want); }
+	boolean place(BlockPos c, int slot, BlockState want) { if (!set(c, slot, want)) return false; Gather.own(c); return true; }
 	/** A wall the character is touching: in the dark it is felt, and the crosshair draws its outline. Says only that something is there, not what. */
 	private boolean felt(BlockPos w) { return !j.level.getBlockState(w).getCollisionShape(j.level, w).isEmpty(); }
 	/** A torch on the wall at eye level, on the left going in: on the way home all of them are on the right. Otherwise on the other wall or on the floor beside. */
 	boolean torch(Direction going) {
 		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
-			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); Gather.ours.add(head.immutable()); torches++; return true; }
+			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); Gather.own(head); torches++; return true; }
 		}
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
-			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); Gather.ours.add(c.immutable()); torches++; return true; }
+			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); Gather.own(c); torches++; return true; }
 		}
 		return no("no place for a torch");
 	}
@@ -197,7 +197,7 @@ final class Pick {
 	boolean table(Direction going) {
 		for (Direction d : new Direction[]{going.getClockWise(), going.getCounterClockWise()}) {
 			BlockPos c = j.feet().relative(d); if (felt(c) && !cut(c)) continue; if (!j.level.getBlockState(c).isAir()) continue; if (leak(c) != null) { put(c); continue; }
-			int i = j.find(x -> x.is(Items.CRAFTING_TABLE)); if (i < 0) return no("no crafting table"); if (set(c, i, Blocks.CRAFTING_TABLE.defaultBlockState())) return true;
+			int i = j.find(x -> x.is(Items.CRAFTING_TABLE)); if (i < 0) return no("no crafting table"); if (set(c, i, Blocks.CRAFTING_TABLE.defaultBlockState())) { Gather.own(c); return true; }
 		}
 		return no("no place for a crafting table");
 	}
