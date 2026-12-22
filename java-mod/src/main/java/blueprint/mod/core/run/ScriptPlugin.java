@@ -180,11 +180,16 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 		int n = a.count(id);
 		return n >= target ? "ok" : "no: " + n + " of " + target + " in the bag" + (why == null || why.isBlank() ? "" : "; " + why);
 	}
+	/** What depositAll says when there was something to put away and no chest took any of it. */
+	public static final String STUCK = "deposit: nothing went in";
 	private static String store(WorkflowActions a, Step s) {
 		List<Position> to = new ArrayList<>();
 		if (s.at() != null) to.add(new Position(s.at()[0], s.at()[1], s.at()[2])); else for (ChestView c : a.store().chests()) to.add(c.at());
 		if (to.isEmpty()) return "no: the player has marked no supply chest";
-		if (s.what().equals("everything")) return "ok: " + a.depositAll(to.stream().map(p -> new int[]{p.x(), p.y(), p.z()}).toList(), Set.copyOf(s.more()));
+		if (s.what().equals("everything")) {
+			String put = a.depositAll(to.stream().map(p -> new int[]{p.x(), p.y(), p.z()}).toList(), Set.copyOf(s.more()));
+			return (put.startsWith(STUCK) ? "no: " : "ok: ") + put;
+		}
 		String why = "";
 		for (Position p : to) {
 			Result r = a.store().deposit(p, s.what());

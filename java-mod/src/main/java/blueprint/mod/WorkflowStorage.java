@@ -210,7 +210,7 @@ public final class WorkflowStorage {
 			stored.merge(id, moved, Integer::sum);
 			out.append(' ').append(id.replace("minecraft:", "")).append('x').append(moved);
 		}
-		return out.toString();
+		return out.toString().equals("deposit:") && j.supply.over(stays) ? blueprint.mod.core.run.ScriptPlugin.STUCK + ", the chests are full or out of reach" : out.toString();
 	}
 	/** So that a later craft does not need a trip to a chest first. */
 	private static boolean basic(ItemStack s) {
