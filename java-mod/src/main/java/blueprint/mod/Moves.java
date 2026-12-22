@@ -210,7 +210,7 @@ final class Moves {
 			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { int last = g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0; apply(last); if (last == Model.SNEAK) j.crouched(true, 2); else j.stopped(2); } return true; }
 			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) { double a = Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()); if (!j.pr().oldHands && n != null && n.how == k.how && Math.hypot(n.to.x() - s.x(), n.to.z() - s.z()) > 1.5) a += Math.clamp(net.minecraft.util.Mth.wrapDegrees(Printer.Job.yaw(n.to.x() - s.x(), n.to.z() - s.z()) - a), -25, 25); j.look(a, 18); } live = true; int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
 			j.say(g.kind == 'w' || k.from.kind == 'w' ? "swim" : len == 0 ? "climb" : (q & 15) == 0 ? "brake" : (q & Model.JUMP) != 0 ? "jump" : (q & Model.SNEAK) != 0 ? "crouch along" : (q & Model.SPRINT) != 0 ? "sprint" : "walk", (q & 15) == 0 && len > 0 ? "the model says it slides the rest" : "to " + g.cell.toShortString());
-			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if (q == 0 || q == Model.SNEAK) j.pr().track.slides(j.mc, q); if ((q & Model.JUMP) != 0 && s.ground()) { j.pr().track.promise(j.mc, "jump", q); j.pr().track.leaps(j.mc, "up", q, 99); }
+			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if ((q & Model.JUMP) != 0 && s.ground()) { j.pr().track.promise(j.mc, "jump", q); j.pr().track.leaps(j.mc, "up", q, 99); }
 			j.tick();
 		}
 		return false;

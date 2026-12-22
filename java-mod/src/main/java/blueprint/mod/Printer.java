@@ -657,7 +657,7 @@ public final class Printer {
 				Model.State lies = model.now().rest(0, p.getYRot(), p.onGround() ? Model.SLIDE : 14); double rx = guess ? v.x * slide : lies.x() - p.getX(), rz = guess ? v.z * slide : lies.z() - p.getZ(), ex = dx - rx, ez = dz - rz; boolean ground = p.onGround() && Math.abs(dy) < .6;
 				if (work == null && enough != null && enough.getAsBoolean()) { if (arrive < 2) halt(); return true; }
 				if (ground && last && work == null && arrive == 2 && d < .5 && !edge(stance)) return true;
-				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { track.slides(mc, 0); ok = true; break; }
+				if (ground && last && Math.hypot(ex, ez) < (work == null ? .2 : .24) && d < (work == null ? .4 : .6)) { ok = true; break; }
 				if (ground && !last && d < .35) { at++; spent = 0; continue; }
 				if (clear != at) { limit = 60 + (int) (8 * d); clear = at; sprintFrom = rhythm.sprintFrom(age); nearest = 99; hop = feel().gait() > 1 && d > (oldHands ? 8 : 5) && roomToHop(cell); }
 				double ux = d < .01 ? 0 : dx / d, uz = d < .01 ? 0 : dz / d, along = v.x * ux + v.z * uz, sx = v.x - along * ux, sz = v.z - along * uz; // steer against drifting sideways
@@ -680,7 +680,6 @@ public final class Printer {
       double wrong = Math.abs(Mth.wrapDegrees(a - toYaw)); if (!aiming || wrong > 12 || wrong > 1.5 && d * Math.sin(Math.toRadians(wrong)) > .12 || Math.abs(toPitch - b) > 8) look(a, b); }
 				}
 				boolean past = rx * ux + rz * uz >= d - .05, brake = last && !(work == null && arrive == 2 && !edge(stance)) && (Math.hypot(ex, ez) < .12 || past), coast = dy < .1 && (guess ? !p.onGround() && d < .45 : past && (!p.onGround() && last || !now.contains(BlockPos.containing(lies.x() + ux * .25, cell.getY(), lies.z() + uz * .25)))); double rel = 0;
-				if (brake) track.slides(mc, 0);
 				if (brake || coast || d < .03) halt(); else rel = steer(ux * .25 - sx, uz * .25 - sz, feel().gait() > 0 && (d > sprintFrom || !last && !oldHands && rest > sprintFrom + 1.5 && dy < .6 && bend(path, at) < 70)); // round a flat corner it keeps running
 				boolean up = dy > .6 && (guess || !p.onGround() || d < .8 || p.horizontalCollision && d < 1.2 || lands(model, floor, cell)), jump = up || hop && d > 2 && rel < 14 && (p.onGround() ? touch-- <= 0 && along > .12 && (guess ? d > 6.5 : d - leapt(model, ux, uz) > .4) : mc.options.keyJump.isDown() && d > 6.5); set(mc.options.keyJump, jump); if (jump && p.onGround()) touch = rhythm.touches(age);
 				if (last && d < .5 && Math.abs(dy) < .1 && (work == null && arrive == 0 || edge(stance))) hold(mc.options.keyShift);

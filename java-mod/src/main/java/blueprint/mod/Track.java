@@ -26,7 +26,7 @@ public final class Track {
 	/** The next tick may turn out otherwise than the model says, by our own doing (a meal begins or ends): it is not taken for a push. */
 	void unsure() { unsure = true; }
 	private boolean unsure;
-	void reset() { unsure = false; last = will = null; promises.clear(); slide = leap = null; knocked = false; }
+	void reset() { unsure = false; last = will = null; promises.clear(); leap = null; knocked = false; }
 
 	void before(Minecraft mc) {
 		Model.State s = Model.of(mc.player); outside = last == null ? 0 : Math.max(s.off(last), s.vOff(last)); if (outside > LIMIT) knock("from outside, " + round(outside) + " between two ticks");
@@ -41,21 +41,21 @@ public final class Track {
 		var m=mine(mc);m.fall=fall;return m.danger(Model.keys(mc));
 	}
 	void after(Minecraft mc) {
-		if (will == null) return; tick++; Model.State s = Model.of(mc.player); if (unsure) { unsure = false; promises.clear(); slide = leap = null; last = s; return; } double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
+		if (will == null) return; tick++; Model.State s = Model.of(mc.player); if (unsure) { unsure = false; promises.clear(); leap = null; last = s; return; } double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);
 		StringBuilder b = new StringBuilder(k).append('\t').append(round(s.speed() * 20)).append('\t').append(fine(p)).append('\t').append(fine(v)).append('\t').append(fine(outside)).append('\t');
 		if (knocked) promises.clear();
 		for (Iterator<Promise> it = promises.iterator(); it.hasNext(); ) { Promise q = it.next(); if (q.keys != null && q.due >= tick) { int w = q.keys[(int) (tick - q.due + q.in - 1)]; if (w != keys || (w & 15) != 0 && Math.abs(net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot() - q.yaw)) > .01) { it.remove(); voided++; continue; } } if (q.due > tick) continue; it.remove(); double e = s.off(q.will); add(q.kind + " " + q.in, e); b.append(q.kind).append(':').append(q.in).append(':').append(fine(e)).append(' '); if (e > LIMIT && large.size() < 80) large.add(q.kind + " " + q.in + " ahead off " + round(e) + " will " + q.will + " is " + s); }
 		row = b.toString(); if (p > LIMIT || v > LIMIT) { knock("not as predicted, " + round(p) + " blocks and " + round(v) + " per tick"); } if ((p > .01 || v > .01) && large.size() < 80) large.add("tick " + tick + " " + k + " keys " + keys + " yaw " + mc.player.getYRot() + " off " + fine(p) + " v " + fine(v) + " will " + will + " is " + s); last = s;
 		watch(mc, s);
 	}
-	/** A slide or a jump under way. x, z: where it began. will: where the model ends it. keys for the first "hold" ticks after the jump, then none. used: the factor in force when it was decided. */
+	/** A jump under way. x, z: where it began. will: where the model ends it. keys for the first "hold" ticks after the jump, then none. used: the factor in force when it was decided. */
 	private record Watch(String kind, String ground, double x, double z, Model.State will, long from, int keys, int hold, float yaw, double used) {
 		/** Blocks from the start towards the place the model named. */
 		double along(double tx, double tz) { double dx = will.x() - x, dz = will.z() - z, l = Math.hypot(dx, dz); return ((tx - x) * dx + (tz - z) * dz) / l; }
 		double length() { return along(will.x(), will.z()); }
 	}
 	private static final int HANDS = 15 | Model.JUMP;
-	private Watch slide, leap;
+	private Watch leap;
 	/** The ground under the feet, by the name the corrections know it by. */
 	private static String ground(Minecraft mc) {
 		var p = mc.player; var c = net.minecraft.core.BlockPos.containing(p.getX(), p.getY() + .01, p.getZ()); boolean water = p.isInWater();
@@ -63,16 +63,8 @@ public final class Track {
 		var on = mc.level.getBlockState(net.minecraft.core.BlockPos.containing(p.getX(), p.getY() - .500001, p.getZ())).getBlock(); // the block the game takes the grip from
 		return Corrections.ground(water, p.isCrouching(), on.getFriction(), on.getSpeedFactor(), p.getY() - Math.floor(p.getY()));
 	}
-	/** What experience makes of a slide ("stop") or jump ("up", "hop", "gap") that the model says carries this far from here: 1 while nothing is known. */
+	/** What experience makes of a jump ("up", "hop", "gap") that the model says carries this far from here: 1 while nothing is known. */
 	double longer(Minecraft mc, String kind, double dx, double dz) { return Mind.moves.factor(kind, ground(mc), Math.hypot(dx, dz)); }
-	/** The movement keys are let go this tick (keys: crouch or none): remembers where the model says it comes to rest. */
-	void slides(Minecraft mc, int keys) {
-		if (slide != null || !mc.player.onGround()) return;
-		Model.State s = Model.of(mc.player), to = mine(mc).now().rest(keys, mc.player.getYRot(), Model.SLIDE);
-		double dx = to.x() - s.x(), dz = to.z() - s.z();
-		if (Math.hypot(dx, dz) < Corrections.SHORT || !to.ground()) return;
-		slide = new Watch("stop", ground(mc), s.x(), s.z(), to, tick, 0, 0, 0, 1); // braking goes by the model alone
-	}
 	/** It jumps this tick: these keys are held for "hold" ticks more, then none. Remembers where the model lands. */
 	void leaps(Minecraft mc, String kind, int keys, int hold) {
 		if (!mc.player.onGround()) return;
@@ -84,12 +76,7 @@ public final class Track {
 	}
 	/** Compares what is under way with where it ends. Other keys, a push, a wall or water: that says nothing about the model. */
 	private void watch(Minecraft mc, Model.State s) {
-		if (knocked || s.water() || s.climb() || s.bumped()) { slide = leap = null; return; }
-		if (slide != null) {
-			Watch w = slide;
-			if ((keys & HANDS) != 0 || tick - w.from > 80 || Math.abs(s.y() - w.will.y()) > .1) slide = null;
-			else if (s.ground() && s.speed() < .003) { slide = null; Mind.moves.add(w.kind, w.ground, w.length(), w.along(s.x(), s.z()), w.used); }
-		}
+		if (knocked || s.water() || s.climb() || s.bumped()) { leap = null; return; }
 		if (leap != null) {
 			Watch w = leap; int n = (int) (tick - w.from), want = n <= w.hold + 1 ? w.keys : 0, held = 15 | Model.SNEAK; // the first tick is the jump itself; sprinting goes on without its key
 			if ((keys & held) != (want & held) || want != 0 && Math.abs(net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot() - w.yaw)) > 3 || n > 60) leap = null;
