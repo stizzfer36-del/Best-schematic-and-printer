@@ -15,6 +15,7 @@ public final class ScriptTest {
 		loops();
 		waits();
 		resume();
+		full();
 		done(ScriptTest.class);
 	}
 
@@ -199,6 +200,14 @@ public final class ScriptTest {
 		same(End.STOPPED, r.end(), "too late");
 	}
 
+	/** "store everything" is done only when a chest took something, or when there was nothing to put away. */
+	private static void full() {
+		Script.Step put = Script.parse(steps("{\"store\":\"everything\",\"into\":[1,2,3]}")).block(0).getFirst();
+		for (String said : List.of("deposit:", "deposit: dirtx64", ScriptPlugin.STUCK + ", the chests are full or out of reach")) {
+			var a = (blueprint.mod.api.WorkflowActions) java.lang.reflect.Proxy.newProxyInstance(ScriptTest.class.getClassLoader(), new Class<?>[]{blueprint.mod.api.WorkflowActions.class}, (p, m, x) -> m.getName().equals("depositAll") ? said : null);
+			that(ScriptPlugin.store(a, put).startsWith(said.startsWith(ScriptPlugin.STUCK) ? "no: " : "ok: "), said);
+		}
+	}
 	private static void resume() {
 		String text = steps("{\"eat\":true},{\"repeat\":3,\"steps\":[{\"if\":\"count dirt >= 0\",\"then\":[{\"gather\":\"dirt\",\"count\":50}]}]},{\"rest\":true}");
 		Fake whole = new Fake();

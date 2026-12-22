@@ -182,7 +182,7 @@ public final class ScriptPlugin implements WorkflowPlugin, Hands {
 	}
 	/** What depositAll says when there was something to put away and no chest took any of it. */
 	public static final String STUCK = "deposit: nothing went in";
-	private static String store(WorkflowActions a, Step s) {
+	static String store(WorkflowActions a, Step s) {
 		List<Position> to = new ArrayList<>();
 		if (s.at() != null) to.add(new Position(s.at()[0], s.at()[1], s.at()[2])); else for (ChestView c : a.store().chests()) to.add(c.at());
 		if (to.isEmpty()) return "no: the player has marked no supply chest";
