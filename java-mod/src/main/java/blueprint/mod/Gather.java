@@ -895,18 +895,19 @@ final class Gather {
 			j.shortOf=null;j.shortBy=0;return true;}
 		finally{busy=false;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
 	}
-	/** What it has gone under ground for in this run. */ private final Set<Item> dugFor=new HashSet<>();
-	/** None of it in the open: stone from a stair of its own, ore from a trip of the miner. Once for each kind. */
+	/** What it went under ground for in vain, and when: not asked again for five minutes. */ private final Map<Item,Long> dugFor=new HashMap<>();
+	/** What obtain() is after now, and how many of it there should be. */ private Item sought;private int soughtFor;
+	/** None of it in the open: stone from a stair of its own, ore from a trip of the miner. After a trip that brought nothing not again for a while. */
 	boolean under(Item need){
-		if(j.miner.on||settling||ready()||!j.mc.player.onGround()||dugFor.contains(need))return false;
+		if(j.miner.on||settling||ready()||!j.mc.player.onGround()||j.age-dugFor.getOrDefault(need,-9999L)<6000)return false;
 		boolean asked=Tasks.active!=null&&Tasks.active.item==need;
-		if(need==Items.COBBLESTONE){if(j.miner.pick.tool(Blocks.STONE.defaultBlockState())<0||occupied(j.feet()))return false;dugFor.add(need);return stair(need,0,20);}
+		if(need==Items.COBBLESTONE){if(j.miner.pick.tool(Blocks.STONE.defaultBlockState())<0||occupied(j.feet()))return false;boolean found=stair(need,0,20);if(!found)dugFor.put(need,j.age);return found;}
 		if(!asked&&need!=Items.RAW_IRON)return false; // nobody goes to the bottom of the world unasked
 		Ore ore=null;for(Ore o:Ore.values())if(o.drop==need)ore=o;
 		if(ore==null||j.miner.pick.tool(ore.blocks.iterator().next().defaultBlockState())<0)return false;
-		int had=j.count(need),n=asked?Math.clamp(Tasks.active.goal-had,1,64):12;
+		int had=j.count(need),n=Math.clamp(asked?Tasks.active.goal-had:sought==need?Math.max(12,soughtFor-had):12,1,64);
 		boolean was=busy;busy=true;var home=j.home;var seen=Planner.seen;Planner.seen=j.sight::knows;Ore t=Miner.target;int a=Miner.amount;boolean back=Miner.back;
-		try{Miner.back=true;j.say("go mining",ore.key()+": none in the open here");j.say("back from mining",j.miner.runFor(ore,n));boolean got=j.count(need)>had;if(!got||!asked)dugFor.add(need);return got;} // what was asked for: trip after trip as long as they bring some
+		try{Miner.back=true;j.say("go mining",ore.key()+": none in the open here");j.say("back from mining",j.miner.runFor(ore,n));boolean got=j.count(need)>had;if(!got)dugFor.put(need,j.age);return got;} // trip after trip as long as they bring some
 		finally{busy=was;j.home=home;if(!j.dead)Planner.seen=seen;Miner.target=t;Miner.amount=a;Miner.back=back;}
 	}
 	/** The steps of its own stairs: they stay, or there is no way up. */ private final Set<BlockPos> steps=new HashSet<>();
@@ -1458,6 +1459,7 @@ final class Gather {
 		if(j.count(need)>=amount)return true;
 		if(need==Items.WATER_BUCKET)return j.refill()&&j.count(need)>=amount;
 		for(int pass=0;pass<4;pass++){
+			sought=need;soughtFor=amount;
 			String why=turnBack(j.home,need,15);
 			if(why!=null&&!settle(j.home,need,why)){j.say("not gathered",BuiltInRegistries.ITEM.getKey(need).getPath()+": "+why);break;} // what the bag holds may still be made into it
 			int before=j.count(need);
