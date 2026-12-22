@@ -919,6 +919,10 @@ public final class Printer {
 				Map<Item, long[]> use = new HashMap<>(); want.forEach((p, s) -> { if (level.getBlockState(p).getBlock() != s.getBlock() && !sent.containsKey(p)) { long[] u = use.computeIfAbsent(Steps.item(s), k -> new long[]{999, 0}); if (p.getY() < u[0]) { u[0] = p.getY(); u[1] = 0; } if (p.getY() == u[0]) u[1]++; } });
 				long worst = Long.MIN_VALUE; for (int i = 0; i < 9; i++) { Item h = inv.getItem(i).getItem(); long[] u = use.get(h); long v = u == null ? h == HELPER.asItem() ? 1L << 30 : 1L << 40 : (u[0] + 2048) * 100000 - Math.min(u[1], 99999); if (v > worst) { worst = v; to = i; } }
 			}
+			if (mc.player.isCreative()) { // the bag key opens another screen there: the two stacks change places the way that screen does it
+				final int a = from, b = to; input(); later(() -> { if (!mc.player.isCreative()) return; ItemStack up = inv.getItem(a).copy(), down = inv.getItem(b).copy(); for (int k : new int[]{a, b}) { ItemStack s = k == b ? up : down; mc.player.inventoryMenu.getSlot(place(k)).setByPlayer(s); mc.gameMode.handleCreativeModeItemAdd(s, place(k)); } mc.player.inventoryMenu.broadcastChanges(); });
+				until(() -> inv.getItem(b).is(it), 10); return inv.getItem(b).is(it) ? b : -1;
+			}
 			say("backpack", "fetch " + new ItemStack(it).getHoverName().getString()); releaseAll(); inventory = true; click(mc.options.keyInventory);
 			for (int i = 0; i < 20 && !(mc.gui.screen() instanceof InventoryScreen); i++) tick();
 			if (!(mc.gui.screen() instanceof InventoryScreen)) { inventory = false; return -1; }
