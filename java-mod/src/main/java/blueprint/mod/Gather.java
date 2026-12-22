@@ -46,18 +46,14 @@ final class Gather {
  }
 	final Set<BlockPos> failed=new HashSet<>();
 	final Set<BlockPos> patched=new HashSet<>();
-	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE,Items.REDSTONE_ORE,Items.DEEPSLATE_REDSTONE_ORE,Items.NETHER_QUARTZ_ORE,Items.OBSIDIAN,Items.GLOWSTONE,Items.BLACKSTONE);
+	static final Set<Item> stone=Set.of(Items.STONE,Items.COBBLESTONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.DEEPSLATE,Items.COBBLED_DEEPSLATE,Items.SANDSTONE,Items.NETHERRACK,Items.TUFF,Items.CALCITE,Items.COAL_ORE,Items.IRON_ORE,Items.COPPER_ORE,Items.DIAMOND_ORE,Items.DEEPSLATE_DIAMOND_ORE,Items.DEEPSLATE_IRON_ORE,Items.DEEPSLATE_COAL_ORE,Items.REDSTONE_ORE,Items.DEEPSLATE_REDSTONE_ORE,Items.DEEPSLATE_COPPER_ORE,Items.GOLD_ORE,Items.DEEPSLATE_GOLD_ORE,Items.LAPIS_ORE,Items.DEEPSLATE_LAPIS_ORE,Items.EMERALD_ORE,Items.DEEPSLATE_EMERALD_ORE,Items.NETHER_QUARTZ_ORE,Items.OBSIDIAN,Items.GLOWSTONE,Items.BLACKSTONE);
 	static final Set<Item> soil=Set.of(Items.DIRT,Items.GRASS_BLOCK,Items.COARSE_DIRT,Items.GRAVEL,Items.SAND,Items.RED_SAND,Items.CLAY,Items.MUD,Items.SOUL_SAND,Items.SOUL_SOIL);
 	static Item drop(BlockState s){
+		Ore ore=Ore.of(s);if(ore!=null&&!s.is(Blocks.RAW_IRON_BLOCK)&&!s.is(Blocks.RAW_COPPER_BLOCK))return ore.drop; // one list of ores: gold, lapis, emerald and deepslate copper were missing here
 		if(s.is(Blocks.SHORT_GRASS)||s.is(Blocks.TALL_GRASS))return Items.WHEAT_SEEDS;
 		if(s.is(Blocks.STONE))return Items.COBBLESTONE;
 		if(s.is(Blocks.GRASS_BLOCK))return Items.DIRT;
 		if(s.is(Blocks.DEEPSLATE))return Items.COBBLED_DEEPSLATE;
-		if(s.is(Blocks.DIAMOND_ORE)||s.is(Blocks.DEEPSLATE_DIAMOND_ORE))return Items.DIAMOND;
-		if(s.is(Blocks.COAL_ORE)||s.is(Blocks.DEEPSLATE_COAL_ORE))return Items.COAL;
-		if(s.is(Blocks.IRON_ORE)||s.is(Blocks.DEEPSLATE_IRON_ORE))return Items.RAW_IRON;
-		if(s.is(Blocks.COPPER_ORE))return Items.RAW_COPPER;
-		if(s.is(Blocks.REDSTONE_ORE)||s.is(Blocks.DEEPSLATE_REDSTONE_ORE))return Items.REDSTONE;
 		if(s.is(Blocks.NETHER_QUARTZ_ORE))return Items.QUARTZ;
 		if(s.is(Blocks.GLOWSTONE))return Items.GLOWSTONE_DUST;
 		if(s.is(Blocks.CLAY))return Items.CLAY_BALL;
