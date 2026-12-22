@@ -389,14 +389,12 @@ final class Miner {
 	}
 	int light(BlockPos p) { return Math.max(j.level.getBrightness(LightLayer.BLOCK, p), j.level.getBrightness(LightLayer.SKY, p) - (j.level.isDarkOutside() ? 11 : 0)); }
 	private Direction heading = Direction.NORTH;
-	/** No torches: he does not want them placed, and the trip does not need them (Sight sees a few blocks round the eyes in the dark). */
-	void light() { }
 	/** Every few ticks while it mines. Switched to fighting, the Printer's own defence does this. */
 	void watch() {
 		if (j.mc.player == null) return; perils.tick(); if (perils.acting()) return; onWay.tick(); stroll(); pace(); Recall.survey(j); if (j.age % 5 == 0) glimpse();
 		if (on && !handling && !j.inventory && j.mc.gui.screen() == null && !j.mc.player.onGround() && !j.mc.player.isInWater() && !j.mc.player.onClimbable() && j.mc.player.fallDistance > 4 && j.count(Items.WATER_BUCKET) > 0) throw new Falling();
 		if (on && j.mc.player.onGround()) step();
-		if (on && !handling && !homing0()) { BlockPos f = j.feet(); for (BlockPos c : List.of(f, f.above())) for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.lava(q) || s.lava(c)) throw new Hot(s.lava(c) ? c : q); } }
+		if (on && !handling) { BlockPos f = j.feet(); for (BlockPos c : List.of(f, f.above())) for (Direction d : Direction.values()) { BlockPos q = c.relative(d); if (s.lava(q) || s.lava(c)) throw new Hot(s.lava(c) ? c : q); } }
 		if (!on || handling || j.age % 4 != 0 || j.inventory || j.mc.gui.screen() != null || !j.mc.player.onGround()) return; var p = j.mc.player; if (p.isOnFire() && p.isInLava()) throw new Printer.Halt("in lava");
 		if (BlueprintMod.care.fighting()) return; Mob near = null; for (Mob m : j.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12), m -> m instanceof Enemy && m.isAlive() && !m.getType().toShortString().equals("enderman"))) { double d = m.distanceTo(p); if (!m.hasLineOfSight(p) || d > 5 && !Sight.onScreen(j.mc, m.getEyePosition().subtract(p.getEyePosition()))) continue; if (near == null || d < near.distanceTo(p)) near = m; }
 		if (near != null) throw new Alarm(near);
@@ -443,7 +441,6 @@ final class Miner {
 	private boolean narrow(BlockPos c) { int open = 0; for (Direction d : Direction.Plane.HORIZONTAL) if (j.level.getBlockState(c.relative(d)).getCollisionShape(j.level, c.relative(d)).isEmpty()) open++; return open <= 2 && !j.level.getBlockState(c.above(2)).getCollisionShape(j.level, c.above(2)).isEmpty(); }
 	/** Work that goes on after a mob was shut out. */
 	private boolean calmly(BooleanSupplier work) { for (int n = 0; n < 6; n++) try { return work.getAsBoolean(); } catch (Alarm a) { handle(a); } catch (Hot h) { cool(h.at); } catch (Falling f) { clutch(); } return false; }
-	private boolean homing0() { return false; }
 	/** Lava that had to be shut out lately, and when. */ private final Map<BlockPos, Long> plugged = new LinkedHashMap<>();
 	void hot(BlockPos at) { if (!j.pr().oldHands) plugged.put(at.immutable(), j.age); }
 	/** The third time close together within half a minute: a lake lies along here, and the next block may let it in over the head. Nobody tunnels along that: all of it is kept away from. */
@@ -472,8 +469,8 @@ final class Miner {
 			if (lake()) return false;
 			BlockPos me = j.feet(); int at = path.indexOf(me); if (at < 0) return off("off the way at " + me.toShortString()); i = at; if (i == path.size() - 1) break; int k = i; while (k + 1 < path.size() && k - i < 20 && shaft.walks(path.get(k), path.get(k + 1))) k++;
 			int from = i; if (k > i && straight(path, i, k)) i = k; // on the level it goes on digging from here, and the feet come after by themselves
-			else if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k), next(path, k)); BlockPos begun = onWay.held(); if (begun != null) finishCut(begun); step(); if (!ok) return false; i = k; if (!homing || light(j.feet().above()) <= 1) light(); chores(); continue; }
-			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 3; light();
+			else if (k > i) { heading = Shaft.way(path.get(k - 1), path.get(k)); boolean ok = walk(path.get(k), next(path, k)); BlockPos begun = onWay.held(); if (begun != null) finishCut(begun); step(); if (!ok) return false; i = k; chores(); continue; }
+			Direction d = Shaft.way(path.get(i), path.get(i + 1)); heading = d; int dy = path.get(i + 1).getY() - path.get(i).getY(), far = 1, most = dy == 0 ? 4 : 3;
 			while (far < most && i + far + 1 < path.size() && Shaft.way(path.get(i + far), path.get(i + far + 1)) == d && path.get(i + far + 1).getY() - path.get(i + far).getY() == dy) far++;
 			LinkedHashSet<BlockPos> need = new LinkedHashSet<>(); for (int m = i; m < i + far; m++) { need.addAll(Shaft.cells(path.get(m), path.get(m + 1))); if (m + 2 < path.size() && path.get(m + 2).getY() > path.get(m + 1).getY()) need.add(path.get(m + 1).above(2)); }
 			lane = dy == 0 && !homing && !j.pr().oldHands ? List.copyOf(path.subList(from, i + far + 1)) : null; try { if (!clear(need, Shaft.cells(path.get(i), path.get(i + 1)))) return false; } finally { lane = null; if (!j.dead) j.halt(); } if (from != i) chores(); BlockPos b = path.get(i + 1);
@@ -1039,7 +1036,7 @@ final class Miner {
 	boolean cave() {
 		BlockPos in = j.feet(); long until = j.age + 12000; j.say("look through the cave", "from " + in.toShortString()); boolean ok = true;
 		try { for (int n = 0; n < 400 && j.age < until; n++) {
-			chores(); light(); around(); veins(); if (sculk()) { ok = false; break; } BlockPos me = j.feet(); for (BlockPos c : BlockPos.betweenClosed(me.offset(-1, -1, -1), me.offset(1, 1, 1))) spent.add(c.immutable());
+			chores(); around(); veins(); if (sculk()) { ok = false; break; } BlockPos me = j.feet(); for (BlockPos c : BlockPos.betweenClosed(me.offset(-1, -1, -1), me.offset(1, 1, 1))) spent.add(c.immutable());
 			List<BlockPos> way = shaft.find(me, this::edge, c -> 0, true, 12000, 600); if (way == null) break; explored++; if (way.size() > 1 && !follow(way)) spent.add(way.getLast());
 		} } catch (Alarm a) { ok = false; leave(in, a); } catch (Hot h) { ok = false; cool(h.at); } catch (Falling f) { ok = false; clutch(); }
 		if (!j.feet().equals(in)) go(in); return ok;
