@@ -1378,27 +1378,6 @@ final class Gather {
 		}
 		m.replaceAll((i,n)->Math.min(64,n));m.entrySet().removeIf(e->e.getValue()<=j.count(e.getKey())||Ready.trip(e.getKey(),j)!=Ready.Trip.SURFACE);return m;
 	}
-	/**
-	 * Does what a recorded pattern does (Patterns), from this block on in this direction: breaks the same cells relative to each other, each only when it passes the usual checks and is wild ground or inside the marked box.
-	 * Returns how many came out. Rows of placed blocks are built through Demonstration.export and the Printer.
-	 */
-	int replay(Patterns.Pattern pattern,BlockPos first,Direction way,int times){
-		if(pattern.kind()!=Trace.Kind.BREAK||way.getStepY()!=0)return 0;
-		boolean was=busy;busy=true;int n=0;
-		try{
-			List<BlockPos> cells=Patterns.apply(pattern,Recall.cell(first),way.getStepX(),way.getStepZ(),Math.clamp(times,1,64)).stream().map(Recall::pos).toList();
-			for(BlockPos p:cells){
-				if(!j.level.hasChunkAt(p)||j.level.getBlockState(p).isAir())continue;
-				if(ready()?!insideMarked(p):made(p)||j.level.getBlockState(p).is(BlockTags.LOGS)&&!j.survival.tree(p))break;
-				if(!safe(p)||turnBack(home(),null,10)!=null)break;
-				var stand=Patterns.stand(pattern,Recall.cell(p),way.getStepX(),way.getStepZ()); // where he stood for it, when it is a good place here too
-				if(stand!=null&&Planner.line(j.level,j.mc.player,p,j.feet(),j.mc.player.getEyePosition())==null){BlockPos s=Recall.pos(stand);var f=Planner.flood(j.level,j.feet(),j.feet(),12,null,1,j::breathe);if(f.contains(s))walk(s,f);}
-				if(!dig(p,ready())&&!(approach(p)&&dig(p,ready())))break;
-				n++;
-			}
-			return n;
-		}finally{busy=was;}
-	}
 	private static Item item(String name){
 		for(Item i:BuiltInRegistries.ITEM)if(BuiltInRegistries.ITEM.getKey(i).toString().equals("minecraft:"+name))return i;
 		return null;
