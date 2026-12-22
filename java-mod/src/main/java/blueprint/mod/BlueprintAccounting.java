@@ -36,8 +36,12 @@ public final class BlueprintAccounting {
 			int have = bag.getOrDefault(e.getKey(), 0) + stored.getOrDefault(e.getKey(), 0);
 			int miss = e.getValue() - have; if (miss > 0) m.put(e.getKey(), miss);
 		}
+		for (String tool : List.of("_hoe", "_shovel")) if (m.containsKey("minecraft:iron" + tool) && (holds(bag, tool) || holds(stored, tool))) m.remove("minecraft:iron" + tool); // any will do
 		return m;
 	}
+	private static boolean holds(Map<String, Integer> l, String tool) { for (var e : l.entrySet()) if (e.getValue() > 0 && e.getKey().endsWith(tool)) return true; return false; }
+	/** Does this stack serve for the needed item? For ground that is worked with a tool any hoe or shovel does. */
+	static boolean serves(ItemStack s, Item need) { return s.is(need) || need == Items.IRON_HOE && s.is(net.minecraft.tags.ItemTags.HOES) || need == Items.IRON_SHOVEL && s.is(net.minecraft.tags.ItemTags.SHOVELS); }
 
 	/** The same, where an empty bucket that nothing else asks for counts as a water bucket: it is filled at the pool. */
 	public static Map<String, Integer> deficitsWithBuckets(Map<String, Integer> need, Map<String, Integer> bag, Map<String, Integer> stored) {

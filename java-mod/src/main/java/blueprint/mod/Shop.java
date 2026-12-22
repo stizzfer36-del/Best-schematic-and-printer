@@ -169,7 +169,7 @@ public final class Shop {
 	/** What is missing for the visible part of the blueprint, less what he carries. */
 	private List<Shopper.Wish> missing() {
 		Map<String, Integer> way = outstanding(); if (pretend != null) return pretend.stream().map(x -> new Shopper.Wish(x.id(), x.name(), x.need() - way.getOrDefault(x.id(), 0))).filter(x -> x.need() > 0).toList();
-		Minecraft mc = Minecraft.getInstance(); List<Shopper.Wish> l = new ArrayList<>(); BlueprintMod.placement.materials(mc.level).forEach((i, n) -> { int have = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount(); String id = BuiltInRegistries.ITEM.getKey(i).toString(); have += way.getOrDefault(id, 0); if (n > have && i != Items.WATER_BUCKET) l.add(new Shopper.Wish(id, new ItemStack(i).getHoverName().getString(), n - have)); }); return l;
+		Minecraft mc = Minecraft.getInstance(); List<Shopper.Wish> l = new ArrayList<>(); BlueprintMod.placement.materials(mc.level).forEach((i, n) -> { int have = 0; for (ItemStack s : mc.player.getInventory().getNonEquipmentItems()) if (BlueprintAccounting.serves(s, i)) have += s.getCount(); String id = BuiltInRegistries.ITEM.getKey(i).toString(); have += way.getOrDefault(id, 0); if (n > have && i != Items.WATER_BUCKET) l.add(new Shopper.Wish(id, new ItemStack(i).getHoverName().getString(), n - have)); }); return l;
 	}
 	/** Looks what is for sale. Costs nothing. */
 	public boolean find() { return errand(false); }

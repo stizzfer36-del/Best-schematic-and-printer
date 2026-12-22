@@ -121,8 +121,10 @@ public final class Ghost {
 		p.checked = true; p.dirty = true; changes++; Arrays.fill(p.count, 0); Arrays.fill(p.missing, 0); p.need.clear(); byte[] a = p.diff;
 		for (int k = 0; k < p.n; k++) {
 			int i = p.cells[k], y = i >> 8; BlockState w = p.want[i]; Placement.Diff d = DIFFS[a[i]]; if (w.isAir() && d == Placement.Diff.CORRECT) continue; p.count[d.ordinal()]++; if (w.isAir()) continue;
-			if (d == Placement.Diff.MISSING || d == Placement.Diff.WRONG) { p.missing[y]++; Item it = w.getBlock().asItem(); if (it != Items.AIR && !Placement.secondHalf(w)) p.need.computeIfAbsent(it, q -> new int[16])[y] += Placement.count(w); }
-			if (Steps.wet(w) && d != Placement.Diff.CORRECT && d != Placement.Diff.UNVERIFIED && !(sec != null && Steps.wet(sec.getBlockState(i & 15, y, i >> 4 & 15)))) p.need.computeIfAbsent(Items.WATER_BUCKET, q -> new int[16])[y]++;
+			if (d == Placement.Diff.MISSING || d == Placement.Diff.WRONG) p.missing[y]++;
+			if (d == Placement.Diff.CORRECT || d == Placement.Diff.UNVERIFIED) continue;
+			Map<Item, Integer> one = new HashMap<>(4); Tally.count(one, sec == null ? AIR : sec.getBlockState(i & 15, y, i >> 4 & 15), w); // the same count as everywhere else
+			one.forEach((it, c) -> { if (it != Items.IRON_HOE && it != Items.IRON_SHOVEL) p.need.computeIfAbsent(it, q -> new int[16])[y] += c; });
 		}
 	}
 	private static Placement.Diff compare(BlockState s, BlockState want) { return s == want ? Placement.Diff.CORRECT : want.isAir() ? s.isAir() ? Placement.Diff.CORRECT : Placement.Diff.EXTRA : Placement.diff(s, want); }

@@ -185,7 +185,7 @@ public final class MenuScreen extends McScreen {
 	private void materials() {
 		List<String> l = new ArrayList<>(); pictures.clear();
 		placement.materials(minecraft.level).forEach((i, n) -> {
-			int have = 0; for (ItemStack s : minecraft.player.getInventory().getNonEquipmentItems()) if (s.is(i)) have += s.getCount();
+			int have = 0; for (ItemStack s : minecraft.player.getInventory().getNonEquipmentItems()) if (BlueprintAccounting.serves(s, i)) have += s.getCount();
 			l.add((have >= n ? "  " : "! ") + new ItemStack(i).getHoverName().getString() + ": " + have + " / " + n); pictures.put(l.getLast(), new ItemStack(i));
 		});
 		if (l.isEmpty()) l.add("Nothing left to place");

@@ -89,12 +89,7 @@ public final class Placement {
 
     Map<Item, Integer> materials(Level l, java.util.function.Function<BlockPos, BlockState> current) {
 		Map<Item, Integer> m = new LinkedHashMap<>();
-		visible.forEach((p, s) -> { if (secondHalf(s) || buildable(s) == null || (l.hasChunkAt(p) ? diff(current.apply(p), s) : Diff.UNVERIFIED) == Diff.CORRECT || (l.hasChunkAt(p) ? diff(current.apply(p), s) : Diff.UNVERIFIED) == Diff.STATE && lacking(current.apply(p), s) == 0) return; Item i = Steps.till(current.apply(p), s) ? Items.AIR : Steps.item(s); if (i != Items.AIR) m.merge(i, Math.max(1, lacking(current.apply(p), s)), Integer::sum); });
-		int wet = 0; for (var e : visible.entrySet()) if (Steps.wet(e.getValue()) && !Steps.wet(current.apply(e.getKey()))) wet++;
-		for (var e : visible.entrySet()) if (Steps.source(e.getValue()) && !Steps.source(current.apply(e.getKey()))) if (e.getValue().is(Blocks.WATER)) wet++; else m.merge(Steps.bucket(e.getValue()), 1, Integer::sum);
-		if (visible.values().stream().anyMatch(s -> s.is(Blocks.FARMLAND))) m.merge(Items.IRON_HOE, 1, Integer::sum); if (visible.values().stream().anyMatch(s -> s.is(Blocks.DIRT_PATH))) m.merge(Items.IRON_SHOVEL, 1, Integer::sum); // any hoe or shovel will do
-		for (var e : visible.entrySet()) if (Steps.filled(e.getValue()) && !Placement.done(current.apply(e.getKey()), e.getValue())) if (e.getValue().is(Blocks.WATER_CAULDRON)) wet++; else m.merge(Steps.fillBucket(e.getValue()), 1, Integer::sum); // the full bucket for each cauldron
-		if (wet > 0) m.merge(Items.WATER_BUCKET, wet, Integer::sum); // fills, not buckets: the same buckets go back and forth to a pool
+		visible.forEach((p, s) -> Tally.count(m, l.hasChunkAt(p) ? current.apply(p) : Blocks.AIR.defaultBlockState(), s)); // out of sight counts as missing. Water: fills, not buckets, the same buckets go back and forth to a pool
 		return m;
 	}
 }
