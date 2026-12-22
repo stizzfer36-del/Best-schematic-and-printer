@@ -60,7 +60,7 @@ final class Talk {
 		if (now != null && now.until == 0) quiet(mc);
 		if (ticks % (now != null && now.until == 0 ? 5 : 10) == 0) shoot(mc, false);
 	}
-	/** At the start of a tick, before the feet move: the press that begins a talk is no jump either. */
+	/** At the start of a tick, before the feet move: the press that begins a talk is no jump either. Before the Printer plans its step too, or it counts on a jump that never comes and stops as "knocked off course". */
 	static void hush(Minecraft mc) { if (site != null && mc.player != null && (now != null && now.until == 0 || mc.gui.screen() == null && busy() && listening()) && mc.isWindowActive() && key.getAsBoolean()) quiet(mc); }
 	/** Space belongs to the talk now: no jump, unless the mod itself jumps. */
 	private static void quiet(Minecraft mc) { if (!printer.holds(mc.options.keyJump)) { mc.options.keyJump.setDown(false); while (mc.options.keyJump.consumeClick()) { } } }

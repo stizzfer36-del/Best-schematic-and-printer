@@ -70,7 +70,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			if (quarry) { quarry = false; if (mc.gui.screen() == null) printer.quarry(); } if (excavate) { excavate = false; if (mc.gui.screen() == null) printer.excavate(); } if (begin) { begin = false; if (mc.gui.screen() == null && !busy()) printer.start(placement); }
             if (workflowStart) { workflowStart=false; if(mc.gui.screen()==null)WorkflowPlugins.startOrResume(); } if (watch) { watch = false; if (mc.gui.screen() == null) printer.guard(); }
 			if(!permission.allowed() && (WorkflowPlugins.active() || MarketActions.busy() || Tasks.running))stopAll("permission revoked");
-            Mind.tick(); Senses.tick(mc); LostGear.tick(mc); WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); printer.tick(mc, true); Talk.hush(mc);
+            Mind.tick(); Senses.tick(mc); LostGear.tick(mc); WorkflowPlugins.tick(mc); MarketActions.tick(mc); Tasks.tick(mc); Heard.answered(); Talk.hush(mc); printer.tick(mc, true); Talk.hush(mc);
 			ghost.tick(mc, mc.player == null ? null : placement); panel.tick(mc);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { Heard.sent(mc); printer.tick(mc, false); Talk.tick(mc); Market.tick(mc); CommandInbox.tick(mc); });

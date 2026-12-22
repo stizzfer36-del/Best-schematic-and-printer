@@ -1,5 +1,9 @@
 # Versions
 
+## 0.9.7 (2026-12-22) for Minecraft 26.4.1
+
+- Holding Space to talk no longer stops the work. The Printer took the held key for a jump of its own.
+
 ## 0.9.6 (2026-12-21) for Minecraft 26.4.1
 
 From what went wrong in the owner's first session with 0.9.0.
