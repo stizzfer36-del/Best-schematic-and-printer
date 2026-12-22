@@ -1019,7 +1019,9 @@ public final class Printer {
 			if (free < 0) for (var e : taken.entrySet()) if (e.getKey() < 9 && e.getValue() != i && !(e.getValue() == HELPER.asItem() && i != HELPER.asItem() && count(HELPER.asItem()) < 16) && l.get(e.getKey()).is(e.getValue())) { free = e.getKey(); break; }
 			if (free < 0) for (int k = 8; k >= 0 && free < 0; k--) if (!l.get(k).is(HELPER.asItem()) && l.get(k).getItem() != i && !(l.get(k).getItem() instanceof net.minecraft.world.item.BucketItem)) free = k;
 			if (free < 0) { pr().problems.add("the hotbar is full: empty one slot"); return false; }
-			int at = free, had = count(i); later(() -> { if (!mc.player.isCreative()) return; ItemStack s = new ItemStack(i, new ItemStack(i).getMaxStackSize()); mc.player.inventoryMenu.getSlot(place(at)).setByPlayer(s); mc.gameMode.handleCreativeModeItemAdd(s, place(at)); mc.player.inventoryMenu.broadcastChanges(); });
+			int at = free, had = count(i), empty = -1; if (!l.get(at).isEmpty() && !l.get(at).is(taken.get(at) == null ? Items.AIR : taken.get(at))) for (int k = 9; k < 36 && empty < 0; k++) if (l.get(k).isEmpty()) empty = k;
+			final int aside = empty; // what the player had there goes into the bag while there is room, as a pick in Creative does it
+			later(() -> { if (!mc.player.isCreative()) return; if (aside >= 0) { ItemStack was = mc.player.getInventory().getItem(at).copy(); mc.player.inventoryMenu.getSlot(place(aside)).setByPlayer(was); mc.gameMode.handleCreativeModeItemAdd(was, place(aside)); } ItemStack s = new ItemStack(i, new ItemStack(i).getMaxStackSize()); mc.player.inventoryMenu.getSlot(place(at)).setByPlayer(s); mc.gameMode.handleCreativeModeItemAdd(s, place(at)); mc.player.inventoryMenu.broadcastChanges(); });
 			countChanged(i, had, 10); taken.remove(at); taken.put(at, i); say("take", new ItemStack(i).getHoverName().getString() + " from the creative inventory"); return count(i) > 0;
 		}
 		/** As with the swap-hands key over the totem: what was in that hand goes where the totem came from. */
