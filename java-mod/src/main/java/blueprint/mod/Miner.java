@@ -833,7 +833,7 @@ final class Miner {
 	/** One strip of chunks at this level: a row on every gap-th Z, each the full width of the strip, snaked, from the corner nearest to the character. */
 	private String strip(BlockPos corner, int wide, int gap) {
 		BlockPos me = j.feet(); int x0 = corner.getX(), z0 = corner.getZ(), x1 = x0 + 16 * wide - 1, len = 16 * wide;
-		boolean crawl = trapdoor() >= 0 && (j.pr().oldHands || plan.level() < 0); // in plain stone the pickaxe is faster than the crawling
+		boolean crawl = trapdoor() >= 0 && (j.pr().oldHands || plan.level() < 0 && Game.crawlPays(pick.ticks(Game.rock(plan.level())))); // in plain stone, and with a quick pickaxe, digging two high is faster than crawling
 		List<Integer> zs = zs(z0, gap);
 		if(zs.isEmpty())return "no rows";
         boolean north = me.getZ() <= z0 + 7, west = me.getX() <= (x0 + x1) / 2;

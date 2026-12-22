@@ -92,6 +92,12 @@ final class Game {
 		Band b = band(o); int y = Math.min(b.best(), surface - 8); y = Math.max(y, Math.max(b.lo(), DEEPEST)); if (o == Ore.IRON && ironGap(y)) y = 72; return y;
 	}
 
+	/**
+	 * Is a tunnel one block high, crawled through, quicker than one two high for finding ore? ticks: for one block of the rock there with the best pickaxe.
+	 * Crawling shows 4 new blocks for each one broken and takes 15.4 ticks a block at the least; two high shows 6 for two, at 4.6 ticks a block. So it pays with an iron pickaxe, and no more from Efficiency III on a diamond one.
+	 */
+	static boolean crawlPays(int ticks) { return 4 / Math.max(ticks, 15.4) > 6 / Math.max(2.0 * ticks, 4.6); }
+
 	// ---- monsters ----
 	/** Java Edition: monsters spawn in the overworld only where the block light is 0 (and the sky light, darkened by night, is 7 or less). Torches are not needed for this miner, only known. */
 	static boolean monstersSpawn(Level l, BlockPos p) { return l.getBrightness(LightLayer.BLOCK, p) == 0 && l.getBrightness(LightLayer.SKY, p) - l.getSkyDarken() < 8; }
