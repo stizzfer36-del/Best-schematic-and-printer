@@ -26,11 +26,13 @@ final class Perils {
 	boolean acting() { return acting; }
 	Danger now() { return order.now(); }
 	/** Something is wrong that comes before this, and is dealt with. What nobody looks at any more, or cannot be helped, holds nobody up. */
-	boolean before(Danger d) { return acting || mine() && now() != Danger.NONE && now().before(d) && !(now() == Danger.FIRE && burnsOut); }
+	boolean before(Danger d) { return acting || (mine() || always(now())) && now() != Danger.NONE && now().before(d) && !(now() == Danger.FIRE && burnsOut); }
 	/** On fire with nothing to put it out. */
 	private boolean burnsOut;
 
 	private boolean mine() { return j.miner.on || j.survival.active || j.gather.busy || Gather.auto; }
+	/** Breath and lava are looked after whatever the character does, also in plain building and on guard. */
+	private boolean always(Danger d) { return d == Danger.AIR || d == Danger.LAVA && !j.mc.player.hasEffect(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE); }
 	private Urgency.State look() {
 		var p = j.mc.player;
 		return new Urgency.State(p.isEyeInFluid(FluidTags.WATER), p.getAirSupply(), p.isInLava(), false, p.isOnFire(), p.onGround() || p.isInWater() || p.onClimbable() ? 0 : p.fallDistance, p.getHealth(), p.getMaxHealth(), j.fight.attacked(), p.getFoodData().getFoodLevel(), j.level.isDarkOutside() && j.level.canSeeSky(j.feet()));
@@ -39,9 +41,10 @@ final class Perils {
 	void tick() {
 		var p = j.mc.player;
 		if (acting || j.dead || p == null || !p.isAlive() || p.isCreative()) return;
-		if (!mine() || j.inventory || j.mc.gui.screen() != null) { return; }
+		if (j.inventory || j.mc.gui.screen() != null) { return; }
 		boolean news = order.change(look());
 		Danger d = now();
+		if (!mine() && !always(d)) return;
 		if (d != Danger.FIRE) burnsOut = false;
 		if (!news && (d.ordinal() > Danger.FALL.ordinal() || d == Danger.FIRE && j.age - actedAt < 60)) return;
 		if (d == Danger.NONE || d == Danger.DARK) return;
