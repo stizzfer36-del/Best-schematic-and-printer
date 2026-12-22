@@ -84,8 +84,7 @@ public final class Printer {
 	private static final long USUAL = 11_000_000;
 	/** Only for comparing versions, with a very large slice: half ticks that planning would have cost at the usual one. */ int late; private int lateNow;
 	/** Only for comparing: the digging hand from before. */ boolean oldHands;
-	static final int NEAR = Integer.getInteger("bp.near", 7), AHEAD = Integer.getInteger("bp.ahead", 5);
-	static final int UP = Integer.getInteger("bp.up", -1), SWAP = Integer.getInteger("bp.swap", 400); static final boolean WAITS = Boolean.getBoolean("bp.waits");
+	static final int NEAR = 7, AHEAD = 5, SWAP = 400;
 	private BlockPos goal; boolean maySpan; String way = ""; double byModel;
 	private final List<Runnable> forGameThread = new ArrayList<>();
 	public String status = "off";
@@ -739,7 +738,6 @@ public final class Printer {
    }
 			final BlockPos first; final BlockState w; final boolean pour; final Vec3 at; final List<BlockPos> near = new ArrayList<>(); final Set<BlockPos> skip = new HashSet<>(); final Map<BlockPos, Integer> miss = new HashMap<>(); final double reach;
 			Work(BlockPos first, BlockState w, boolean pour, BlockPos stance, Vec3 at) { this.first = first; this.w = w; this.pour = pour; this.at = at; Better b = pour ? null : better(first); reach = b == null ? Double.POSITIVE_INFINITY : b.reach(blueprint.mod.core.run.Trace.Kind.PLACE); for (BlockPos p : rows.getOrDefault(first.getY() - (upward(want.get(first)) ? 1 : 0), List.of(first))) if (p.distSqr(stance) < 60 && (things == null || pour || things.of.get(p) == things.of.get(first))) near.add(p);
-				if (!pour && !oldHands && UP >= 0) for (int y = first.getY() - 1; y <= first.getY() + UP; y++) for (BlockPos p : rows.getOrDefault(y, List.of())) if (p.distSqr(stance) < 60 && !upward(want.get(p)) && level.getBlockState(p).canBeReplaced() && !near.contains(p)) near.add(p); // whatever is allowed from here, also of the next layers and of other things: fewer stops
 				if (!pour && wall(first)) for (BlockPos p : things.of.get(first).cells) if (p.getY() > first.getY() && p.distSqr(stance) < 60) near.add(p); }
 		}
 		record Shot(Work job, BlockPos p, BlockState w, Planner.Click aim, long since, double from, boolean moving) { Item item() { return job.pour ? Items.WATER_BUCKET : Steps.item(w); } }
@@ -1591,7 +1589,7 @@ public final class Printer {
 					List<BlockPos> was = List.copyOf(kept); settleSent(); clearKept("nothing more can be done with them"); if (clearedAt != built.size()) { clearedAt = built.size(); for (BlockPos p : want.keySet()) for (BlockPos b : was) if (b.distManhattan(p) <= 5) { triedAt.remove(p); helpedAt.remove(p); bad.remove(p); break; } } continue;
 				}
 				for (int round = 0; round < 8 && t == null; round++) { helped = round % 2 == 1; long b = System.nanoTime(); if (round == 4) { t = nextPour(false); if (t == null) t = nextPour(true); if (t != null) { helped = false; break; } } t = next(helped, round % 4 > 1, round > 3); inNext += System.nanoTime() - b; }
-				if (!sent.isEmpty() && (t == null || (oldHands || WAITS) && t.getY() != floor || helped)) { settleSent(); continue; }
+				if (!sent.isEmpty() && (t == null || oldHands && t.getY() != floor || helped)) { settleSent(); continue; }
 				if (!oldHands && deck != null && (t == null || things.of.get(t) != deck)) { BlockPos u = upHere(0); if (u != null) { t = u; helped = false; } } // whatever else can be had from up here, before it comes down
 				if (deck != null && (t == null || things.of.get(t) != deck && (oldHands || !triedUp.contains(t)))) { clearKept("before coming down"); comeDown(); continue; }
 				if (t != null && things != null && laidFor != null && things.of.get(t) != laidFor && between()) continue; // it was away: what comes next is chosen from where it stands now
@@ -1696,7 +1694,6 @@ public final class Printer {
 			List<BlockPos> cells = new ArrayList<>(), todo = new ArrayList<>(); int y = t.getY();
 			for (BlockPos c : now.prev.keySet()) if (Math.abs(c.getX() - t.getX()) <= 4 && Math.abs(c.getZ() - t.getZ()) <= 4 && Math.abs(c.getY() - y) <= 5 && !c.equals(t) && !c.above().equals(t) && !tried.contains(c) && safe.contains(c) && Planner.standable(level, c)) cells.add(c);
 			for (BlockPos p : rows.getOrDefault(y, List.of())) if (p.distSqr(t) < 80 && level.getBlockState(p).canBeReplaced() && ready(p)) todo.add(p);
-			if (!oldHands) { Set<BlockPos> soon = new HashSet<>(todo); for (int up = 1; up <= UP; up++) for (BlockPos p : rows.getOrDefault(y + up, List.of())) if (p.distSqr(t) < 80 && level.getBlockState(p).canBeReplaced() && (soon.contains(p.below()) || stacks(p) && ready(p))) { todo.add(p); soon.add(p); } }
 			Map<BlockPos, Double> value = new HashMap<>(); Map<BlockPos, Integer> seen = new HashMap<>();
 			Map<Item, Integer> no = new HashMap<>(); int[] of = new int[todo.size()]; for (int i = 0; i < of.length; i++) { Item a = Steps.item(want.get(todo.get(i))); Integer k = no.get(a); if (k == null) no.put(a, k = count(a) == 0 ? -1 : Math.min(63, no.size())); of[i] = k; } // materials by number; what is not in the bag cannot be placed from anywhere
 			long bar = 0; for (var e : no.entrySet()) if (e.getValue() >= 0 && slotOf(e.getKey()) >= 0) bar |= 1L << e.getValue(); int mine = no.getOrDefault(Steps.item(w), -1); long own = mine < 0 ? 0 : 1L << mine;
