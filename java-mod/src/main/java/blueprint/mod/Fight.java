@@ -63,6 +63,7 @@ final class Fight {
 		var p = mc.player; List<Foe> l = new ArrayList<>();
 		for (Entity x : j.level.entitiesForRendering()) {
 			if (!(x instanceof LivingEntity e) || e == p) continue; double away = e.distanceTo(p); if (away > 24 || Combat.side(p, e, provoked(e)) != Side.FOE || leave.getOrDefault(e.getId(), -1L) > j.age) continue;
+			if (away > 5 && p.isInWater() && !p.onGround()) continue; // swimming: only whoever is at arm's length is answered, away from the others it swims on
 			if (p.hasLineOfSight(e)) seen.put(e.getId(), j.age); boolean sees = j.age - seen.getOrDefault(e.getId(), -999L) < 60, hit = provoked(e), angry = e instanceof Mob m && m.isAggressive(); if (!sees && !hit) continue;
 			if (away > (hit ? 24 : Combat.shoots(p, e) || angry ? 16 : busy ? 12 : 8)) continue; Foe f = Combat.foe(p, e); if (f.worst() <= 0 && !f.creeper()) continue; l.add(f);
 		}
@@ -96,7 +97,7 @@ final class Fight {
 	/** A look every tick. Not while a chest or the bag is open, in a jump, or up on a pillar of its own: that work is first brought to a safe end. */
 	void look() {
 		if (j.dead || mc.player == null) return; if (!busy && !BlueprintMod.care.fighting()) { health = -1; meter = 0; meterWhy = "fighting is switched off"; return; } // switched off: nothing is looked at, nothing is worked out
-		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fighting() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() || mc.gui.screen() != null) return;
+		printer.fightLooks++; watch(); if (!busy && j.age % 20 == 0) idle(); if (busy || !BlueprintMod.care.fighting() || j.miner.perils.acting() || j.home == null || j.inventory || j.leaping || j.signed > 0 || j.raised > 0 || !mc.player.onGround() && !mc.player.isInWater() || mc.gui.screen() != null) return;
 		List<Foe> all = foes(); if (all.isEmpty() && !hurtByFriend()) return; times++; if (!all.isEmpty()) Mind.events.fire(Events.Type.THREAT, j.age, all.getFirst().name(), Recall.at(all.getFirst().e().blockPosition()), all.size());
 		var p = mc.player; busy = true; Inputs.Claim before = j.take("fight", Inputs.FIGHT); boolean cared = j.caring, was = j.aiming; j.caring = true; Set<net.minecraft.client.KeyMapping> keys = new LinkedHashSet<>(j.held); int slot = p.getInventory().getSelectedSlot(); ItemStack had = p.getMainHandItem().copy(); float yaw = p.getYRot(), pitch = p.getXRot(), ty = j.toYaw, tp = j.toPitch; String what = printer.doing; Printer.Job.Shot shot = j.shot; BlockPos at = j.feet(); boolean travel = Planner.travel; Mind.Run timed = Mind.begin("fight", all.isEmpty() ? "" : all.getFirst().name(), j.age);
 		try {
@@ -372,6 +373,7 @@ final class Fight {
 			double s = Math.sin(Math.toRadians(a)), k = Math.cos(Math.toRadians(a)), ux = x * k - z * s, uz = x * s + z * k; BlockPos g = near(c, BlockPos.containing(p.getX() + ux * ahead, c.getY(), p.getZ() + uz * ahead)); if (g == null) continue;
 			j.steer(ux, uz, run); j.set(mc.options.keyJump, g.getY() > c.getY() && p.onGround()); return true;
 		}
+		if (p.isInWater()) { j.steer(x, z, false); j.hold(mc.options.keyJump); return true; } // no floor to go by: it swims, head up
 		j.halt(); return false;
 	}
 	/** Runs there along the floor. Looks again at who is where every few ticks and stops when somebody stands in the way. */
@@ -430,7 +432,7 @@ final class Fight {
 		else j.halt();
 		if (d < 4 || p.getDeltaMovement().horizontalDistance() > .03 || flying || still || shield) stuckAt = j.age;
 		// the blow
-		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround()) j.release(o.keyJump);
+		boolean leap = crit && c == null && !flying && Math.abs(e.getY() - p.getY()) < 1.5 && open(2) && !p.isInWater(); if (leap && p.onGround() && left <= 6 && d < 3.7) { j.hold(o.keyJump); jumpedAt = j.age; } else if (!p.onGround() && !p.isInWater()) j.release(o.keyJump);
 		boolean now = ready && lined && !p.isUsingItem() && mc.gui.screen() == null && (j.off() < 1 || !crowd(e)); if (now && leap) now = falling && !p.isSprinting() || p.onGround() && j.age - jumpedAt > 14; if (now && by && p.onGround()) now = weak || sure; // somebody beside him: from the ground only a blow that cannot sweep
 		if (now) { j.press(o.keyAttack); swings++; if (falling && !p.isSprinting()) crits++; swungAt = stuckAt = j.age; nextBlow = j.age + (long) Math.ceil(w.delay()) + j.rhythm.extra(1, j.age); j.tick(); j.release(o.keyAttack); } // no two gaps alike, in the rhythm of everything else
 		else if (by && p.onGround() && !weak && lined) { j.hold(o.keyJump); j.tick(); } // too late for a blow without a sweep: hit from the air, which does not sweep either
