@@ -64,6 +64,7 @@ public record WoodCheck(ClientGameTestContext ctx, TestSingleplayerContext w, Ch
 		ticks(20);
 		ctx.runOnClient(c -> { Gather.a = new BlockPos(100, Y, 100); printer.survive(null); });
 		finish(14000, "survive budget");
+		System.out.println("BPINFO flow " + Flow.on + " " + Flow.marks);
 		String s = ctx.computeOnClient(c -> printer.status);
 		check.is("survive_tools", has(x -> x.is(ItemTags.PICKAXES)) > 0 && has(x -> x.is(Items.STONE_PICKAXE) || x.is(Items.IRON_PICKAXE)) > 0, s + " " + bag());
 		check.is("survive_iron", has(x -> x.is(Items.IRON_PICKAXE)) > 0, s + " " + bag());

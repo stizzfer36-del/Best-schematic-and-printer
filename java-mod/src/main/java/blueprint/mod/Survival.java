@@ -1379,6 +1379,7 @@ final class Survival {
 				j.home=j.feet();g.fresh();
 				if(darkUnsafe()&&!g.shelter())j.say("survive","no shelter to be had here, going on");
 				int had=means();
+				if(round==0&&Flow.on){boolean was=g.busy;g.busy=true;try{new Flow(j).tools();}finally{g.busy=was;}} // the engine of 1.0 first; whatever it leaves is done the way it was
 				end=run();
 				if(!end.startsWith("Local survey done"))return end;
 				if(foods().isEmpty()&&!huntFood(true)&&!(g.toHerd()&&huntFood(true)))packFood(Rations.Work.GATHER,180,30,true);

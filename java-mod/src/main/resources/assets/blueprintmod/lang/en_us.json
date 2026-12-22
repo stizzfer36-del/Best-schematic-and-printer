@@ -14,6 +14,8 @@
   "blueprintmod.mineHome": "Return home",
   "blueprintmod.mineHome.tip": "Walks back to where the last mining trip started.",
   "blueprintmod.survive": "Survival start",
+ "blueprintmod.flow": "New movement (test)",
+ "blueprintmod.flow.tip": "On: Survive digs, looks and collects at the same time. Off: it moves as in 0.9.8.",
   "blueprintmod.survive.tip": "Survival only. Without A and B the Printer may harvest exposed resources within 32 blocks of its current position, place workstations, and build the loaded plan. Use on your own land.",
   "blueprintmod.recover": "Resume: %s",
   "blueprintmod.recover.tip": "After you respawn in the same world, restart the survival plan. N cancels.",

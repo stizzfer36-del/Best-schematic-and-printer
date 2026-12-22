@@ -106,7 +106,7 @@ public final class MenuScreen extends McScreen {
 		boolean c = cornerA != null && cornerB != null;
 		BlockPos chest = Supply.inView(minecraft); boolean known = Supply.marked(minecraft, printer.supplies, chest) != null;
 		group("g.gather")
-			.row(b(1,"survive",permission.allowed()&&!printer.on(),()->{onClose();survive=true;}),toggle(1,"recover",()->true,v->Survival.recover=true))
+			.row(b(1,"survive",permission.allowed()&&!printer.on(),()->{onClose();survive=true;}),toggle(1,"recover",()->true,v->Survival.recover=true)).row(toggle(1,"flow",()->Flow.on,v->Flow.on=v))
 			.row(toggle(1,"safeExplore",()->Gather.safety,v->Gather.safety=v),b(1,"predict",!printer.on(),()->{
 				if(minecraft.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK)
 					say(printer.track.model(minecraft).machine(hit.getBlockPos()));
