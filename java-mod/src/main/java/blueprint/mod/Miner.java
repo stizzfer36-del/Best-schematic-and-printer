@@ -61,7 +61,7 @@ final class Miner {
     }
 
     String run() {
-		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ j.gather.ashore(); home = j.home = j.feet(); barred = Dug.barred(j); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(!j.pr().oldHands && target == Ore.IRON && j.feet().getY() < Game.band(target).best() - 20 ? Game.band(target).best() : Game.level(target, j.feet().getY()), "the game's ore heights"); /* from far below: up to where there is most of it, that is the way home as well */ plan=Tasks.plan(plan);
+		var p = j.mc.player; if (p.getAbilities().instabuild) return "Survival mode required"; on = true; last = this; homing = false; rows = length = 0; /* a job may send the miner off more than once */ j.gather.ashore(); home = j.home = j.feet(); barred = Dug.barred(j); trail.clear(); wayAt = -9999; count0(); plan = plan0 != null ? plan0 : MinePlan.of(target, pickaxe()); if (plan0 == null && !"lab".equals(plan.from())) plan = plan.at(!j.pr().oldHands && target == Ore.IRON && j.feet().getY() < Game.band(target).best() - 20 ? Game.band(target).best() : Game.level(target, surface()), "the game's ore heights"); /* from far below: up to where there is most of it, that is the way home as well */ plan=Tasks.plan(plan);
         rowPitch=trapdoor()>=0 && !(Tasks.active!=null && Tasks.active.kind==Tasks.Kind.MINE && Tasks.gap>0)
             ? CRAWL_GAP : Math.max(1,plan.between()+1);
         String end; boolean relog = false, there = false; Mind.Run timed = null;
@@ -76,6 +76,8 @@ final class Miner {
 	int got(Ore o) { return j.count(o.drop) - had.getOrDefault(o, 0); }
 	double perHour(Ore o) { return got(o) * 72000.0 / Math.max(1, j.age - since); }
 	String summary() { StringBuilder b = new StringBuilder("Mined"); boolean any = false; for (Ore o : Ore.values()) if (got(o) > 0) { b.append(any ? ", " : " ").append(got(o)).append(' ').append(new ItemStack(o.drop).getHoverName().getString().toLowerCase(Locale.ROOT)); any = true; } return any ? b.toString() : "Nothing found"; }
+	/** The height of the ground over its head, or of its feet when they are higher. */
+	private int surface() { BlockPos f = j.feet(); return Math.max(f.getY(), j.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, f.getX(), f.getZ())); }
 	private String pickaxe() { int i = pick.tool(Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState()); if (i < 0) i = pick.tool(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState()); if (i < 0) return "none"; ItemStack t = j.bag().get(i); String n = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(t.getItem()).getPath().replace("_pickaxe", ""); int e = Pick.level(t, net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY); return e > 0 ? n + "_e" + e : n; }
 	private void ready() {
 		ore = target.blocks.stream().filter(b -> Printer.name(b.defaultBlockState()).toLowerCase(Locale.ROOT).contains("deepslate")).findFirst().orElse(target.blocks.iterator().next()).defaultBlockState();

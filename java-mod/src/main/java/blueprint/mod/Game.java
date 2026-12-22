@@ -85,11 +85,11 @@ final class Game {
 	/** Ore that is left in place when it touches air pays less in caves than in rock. */
 	static boolean caves(Ore o) { return band(o).air() < .5; }
 	/**
-	 * The feet height to tunnel at for this ore when no measured plan says otherwise: where the game puts the most of it, but under the ground the character stands on
-	 * (8 blocks down at least), never into the lava lakes and never in the iron gap.
+	 * The feet height to tunnel at for this ore when no measured plan says otherwise: where the game puts the most of it, but under the surface (its height at this place; 8 blocks down at least,
+	 * from a mine as well: coal asked for at -53 is up at 62, not at 0), never into the lava lakes and never in the iron gap.
 	 */
-	static int level(Ore o, int feet) {
-		Band b = band(o); int y = Math.min(b.best(), feet - 8); y = Math.max(y, Math.max(b.lo(), DEEPEST)); if (o == Ore.IRON && ironGap(y)) y = 72; return y;
+	static int level(Ore o, int surface) {
+		Band b = band(o); int y = Math.min(b.best(), surface - 8); y = Math.max(y, Math.max(b.lo(), DEEPEST)); if (o == Ore.IRON && ironGap(y)) y = 72; return y;
 	}
 
 	// ---- monsters ----
