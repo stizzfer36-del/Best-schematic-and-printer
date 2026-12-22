@@ -188,14 +188,17 @@ final class Planner {
 
 	/** Everywhere the character can walk, hop up one block or step down two. "blocked" is treated as solid. */
 	static Flood flood(Level l, BlockPos from, BlockPos center, int radius, BlockPos blocked, int drop, Runnable breathe) { return flood(l, from, center.getX() - radius, center.getX() + radius, center.getZ() - radius, center.getZ() + radius, blocked, drop, breathe); }
-	static Flood flood(Level l, BlockPos from, int x0, int x1, int z0, int z1, BlockPos blocked, int drop, Runnable breathe) {
+	/** The same, but only over cells that pass "sure": one bad cell on the short way no longer hides a good way beside it. The cell it starts from is not asked. */
+	static Flood flood(Level l, BlockPos from, BlockPos center, int radius, BlockPos blocked, int drop, java.util.function.Predicate<BlockPos> sure, Runnable breathe) { return flood(l, from, center.getX() - radius, center.getX() + radius, center.getZ() - radius, center.getZ() + radius, blocked, drop, sure, breathe); }
+	static Flood flood(Level l, BlockPos from, int x0, int x1, int z0, int z1, BlockPos blocked, int drop, Runnable breathe) { return flood(l, from, x0, x1, z0, z1, blocked, drop, p -> true, breathe); }
+	private static Flood flood(Level l, BlockPos from, int x0, int x1, int z0, int z1, BlockPos blocked, int drop, java.util.function.Predicate<BlockPos> sure, Runnable breathe) {
 		Flood f = new Flood(from); f.blocked = blocked; f.drop = drop; ArrayDeque<BlockPos> q = new ArrayDeque<>(List.of(from)); f.prev.put(from, from); f.cost.put(from, 0);
 		while (!q.isEmpty() && f.prev.size() < 12000) {
 			BlockPos c = q.poll(); if ((f.prev.size() & 63) == 0) breathe.run();
 			for (Direction d : Direction.Plane.HORIZONTAL) {
 				BlockPos n = c.relative(d); if (n.getX() < x0 || n.getX() > x1 || n.getZ() < z0 || n.getZ() > z1) continue;
 				BlockPos go = step(l, c, n, blocked, drop);
-				if (go != null && !f.prev.containsKey(go)) { f.prev.put(go, c); f.cost.put(go, f.cost.get(c) + 1); q.add(go); }
+				if (go != null && !f.prev.containsKey(go) && sure.test(go)) { f.prev.put(go, c); f.cost.put(go, f.cost.get(c) + 1); q.add(go); }
 			}
 		}
 		return f;

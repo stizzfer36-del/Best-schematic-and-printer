@@ -108,7 +108,8 @@ final class Gather {
 	/** The same, breaking what may be broken of this work on the way (OnTheWay), past the drops that lie near it and round mobs that were seen. */
 	private boolean walk(BlockPos p,Planner.Flood f,List<BlockPos> work,java.util.function.Predicate<BlockPos> may,java.util.function.BiConsumer<BlockPos,BlockState> gone){
 		var path=f.path(p);
-		if(path==null||path.size()>64||!ground(p)||path.stream().anyMatch(q->!routeSafe(q)))return false;
+		if(path!=null&&ground(p)&&path.stream().anyMatch(q->!routeSafe(q))){f=Ways.through(j.level,f,List.of(p),q->routeSafe(q)?0:Double.POSITIVE_INFINITY,j::breathe);path=f==null?null:f.path(p);} // round the bad cell, not home again
+		if(path==null||path.size()>64||!ground(p))return false;
 		if(p.equals(j.feet()))return true;
 		var way=round(p,f,this::routeSafe);
 		if(way==f)way=past(p,f,pendingDrops,this::routeSafe);
@@ -288,10 +289,10 @@ final class Gather {
 	}
 	/** A tree far off, the ground under it not seen yet: closer to it first, and a look from there. True: at least 3 blocks nearer. */
 	private boolean nearer(BlockPos p,Planner.Flood f){
-		BlockPos me=j.feet();double now=flat(me,p);if(now<7||!j.level.getBlockState(p).is(BlockTags.LOGS))return false;
+		BlockPos me=j.feet();double now=flat(me,p);if(now<7||!j.level.getBlockState(p).is(BlockTags.LOGS))return false;f=Planner.flood(j.level,me,me,40,f.blocked,f.drop,this::routeSafe,j::breathe);var cost=f.cost;
 		List<BlockPos> l=new ArrayList<>();for(BlockPos q:f.prev.keySet())if(flat(q,p)<now-3&&f.cost.get(q)<=60&&ground(q))l.add(q);
-		l.sort(Comparator.comparingDouble(q->flat(q,p)+.1*f.cost.get(q)));int tried=0;
-		for(BlockPos q:l){if(++tried>150||j.dead)return false;if(tried%16==0)j.breathe();if(f.path(q).stream().allMatch(this::routeSafe)&&walk(q,f)){j.say("closer to the tree",p.toShortString());return flat(j.feet(),p)<now-3;}if(!j.feet().equals(me))return flat(j.feet(),p)<now-3;}
+		l.sort(Comparator.comparingDouble(q->flat(q,p)+.1*cost.get(q)));int tried=0;
+		for(BlockPos q:l){if(++tried>150||j.dead)return false;if(tried%16==0)j.breathe();if(walk(q,f)){j.say("closer to the tree",p.toShortString());return flat(j.feet(),p)<now-3;}if(!j.feet().equals(me))return flat(j.feet(),p)<now-3;}
 		return false;
 	}
 	/** Breaks this leaf, the first on the line to the trunk: it looks at the trunk, for the leaf's own middle is mostly hidden by others. */
@@ -921,8 +922,8 @@ final class Gather {
 	private boolean settled(){for(int n=0;n<20&&!j.mc.player.onGround();n++)j.tick();return j.mc.player.onGround();}
 	/** Off to a place in walking distance where nothing of anybody's stands. */
 	private boolean clearOf(){
-		var f=Planner.flood(j.level,j.feet(),j.feet(),28,null,1,j::breathe);var l=new ArrayList<>(f.prev.keySet());l.sort(Comparator.comparingDouble(f.cost::get));int looked=0;BlockPos me=j.feet();
-		for(BlockPos q:l)if(q.distManhattan(me)>8&&ground(q)&&q.getX()%3==0&&q.getZ()%3==0){if(++looked>40)break;if(occupied(q)||!f.path(q).stream().allMatch(this::routeSafe))continue;return travel(q,f,null);}
+		var f=Planner.flood(j.level,j.feet(),j.feet(),28,null,1,this::routeSafe,j::breathe);var l=new ArrayList<>(f.prev.keySet());l.sort(Comparator.comparingDouble(f.cost::get));int looked=0;BlockPos me=j.feet();
+		for(BlockPos q:l)if(q.distManhattan(me)>8&&ground(q)&&q.getX()%3==0&&q.getZ()%3==0){if(++looked>40)break;if(occupied(q))continue;return travel(q,f,null);}
 		return false;
 	}
 	/** Down a stair of its own, one step at a time, until some of it is in view: under flat land there is stone a few blocks down. */
@@ -1048,7 +1049,7 @@ final class Gather {
 				if(!free){var limit=Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),enough==null?Recall.daylight(j):1e9,j.miner.pick.plugCount()>=10,pace(),1000);
 				if(flat(home,me)>limit.blocks()&&flat(home,goal)>flat(home,me))return "far enough from home: "+limit.why();
 				if(limit.blocks()<=0)return limit.why();}
-				var f=Planner.flood(j.level,me,me,32,null,1,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;var old=stuck>1?List.<Ambush.Spot>of():j.miner.perils.avoidable(me,goal); // no other way on: through it
+				var f=Planner.flood(j.level,me,me,32,null,1,this::routeSafe,j::breathe);BlockPos best=null;double least=Double.POSITIVE_INFINITY;var old=stuck>1?List.<Ambush.Spot>of():j.miner.perils.avoidable(me,goal); // no other way on: through it
 				boolean out=sky&&j.level.canSeeSky(me);
 				for(BlockPos q:f.prev.keySet()){
 					if(out&&q.getY()<me.getY()-6&&q.getY()<goal.getY()-6&&!j.level.canSeeSky(q))continue; // out in the open, and so is the goal: not down into a cave for it
@@ -1057,7 +1058,7 @@ final class Gather {
 					double v=flat(q,goal)+.3*f.cost.get(q)+Math.abs(q.getY()-goal.getY())*.3;
 					v+=Ambush.at(old,q.getX()+.5,q.getY(),q.getZ()+.5)*Ambush.REACH*Hazards.HEALTH/4;
 					if(stuck>0)for(BlockPos b:been)if(flat(b,q)<8)v+=12; // nothing nearer from here: somewhere it has not been
-					if(v<least&&ground(q)&&f.path(q).stream().allMatch(this::routeSafe)){least=v;best=q;}
+					if(v<least){least=v;best=q;}
 				}
 				if(best==null&&!faced&&!j.mc.player.isInWater()){faced=true;j.turn((float)Printer.Job.yaw(goal.getX()-me.getX(),goal.getZ()-me.getZ()),20,60,6);j.ticks(4);continue;} // the ground that way was not looked at yet
 				if((best==null||flat(best,goal)>flat(me,goal)-3)&&(stuck>0||j.mc.player.isInWater())&&dry<3){ // an island, a ledge: walking alone goes to and fro here

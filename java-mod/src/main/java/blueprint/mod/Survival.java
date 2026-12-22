@@ -144,7 +144,7 @@ final class Survival {
 	boolean explore(boolean woodSearch){
 		if(Gather.ready()||!g.free&&j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||late(40+wayHome())||turnBack("explore",30,Rations.Work.GATHER))return false;
 		g.lookAround(woodSearch?null:Items.WHEAT_SEEDS,woodSearch);var at=j.feet();visited.add(at);
-		var f=Planner.flood(j.level,at,at,32,null,1,j::breathe);
+		var f=Planner.flood(j.level,at,at,32,null,1,g::routeSafe,j::breathe);
 		double best=Double.NEGATIVE_INFINITY;BlockPos goal=null;String w=Recall.world(j);long now=System.currentTimeMillis();var land=Recall.terrain();
 		for(var p:f.prev.keySet()){
 			if(f.cost.get(p)>38||p.distManhattan(at)<10||p.distManhattan(j.home)>60||!g.ground(p))continue;
@@ -158,7 +158,7 @@ final class Survival {
 			score-=f.cost.get(p)*.18;
 			if(score>0)score=Math.max(0,score-4*j.miner.perils.feared(p)); // rather not where it was attacked again and again
 			if(woodSearch)score-=10*land.known(w,Recall.cell(p),now); // ground that was looked at, also in earlier sessions, comes last
-			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+			if(score>best){best=score;goal=p;}
 		}
 		if(goal==null)return false;
 		j.say("explore",goal.toShortString());return g.travel(goal,f,null);
@@ -173,11 +173,11 @@ final class Survival {
 	boolean exploreFor(Item need){
 		if(need==null||!Set.of(Items.COBBLESTONE,Items.COAL,Items.RAW_IRON,Items.RAW_COPPER,Items.DIAMOND,Items.REDSTONE,Items.QUARTZ).contains(need))return false;
 		if(!j.survival.active||Gather.ready()||!g.free&&j.mc.player.getFoodData().getFoodLevel()<=7||darkUnsafe()||turnBack("explore",30,Rations.Work.GATHER))return false;
-		g.lookAround(need,false);var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,j::breathe);BlockPos goal=null;double best=-1e9;
+		g.lookAround(need,false);var at=j.feet();var f=Planner.flood(j.level,at,at,48,null,2,g::routeSafe,j::breathe);BlockPos goal=null;double best=-1e9;
 		for(var p:f.prev.keySet()){
 			if(p.getY()>=at.getY()-3||f.cost.get(p)>55||p.distManhattan(j.home)>80||visited.contains(p)||!g.ground(p))continue;
 			double score=(at.getY()-p.getY())*1.2+(j.level.canSeeSky(p)?0:20)-f.cost.get(p)*.45;
-			if(score>best&&f.path(p).stream().allMatch(g::routeSafe)){best=score;goal=p;}
+			if(score>best){best=score;goal=p;}
 		}
 		if(goal==null)return g.under(need);
 		visited.add(goal.immutable());j.say("explore",BuiltInRegistries.ITEM.getKey(need).getPath()+" route via "+goal.toShortString());

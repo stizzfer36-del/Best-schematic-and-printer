@@ -100,7 +100,7 @@ final class HarvestPlan {
   var current=at(here,null,within(targets,j.mc.player.getEyePosition()),limit);
   if(current!=null)return current;
   BlockPos center=targets.getFirst().pos;
-  var f=Planner.flood(j.level,here,here,Math.min(80,here.distManhattan(center)+6),null,1,j::breathe);
+  var f=Planner.flood(j.level,here,here,Math.min(80,here.distManhattan(center)+6),null,1,g::routeSafe,j::breathe);
   var cells=new ArrayList<BlockPos>();
   for(var p:f.prev.keySet())if(!p.equals(here)&&p.distSqr(center)<=36&&g.ground(p))cells.add(p);
   cells.sort(Comparator.comparingInt((BlockPos p)->f.cost.get(p)).thenComparingDouble(p->p.distSqr(center)));
@@ -108,7 +108,7 @@ final class HarvestPlan {
   for(var p:cells){
    if(attempts++>=64)break;
    if((attempts&3)==0)j.breathe();
-   var path=f.path(p);if(path==null||path.size()>64||!path.stream().allMatch(g::routeSafe))continue;
+   var path=f.path(p);if(path==null||path.size()>64)continue;
    var spot=spot(p,f,targets,Math.max(1,want));
    if(spot.reaches()==0)continue;
    stands.add(p);costs.add(Stance.perBlock(spot,j.mc.player.getYRot(),j.mc.player.getXRot(),j.feel().turn()/20.0));
