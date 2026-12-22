@@ -59,7 +59,7 @@ public final class Danger {
 				}
 				if (s.burn > 0 && t < s.burnFor * 20 && t % 20 == 19) hit += s.burn;
 				if (hit > 0) { if (t - safe < 10) { double more = Math.max(0, hit - last); last = Math.max(last, hit); hit = more; } else { last = hit; safe = t; if (s.edge > 0 && dice() < s.edge) hit += s.fall; } h -= hit; gone += hit; if (h < LOW && hit > 0) under = true; if (h <= 0) { if (!totem) { dead = true; break; } totem = false; h = 9; } }
-				else if (s.eats && t % 60 == 59 && h < s.max) h++;
+				else if (s.eats && t % 80 == 79 && h < s.max) h++;
 			}
 			// not over yet: it goes on as it went so far
 			if (!dead && left > 0 && !away) { double more = dealt <= 0 ? 4 : Math.min(total / dealt, 4) - 1; gone *= 1 + Math.max(0, more); if (gone >= s.health + (s.totem ? 8 : 0)) dead = true; if (s.health - gone < LOW && gone > 0) under = true; } else if (!dead) { ended++; time += t; }
