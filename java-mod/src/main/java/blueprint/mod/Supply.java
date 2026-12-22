@@ -412,8 +412,8 @@ final class Supply {
 	/** A way over open country. With a drop of one it also works in the other direction; two only when the caller allows it and there is no other. */
 	private Planner.Flood way(BlockPos from, BlockPos to, int drops, java.util.function.Predicate<Planner.Flood> good) {
 		for (int drop = 1; drop <= drops; drop++) for (int m : new int[]{6, 24, 48}) {
-			Planner.Flood f; Planner.travel = true; var known = Planner.seen; Planner.seen = null; // gathering and mining only count ground they have seen; the player marked the chest, so the way to it need not be explored
-			try { f = Planner.flood(j.level, from, Math.min(Math.min(from.getX(), to.getX()), j.x0) - m, Math.max(Math.max(from.getX(), to.getX()), j.x1) + m, Math.min(Math.min(from.getZ(), to.getZ()), j.z0) - m, Math.max(Math.max(from.getZ(), to.getZ()), j.z1) + m, null, drop, j::breathe); } finally { Planner.travel = false; if (!j.dead) Planner.seen = known; }
+			Planner.Flood f; boolean travel = Planner.travel; Planner.travel = true; var known = Planner.seen; Planner.seen = null; // gathering and mining only count ground they have seen; the player marked the chest, so the way to it need not be explored
+			try { f = Planner.flood(j.level, from, Math.min(Math.min(from.getX(), to.getX()), j.x0) - m, Math.max(Math.max(from.getX(), to.getX()), j.x1) + m, Math.min(Math.min(from.getZ(), to.getZ()), j.z0) - m, Math.max(Math.max(from.getZ(), to.getZ()), j.z1) + m, null, drop, j::breathe); } finally { Planner.travel = travel; if (!j.dead) Planner.seen = known; }
 			if (good.test(f)) return f;
 		}
 		return null;
