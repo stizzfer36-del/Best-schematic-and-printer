@@ -1158,6 +1158,22 @@ public final class Printer {
 		/** Something was built close to p since then (or anywhere, when wide). */
 		boolean changed(BlockPos p, int since, boolean wide) { if (since < 0) return true; if (wide) return since < built.size(); for (int i = since; i < built.size(); i++) if (built.get(i).distManhattan(p) <= 2) return true; return false; }
 
+		/** Blocks that could not be placed because a mob, a villager or another player stood there, and how long it has waited for them in this run. */
+		private final Set<BlockPos> crowd = new LinkedHashSet<>(); private long crowdWait;
+		/** Somebody stands where this block goes: the game refuses the click until they are gone. The character itself steps aside on its own (place). */
+		private boolean somebody(BlockPos p, BlockState w) {
+			var shape = w.getCollisionShape(level, p); if (shape.isEmpty() || !level.getBlockState(p).canBeReplaced()) return false;
+			AABB box = shape.bounds().move(p); for (var e : level.getEntities(mc.player, box)) if (e instanceof net.minecraft.world.entity.LivingEntity && e.isAlive() && !e.isSpectator()) return true;
+			return false;
+		}
+		/** Nothing else is left to do: waits for them, half a minute in a run and no longer. True: one of the places is free again and counts as never tried. */
+		private boolean waitForThem() {
+			crowd.removeIf(p -> Placement.done(level.getBlockState(p), want.get(p))); if (crowd.isEmpty() || crowdWait >= 600) return false;
+			say("wait", "somebody stands where " + name(want.get(crowd.iterator().next())) + " goes"); long from = age; boolean free = until(() -> crowd.stream().anyMatch(p -> !somebody(p, want.get(p))), (int) (600 - crowdWait)); crowdWait += Math.max(1, age - from); if (!free) return false;
+			for (BlockPos p : List.copyOf(crowd)) if (!somebody(p, want.get(p))) { crowd.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); }
+			return true;
+		}
+
 		boolean attempt(BlockPos t, boolean helped) {
 			climb = helped;
 			BlockState w = want.get(t), s = level.getBlockState(t);
@@ -1577,6 +1593,7 @@ public final class Printer {
 				if (t == null && inTheWay++ < 3) { // our own dirt stands where something belongs
 					List<BlockPos> own = temporary.stream().filter(p -> want.containsKey(p) && ours(level.getBlockState(p)) && !want.get(p).is(HELPER)).toList(); if (!own.isEmpty()) { cleanup(own); for (BlockPos p : own) { tries.remove(p); triedAt.remove(p); helpedAt.remove(p); bad.remove(p); } continue; }
 				}
+				if (t == null && waitForThem()) continue; // only what somebody stands in is left, and the TNT
 				if (t == null && tntTurn()) continue;
 				if (t == null && clearAhead(true)) continue; // something only ground stood in the way of
 				if (t == null && recheckedAt != built.size()) { recheckedAt = built.size(); if (recheckAll()) continue; } // before giving up: is a block that was done missing again?
@@ -1594,7 +1611,7 @@ public final class Printer {
 				if (!strays.isEmpty()) { String l = last; cleanup(List.copyOf(strays)); strays.clear(); last = l; }
 				if (!ok && (last.equals("walk") || last.equals("reach") && !way(feet(), home, null))) { String l = last; if (escape() && l.equals("reach")) { bad.clear(); last = "walk"; } else last = l; }
 				if (!ok) BlueprintMod.LOG.info("not yet, tick {} ({} dirt, {} out): {} {}{}, {}: {} from {}", age, count(HELPER.asItem()), temporary.size(), t.toShortString(), name(w), helped ? " with help" : "", last, why.get(t), feet().toShortString());
-				if (!ok && aloft) failedUp.add(t); if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); }
+				if (!ok && aloft) failedUp.add(t); if (!ok) { tries.merge(t, last.equals("reach") ? 0 : 1, Integer::sum); int at = last.equals("aim") || last.equals("walk") ? -1 : built.size(); triedAt.put(t, at); if (helped) helpedAt.put(t, at); if (somebody(t, w)) crowd.add(t); }
 			}
 			if (deck != null) { clearKept("before coming down"); comeDown(); } if (aloft) downFromHere("all done");
 			settleSent(); stopClock(); if (shortOf == null) betters.forEach((t, b) -> { int n = putIn.getOrDefault(t, 0); if (n * 2 >= t.cells.size()) b.end(false, n, spent.getOrDefault(t, 0L)); }); betters.clear(); // worked on and never whole: that way did not do it
@@ -1645,6 +1662,7 @@ public final class Printer {
 					if (!wide && shutsRoom(p, w)) { why.put(p, "waits for a piston or observer that is placed from in there"); continue; }
 					if (!doors && lastWayIn(p, w)) { why.put(p, "waits until the inside is done"); note("exit kept", p, "waits until the inside is done"); continue; }
 					if (!wide && sealsOff(p)) { why.put(p, "waits for the block behind it"); continue; }
+					if (somebody(p, w)) { why.put(p, "somebody stands there"); crowd.add(p); continue; }
 					if (strict && !w.getCollisionShape(level, p).isEmpty() && closesIn(p)) continue;
 					if (wall(p) && far == null && !helped && !wide && !doors && Vec3.atCenterOf(p).distanceTo(eye) > 4) { far = p; break search; } // something higher up in reach first
 					return working(p);
