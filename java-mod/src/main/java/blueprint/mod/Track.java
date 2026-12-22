@@ -35,10 +35,11 @@ public final class Track {
 	private double outside;
 	/** Set for the length of one planned step (Moves). */ double fall=2.9;
 	String unsafe(Minecraft mc){
+		var m=mine(mc);m.fall=fall;String near=m.danger(Model.keys(mc));if(!near.isEmpty())return near; // the edge first: only that answer presses the crouch key
 		if(tick%4==0)for(var b:mine(mc).explosions()){
 			if(b.tick()<=40&&b.center().distanceTo(mc.player.position())<b.radius())return "TNT blast predicted in "+b.tick()+" ticks";
 		}
-		var m=mine(mc);m.fall=fall;return m.danger(Model.keys(mc));
+		return "";
 	}
 	void after(Minecraft mc) {
 		if (will == null) return; tick++; Model.State s = Model.of(mc.player); if (unsure) { unsure = false; promises.clear(); slide = leap = null; last = s; return; } double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);

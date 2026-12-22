@@ -40,6 +40,18 @@ final class Perils {
 		var p = j.mc.player;
 		if (acting || j.dead || p == null || !p.isAlive() || p.isCreative()) return;
 		if (!mine() || j.inventory || j.mc.gui.screen() != null) { return; }
+		if (j.age % 4 == 0 && p.onGround() && !j.leaping && j.raised == 0 && blast() != null) {
+			acting = true;
+			Inputs.Claim before = j.take("danger", Inputs.DANGER);
+			j.releaseAll();
+			try { fromBlast(); }
+			finally {
+				acting = false;
+				times++;
+				if (!j.dead) j.halt();
+				j.done(before);
+			}
+		}
 		boolean news = order.change(look());
 		Danger d = now();
 		if (d != Danger.FIRE) burnsOut = false;
@@ -73,6 +85,35 @@ final class Perils {
 		}
 	}
 
+	/** Where lit TNT goes off within two seconds, close enough to hurt, or null. */
+	private Vec3 blast() {
+		Vec3 me = j.mc.player.position();
+		for (var b : Forecast.nearby(j.level, me)) if (b.tick() <= 40 && b.center().distanceTo(me) < b.radius()) return b.center();
+		return null;
+	}
+	/** Away from it over level, dry ground until it has gone off or is far enough. With nowhere to go it stands still. */
+	private void fromBlast() {
+		var p = j.mc.player;
+		j.say("away from lit TNT", j.feet().toShortString());
+		Vec3 from = null;
+		for (int n = 0; n < 80 && p.isAlive(); n++) {
+			if (n % 4 == 0 && (from = blast()) == null) return;
+			double far = 0, bx = 0, bz = 0;
+			for (int k = 0; k < 16; k++) {
+				double dx = Math.cos(k * Math.PI / 8), dz = Math.sin(k * Math.PI / 8);
+				double gain = Math.hypot(p.getX() + 2 * dx - from.x, p.getZ() + 2 * dz - from.z) - Math.hypot(p.getX() - from.x, p.getZ() - from.z);
+				if (gain <= far) continue;
+				boolean open = true;
+				for (int i = 1; i <= 2 && open; i++) {
+					BlockPos c = BlockPos.containing(p.getX() + i * dx, p.getY() + .01, p.getZ() + i * dz);
+					open = Planner.standable(j.level, c) && dry(c);
+				}
+				if (open) { far = gain; bx = dx; bz = dz; }
+			}
+			if (far > 0) { j.look(Printer.Job.yaw(bx, bz), 0); j.steer(bx, bz, true); } else j.halt();
+			j.tick();
+		}
+	}
 	/** Up, and where the way up is shut, to the nearest place under water from which it is open. */
 	private void breathe() {
 		var p = j.mc.player;
