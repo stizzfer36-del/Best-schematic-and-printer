@@ -184,16 +184,19 @@ final class Gather {
 	/** So near it is at home. */ private static final int HOME=12;
 	/** Nowhere to go back to: Survive and the player's own gathering live where they stand. Hunger is then a reason to go on and look for food, not to stop; only the night and a full bag count. */
 	boolean free;
-	String away(double next){
+	String away(double next){return away(next,null);}
+	/** One more of this goes into the bag: an empty slot, or a stack of it that is not full. */
+	boolean fits(Item i){return j.bag().stream().anyMatch(x->x.isEmpty()||i!=null&&x.is(i)&&x.getCount()<x.getMaxStackSize());}
+	private String away(double next,Item need){
 		j.home=j.feet();
-		if(j.bag().stream().noneMatch(ItemStack::isEmpty))return "the bag is full";
+		if(!fits(need))return "the bag is full";
 		return j.level.canSeeSky(j.feet())&&!Daylight.go(j.survival.time(),j.survival.sky(),next)?"it gets dark outside":null;
 	}
 	/** It came home because something ran out, and still lacks it. */ private String lacks;private long lackedAt=-9999;private boolean settling;
 	/** Reason to go home before something runs out, or null. need: what it is out for (food may be got close by also when there is none left); next: seconds until this is asked again. At home there is nothing to turn back from, but it does not go out again for as long as it lacks what it came back for. */
 	private String turnBack(BlockPos home,Item need,double next){
 		if(home==null||settling||Ready.off)return null;
-		if(free)return away(next);
+		if(free)return away(next,need);
 		int far=j.feet().distManhattan(home);
 		if(need!=null&&far<=48&&(need==Items.WHEAT||Care.plain(new ItemStack(need))))return null;
 		if(far>HOME){
@@ -440,7 +443,7 @@ final class Gather {
   java.util.function.BiConsumer<BlockPos,BlockState> gone=(p,was)->{todo.remove(p);pendingDrops.add(p);count[0]++;broke(p,was);};
   try{
    while(!todo.isEmpty()&&(quarry||!enough(need,amount))){
-    if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty)||!quarry&&turnBack(home(),need,10)!=null)break; // the marked box has its own rules (clear)
+    if(j.mc.player.getFoodData().getFoodLevel()<=6||j.mc.player.getHealth()<=8||!fits(quarry?null:need)||!quarry&&turnBack(home(),need,10)!=null)break; // the marked box has its own rules (clear)
     var nearby=new ArrayList<>(todo);
     if(quarry){
      nearby.removeIf(p->!exposed(p)); // what is still shut in on all sides cannot be reached yet
@@ -540,7 +543,7 @@ final class Gather {
 				if(walk(move,f)||walk(move.above(),f))break;
 			}
 		}
-		if(!safe(p)||!j.bag().stream().anyMatch(ItemStack::isEmpty))return false;
+		if(!safe(p)||!fits(drop(j.level.getBlockState(p))))return false;
 		var s=j.level.getBlockState(p);
 		var tag=s.is(BlockTags.LOGS)?ItemTags.AXES:stone.contains(s.getBlock().asItem())?ItemTags.PICKAXES:ItemTags.SHOVELS;
 		int i=j.find(x->Tasks.allowed(x)&&x.is(tag)&&!Care.worn(x)&&(!s.requiresCorrectToolForDrops()||x.isCorrectToolForDrops(s)));
@@ -627,9 +630,9 @@ final class Gather {
 		Set<net.minecraft.world.entity.Entity> no=new HashSet<>();
 		try{
 			for(int legs=0;legs<96&&!j.dead;legs++){
-				if(j.mc.player.getHealth()<=8||j.bag().stream().noneMatch(ItemStack::isEmpty))return;
+				if(j.mc.player.getHealth()<=8)return;
 				Set<net.minecraft.world.entity.item.ItemEntity> l=new LinkedHashSet<>();
-				for(BlockPos p:broken)for(var e:items(p))if(!no.contains(e))l.add(e);
+				for(BlockPos p:broken)for(var e:items(p))if(!no.contains(e)&&fits(e.getItem().getItem()))l.add(e);
 				if(l.isEmpty())return;
 				var f=Planner.flood(j.level,j.feet(),j.feet(),24,null,1,j::breathe);
 				record Stop(net.minecraft.world.entity.item.ItemEntity e,BlockPos at){}
@@ -1296,7 +1299,7 @@ final class Gather {
 		int here=0;
 		errand=Set.of(need);Recall.survey(j,true);var m=Recall.memory();var land=Recall.terrain();String w=Recall.world(j),id=Recall.id(need);BlockPos home=j.home==null?j.feet():j.home;
 		boolean fence=Tasks.active!=null&&Tasks.radius>0&&Tasks.home!=null;BlockPos centre=fence?Tasks.home:home;
-		while(looks>0&&turnBack(home,need,30)==null&&j.bag().stream().anyMatch(ItemStack::isEmpty)){
+		while(looks>0&&turnBack(home,need,30)==null&&fits(need)){
 			looks--;long now=System.currentTimeMillis();
 			double far=free?160:Explore.limit(j.mc.player.getHealth(),j.mc.player.getFoodData().getFoodLevel(),foodInBag(),Recall.daylight(j),j.miner.pick.plugCount()>=10,pace(),200).blocks()*.8;
 			var to=land.next(w,id,Recall.cell(j.feet()),Recall.cell(centre),fence?Math.min(far,Tasks.radius-16):far,pace(),want,Mind.meter.seconds(skill(need),id,1,3),c->m.dangerNear(w,c,24,now),now);
@@ -1350,7 +1353,7 @@ final class Gather {
 		if(!trip.stops().isEmpty())j.say("one trip",trip.stops().size()+" stops, about "+Math.round(trip.seconds())+" s: "+trip.stops().stream().map(t->t.at()+" "+t.take()).toList());
 		errand=Set.copyOf(items.values());
 		for(var stop:trip.stops()){
-			if(j.bag().stream().noneMatch(ItemStack::isEmpty)||turnBack(home,null,30)!=null)break;
+			if(stop.take().keySet().stream().noneMatch(k->fits(items.get(k)))||turnBack(home,null,30)!=null)break;
 			String no=journey(Recall.pos(stop.at()),8);if(!no.isEmpty()){j.say("stop left out",stop.at()+": "+no);continue;}
 			lookAround();
 			for(var e:stop.take().entrySet()){Item i=items.get(e.getKey());int want=j.count(i)+Math.min(64,e.getValue());var l=candidates(i,false);if(!l.isEmpty())runGroups(l,i,want,false);}
@@ -1564,7 +1567,7 @@ final class Gather {
   }
   for(int slot:slots)if(slot<1||slot>4)return false;
   int before=j.count(out),i=j.find(x->x.is(in)&&x.getCount()>=slots.length);
-		if(i<0||j.bag().stream().noneMatch(ItemStack::isEmpty)||!j.openBag("craft "+out))return false;
+		if(i<0||!fits(out)||!j.openBag("craft "+out))return false;
 		var m=j.mc.player.inventoryMenu;
 		try{
 			if(!m.getCarried().isEmpty())return false;
