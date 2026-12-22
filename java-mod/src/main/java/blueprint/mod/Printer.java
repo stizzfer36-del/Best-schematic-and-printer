@@ -1206,6 +1206,7 @@ public final class Printer {
 			last = ""; long began = System.nanoTime(); say("plan", "where to stand for " + name(w) + " at " + t.toShortString());
 			Item item = Steps.item(w); int slot = hotbar(item);
 			if (slot < 0) return fail(t, "item", "no " + new ItemStack(item).getHoverName().getString() + " in your inventory");
+			if (aimBad.containsKey(t) && changed(t, aimBadAt.getOrDefault(t, -1), false)) aimBad.remove(t); // something new to click on: those spots are asked again
 			if (counts) facing(t); ItemStack stack = mc.player.getInventory().getItem(slot).copy(); Set<BlockPos> tried = bad.getOrDefault(t, Set.of());
 			Planner.Flood now = around(feet(), null, t), safe = around(home, t, t);
 			if (!w.getCollisionShape(level, t).isEmpty() && mc.player.getBoundingBox().intersects(new AABB(t))) { // standing in the way: nothing can be planned for this spot from inside it
@@ -1300,7 +1301,7 @@ public final class Printer {
 		boolean hits(Planner.Click aim, ItemStack stack, BlockState w, BlockPos t) { return mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(aim.hit().getBlockPos()) && h.getDirection() == aim.hit().getDirection() && Steps.gives(Planner.predict(level, mc.player, stack, h, mc.player.getYRot(), mc.player.getXRot(), t), w); }
 		/** From where the character stands now: aim, check the real crosshair, click once, wait for the server. */
 		/** Spots where the real crosshair could not make the click the plan promised. */
-		final Map<BlockPos, Set<BlockPos>> aimBad = new HashMap<>();
+		final Map<BlockPos, Set<BlockPos>> aimBad = new HashMap<>(); private final Map<BlockPos, Integer> aimBadAt = new HashMap<>(); // and how many blocks stood then
 		boolean use(BlockPos t, BlockState w, BlockPos stance, boolean counts) {
 			last = ""; if (!select(Steps.item(w))) return fail(t, "item", "the item is gone");
 			say("place", w.is(HELPER) ? "a temporary block" : "one careful click"); hold(mc.options.keyShift); facing(t); ticks(rhythm.ticks(2, 1, age));
@@ -1309,7 +1310,7 @@ public final class Printer {
 			try { aim = Planner.aimFrom(level, mc.player, stack, t, w, stance, mc.player.getEyePosition(), Planner.REACH, false); } finally { Planner.viewYaw = Double.NaN; }
 			boolean standing = aim == null && Planner.scaffold(stack);
 			if (standing) { release(mc.options.keyShift); crouched(false, 4); aim = upright(stack, t, w, stance); }
-			if (aim == null) { aimBad.computeIfAbsent(t, k -> new HashSet<>()).add(stance); record(t, w, new Planner.Click(t, w, stance, 0, 0, null, 0), null, 0, 0, "no clear click from the spot"); return fail(t, "aim", "no clear click from the spot"); }
+			if (aim == null) { aimBad.computeIfAbsent(t, k -> new HashSet<>()).add(stance); aimBadAt.put(t, built.size()); record(t, w, new Planner.Click(t, w, stance, 0, 0, null, 0), null, 0, 0, "no clear click from the spot"); return fail(t, "aim", "no clear click from the spot"); }
 			double far = aim.hit() == null ? 4 : aim.hit().getLocation().distanceTo(mc.player.getEyePosition()), err = turn(aim.yaw() + rhythm.beside(far), aim.pitch() + rhythm.beside(far), 60, .12); ticks(rhythm.ticks(1, 1, age));
 			if (!rhythm.before && !hits(aim, stack, w, t)) { err = turn(aim.yaw(), aim.pitch(), 60, .12); aimed(aim.hit().getBlockPos(), 3); } // beside the middle is not good enough here
 			if (!(mc.hitResult instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK || !h.getBlockPos().equals(aim.hit().getBlockPos()) || h.getDirection() != aim.hit().getDirection()) {
