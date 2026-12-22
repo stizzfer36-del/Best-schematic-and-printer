@@ -7,6 +7,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Plans visible work only. The executor rechecks the world at each transition. */
@@ -18,14 +19,10 @@ final class HarvestPlan {
  HarvestPlan(Gather g){this.g=g;j=g.j;}
  Target target(BlockPos p){
   BlockState b=j.level.getBlockState(p);
-  ItemStack best=j.mc.player.getMainHandItem();
-  double ticks=Double.POSITIVE_INFINITY;
-  for(var t:j.bag()){
-   if(!t.isEmpty()&&Care.worn(t)||b.requiresCorrectToolForDrops()&&!t.isCorrectToolForDrops(b))continue;
-   double n=j.miner.pick.ticks(t,b);
-   if(n<ticks){ticks=n;best=t;}
-  }
-  return new Target(p,best.getItem(),ticks);
+  int i=j.miner.pick.tool(b); // the tool that will be used for it, or the time is that of another one
+  if(i<0)return new Target(p,Items.AIR,Double.POSITIVE_INFINITY);
+  ItemStack t=j.bag().get(i);
+  return new Target(p,t.getItem(),j.miner.pick.ticks(t,b));
  }
  static double angle(double y,double x,double a,double b){
   return Math.hypot(Mth.wrapDegrees(y-a),x-b);
