@@ -20,6 +20,7 @@ import net.minecraft.world.entity.monster.piglin.*;
 import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
 import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.monster.zombie.Drowned;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
@@ -44,6 +45,7 @@ final class Combat {
 		if (e == me || e.isDeadOrDying() || e.isRemoved() || !e.isAttackable() || e.isInvulnerable()) return Side.LEAVE;
 		if (!(e instanceof Mob m) || /* a player is never a target, whatever he does */ m.hasCustomName() || m instanceof AbstractVillager || m instanceof AbstractGolem && !(m instanceof Enemy) || me.isAlliedTo(m) || m instanceof Creaking) return Side.LEAVE; // a creaking cannot be hurt at all
 		if (m instanceof OwnableEntity o && o.getOwnerReference() != null || m.isLeashed() || m.getControllingPassenger() instanceof Player) return Side.LEAVE;
+		if (!provoked && (m.getVehicle() != null && !(m.getVehicle() instanceof LivingEntity) || m instanceof ZombieVillager z && z.isConverting())) return Side.LEAVE; // somebody put it into that boat or minecart, or is curing it
 		boolean angry = provoked || m.isAggressive() && e.distanceTo(me) < 12 && facing(m, me);
 		if (m instanceof NeutralMob) return angry ? Side.FOE : Side.CALM;
 		if (!(m instanceof Enemy)) return Side.LEAVE;
