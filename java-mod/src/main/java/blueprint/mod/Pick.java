@@ -23,6 +23,8 @@ final class Pick {
 		Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.MUD, Blocks.CLAY, Blocks.GRAVEL, Blocks.SAND, Blocks.RED_SAND, Blocks.SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.MOSS_BLOCK, Blocks.SNOW_BLOCK, Blocks.SNOW, Blocks.ICE, Blocks.PACKED_ICE,
 		Blocks.NETHERRACK, Blocks.BLACKSTONE, Blocks.INFESTED_STONE, Blocks.INFESTED_DEEPSLATE, Blocks.OBSIDIAN, Blocks.SHORT_GRASS, Blocks.TALL_GRASS, Blocks.FERN, Blocks.GLOW_LICHEN));
 	static { for (Ore o : Ore.values()) NATURAL.addAll(o.blocks); }
+	/** The ground of the sulfur caves (from 26.2) and of the Nether, by name: a version that lacks one goes without it. */
+	static { for (String id : List.of("sulfur", "cinnabar", "soul_sand", "soul_soil", "crimson_nylium", "warped_nylium", "nether_gold_ore", "nether_quartz_ore")) { var k = net.minecraft.resources.Identifier.withDefaultNamespace(id); if (net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(k)) NATURAL.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(k)); } }
 	/** What a hole is shut with, the cheapest first. */
 	static final List<Item> PLUGS = List.of(Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.TUFF, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.NETHERRACK, Items.DIRT, Items.BASALT, Items.BLACKSTONE);
 
