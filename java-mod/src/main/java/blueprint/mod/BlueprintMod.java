@@ -91,6 +91,7 @@ public final class BlueprintMod implements ClientModInitializer {
 			Placement p = new Placement(Formats.read(f), f, pos(w.get("origin")));
 			p.rotation = Rotation.valueOf(w.get("rotation").getAsString()); p.mirror = Mirror.valueOf(w.get("mirror").getAsString());
 			p.layers = Placement.Layers.valueOf(w.get("layers").getAsString()); p.layer = w.get("layer").getAsInt(); if (w.has("partA")) { p.partA = pos(w.get("partA")); p.partB = pos(w.get("partB")); }
+			if (w.has("hidden")) for (JsonElement e : w.getAsJsonArray("hidden")) if (e.getAsInt() < p.bp.regions.size()) p.hidden.add(e.getAsInt());
 			p.update(); placement = p;
 		} catch (Exception e) { LOG.warn("Could not restore the last blueprint here", e); }
 	}
@@ -99,7 +100,7 @@ public final class BlueprintMod implements ClientModInitializer {
 
 	static void saveWork() {
 		JsonObject o = new JsonObject(); Placement p = placement;
-		if (p != null) { o.addProperty("file", p.file.getFileName().toString()); if (p.partA != null && p.partB != null) { o.add("partA", arr(p.partA)); o.add("partB", arr(p.partB)); } o.add("origin", arr(p.origin)); o.addProperty("rotation", p.rotation.name()); o.addProperty("mirror", p.mirror.name()); o.addProperty("layers", p.layers.name()); o.addProperty("layer", p.layer); }
+		if (p != null) { o.addProperty("file", p.file.getFileName().toString()); if (p.partA != null && p.partB != null) { o.add("partA", arr(p.partA)); o.add("partB", arr(p.partB)); } o.add("origin", arr(p.origin)); o.addProperty("rotation", p.rotation.name()); o.addProperty("mirror", p.mirror.name()); o.addProperty("layers", p.layers.name()); o.addProperty("layer", p.layer); if (!p.hidden.isEmpty()) { JsonArray h = new JsonArray(); p.hidden.forEach(h::add); o.add("hidden", h); } }
 		JsonArray t = new JsonArray(); printer.temporary.forEach(b -> t.add(arr(b))); o.add("temporary", t);
 		JsonArray c = new JsonArray(); printer.supplies.forEach(b -> c.add(arr(b))); o.add("chests", c);
 		permission.work(o);
