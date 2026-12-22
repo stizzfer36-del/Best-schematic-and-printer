@@ -640,6 +640,8 @@ final class Survival {
 	}
 	/** Seen to be gone: of a place too far away to see nobody knows. */
 	private boolean gone(BlockPos p){return j.level.hasChunkAt(p)&&!j.level.getBlockState(p).is(Blocks.FURNACE);}
+	/** The furnace itself says whether it is burning. */
+	private boolean burns(BlockPos p){var s=j.level.getBlockState(p);return s.is(Blocks.FURNACE)&&s.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT);}
 	/** strange: loaded by another job, so when it will be done is read off what lies in it. */
 	private boolean take(boolean strange){
 		if(cooking==null)return false;
@@ -658,7 +660,7 @@ final class Survival {
 			var m=j.mc.player.containerMenu;int need=target-j.count(result);
 			if(strange)cookingDone=j.age+m.getSlot(0).getItem().getCount()*200L;
 			int left=-1;long since=j.age;
-			while(j.age<cookingDone+100){
+			while(j.age<cookingDone+100||burns(cooking)&&j.age-since<600){ // by the clock, and longer while it still burns: it stood still when nobody was near, or the server is slow
 				if(j.mc.player.getHealth()<=8||j.mc.player.isOnFire())break;
 				int in=m.getSlot(0).getItem().getCount();
 				if(in!=left){left=in;since=j.age;}
