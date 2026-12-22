@@ -166,6 +166,13 @@ public final class ProjectTest {
 		x.state = State.RUNNING;
 		p.stopped(x);
 		same(0, x.tries, "the Stop key uses up no try");
+		// what went wrong a moment ago is not what is ready to be fetched
+		Project u = new Project("u", "", "u");
+		Work bad = u.add("bad", "GATHER", "log", 4), other = u.add("other", "GATHER", "sand", 4);
+		u.begin(bad, g.at); u.failed(bad, "no trees here", g.at); u.waits(bad, Wait.time(g.at, "another try"), g.at);
+		same(other, Chooser.choose(List.of(u), g, Night.SHELTER).work(), "after a failure the other job comes first");
+		u.done(other, "", g.at);
+		same(bad, Chooser.choose(List.of(u), g, Night.SHELTER).work(), "and then it is tried again");
 	}
 
 	static void night() {

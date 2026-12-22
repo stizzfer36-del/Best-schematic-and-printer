@@ -1,0 +1,4 @@
+// node doing.mjs <trace.tsv>...: ticks by what it was doing, split into head turning / feet moving / neither, and blocks set meanwhile
+import fs from 'fs';const t={};let all=0,F=process.argv.slice(2);
+for(const f of F){const L=fs.readFileSync(f,'utf8').trim().split('\n').slice(1).map(x=>x.split('\t'));for(let i=1;i<L.length;i++){const a=L[i-1],b=L[i];let d=(b[13]||'').split(':')[0].trim()+(/screen|[a-z]/.test(b[12])&&b[12]!=='-'?' [screen]':'');const turn=Math.hypot(b[4]-a[4],b[5]-a[5])>1.5,go=Math.hypot(b[1]-a[1],b[3]-a[3])>.03||Math.abs(b[2]-a[2])>.03;const r=t[d]??=[0,0,0,0,0];r[0]++;all++;if(turn&&!go)r[1]++;else if(go)r[2]++;else r[3]++;r[4]+=Math.max(0,b[11]-a[11]);}}
+const n=F.length;console.log('per run: ticks',(all/n).toFixed(0));console.log('what'.padEnd(26),'ticks  turning  moving  still  blocks');for(const [k,v] of Object.entries(t).sort((a,b)=>b[1][0]-a[1][0]).slice(0,22))console.log(k.padEnd(26),...v.map(x=>(x/n).toFixed(1).padStart(7)));

@@ -11,17 +11,20 @@ public final class BankTest {
 	static int coal(Bank.Plan p) { return p.ovens().stream().mapToInt(o -> o.fills().getFirst().fuel().pieces()).sum(); }
 	public static void main(String[] a) {
 		Map<String, Integer> coal = Map.of(COAL, 64);
-		Bank.Plan p = Bank.plan(Map.of(IRON, 3), List.of(0.0), 0, 64, 3, coal);
-		same(1, p.ovens().size(), "three pieces: the one that stands");
+		Bank.Plan p = Bank.plan(Map.of(IRON, 3), List.of(0.0), 0, 64, 3, Map.of(COAL, 1));
+		same(1, p.ovens().size(), "three pieces and one coal: the one that stands");
 		same(0, p.ovens().getFirst().standing(), "that one");
 		same(new Fuel.Load(COAL, 1), p.ovens().getFirst().fills().getFirst().fuel(), "its fuel");
-		near(35, p.back(), 0, "filled, then ten seconds a piece");
+		near(Bank.FILL + 30, p.back(), 0, "filled, then ten seconds a piece");
+		p = Bank.plan(Map.of(IRON, 24), List.of(0.0), 0, 64, 3, coal);
+		that(p.ovens().size() >= 4 && p.back() < 75, "iron for a suit of armour, stone and coal in plenty: several at once, a third of the time");
+		same(1, Bank.plan(Map.of(IRON, 6), List.of(0.0), 0, 8, 3, Map.of(COAL, 1)).ovens().size(), "little stone, one coal: one");
 
 		p = Bank.plan(Map.of(IRON, 64), List.of(0.0), 0, 64, 3, coal);
 		that(p.ovens().size() > 1 && fresh(p) == p.ovens().size() - 1, "a stack: more are set up");
 		same(64, pieces(p, IRON), "all of it");
-		same(8, coal(p), "in eights: no coal is lost");
-		that(p.seconds() < 330, "less than half the time of one furnace");
+		that(p.seconds() < 200, "less than a third of the time of one furnace");
+		same(8, coal(Bank.plan(Map.of(IRON, 64), List.of(0.0), 0, 64, 3, Map.of(COAL, 9))), "little coal: in eights, none is lost");
 		that(p.back() <= p.seconds(), "back before all is out");
 		int stack = p.ovens().size();
 		same(1, Bank.plan(Map.of(IRON, 64), List.of(0.0), 0, 0, INF, coal).ovens().size(), "no stone to be had: one");
@@ -50,8 +53,8 @@ public final class BankTest {
 		p = Bank.plan(Map.of(IRON, 20, SAND, 10), List.of(0.0), 0, 0, INF, coal);
 		same(List.of(IRON, SAND), p.ovens().getFirst().fills().stream().map(Bank.Fill::kind).toList(), "one furnace: one kind after the other");
 		same(null, p.ovens().getFirst().fills().getLast().fuel(), "fuel for later is got later");
-		near(5 + 200, p.back(), 0, "back when the first kind is done");
-		near(5 + 200 + 7 + 100 + 2, p.seconds(), 0, "and the end of it");
+		near(Bank.FILL + 200, p.back(), 0, "back when the first kind is done");
+		near(Bank.FILL + 200 + Bank.EMPTY + Bank.FILL + 100 + Bank.EMPTY, p.seconds(), 1e-9, "and the end of it");
 
 		// ---- a lot ----
 		p = Bank.plan(Map.of(IRON, 1000), List.of(0.0), 0, 640, 3, coal);

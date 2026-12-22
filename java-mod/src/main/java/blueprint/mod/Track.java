@@ -33,11 +33,12 @@ public final class Track {
 		keys = Model.keys(mc); will = mine(mc).now().step(keys, mc.player.getYRot(), mc.player.getXRot());
 	}
 	private double outside;
+	/** Set for the length of one planned step (Moves). */ double fall=2.9;
 	String unsafe(Minecraft mc){
 		if(tick%4==0)for(var b:mine(mc).explosions()){
 			if(b.tick()<=40&&b.center().distanceTo(mc.player.position())<b.radius())return "TNT blast predicted in "+b.tick()+" ticks";
 		}
-		return mine(mc).danger(Model.keys(mc));
+		var m=mine(mc);m.fall=fall;return m.danger(Model.keys(mc));
 	}
 	void after(Minecraft mc) {
 		if (will == null) return; tick++; Model.State s = Model.of(mc.player); if (unsure) { unsure = false; promises.clear(); slide = leap = null; last = s; return; } double p = s.off(will), v = s.vOff(will); String k = kind(s, keys); add(k + " 1", p);

@@ -76,7 +76,7 @@ final class Handover {
 		return (left > 0 ? left + " temporary blocks" : "") + (left > 0 && stay > 0 ? " and " : "") + (stay > 0 ? stay + " tables or furnaces" : "") + " could not be taken away" + (j.lookWhy.isEmpty() ? "" : ": " + j.lookWhy);
 	}
 	/** One of its own tables or furnaces, back into the bag. What a furnace still holds comes out first. */
-	private static boolean take(Printer.Job j, BlockPos b) {
+	static boolean take(Printer.Job j, BlockPos b) {
 		Block kind = j.level.getBlockState(b).getBlock();
 		if (kind == Blocks.FURNACE) {
 			if (!j.survival.open(b, FurnaceMenu.class)) return false;

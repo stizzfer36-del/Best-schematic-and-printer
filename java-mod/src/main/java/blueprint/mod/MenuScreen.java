@@ -120,6 +120,7 @@ public final class MenuScreen extends McScreen {
 			.row(slider(1, "mineAmount", 1, 128, 1, () -> Miner.amount, v -> Miner.amount = v)).row(toggle(1, "mineOthers", () -> Miner.others, v -> Miner.others = v), toggle(1, "mineBack", () -> Miner.back, v -> Miner.back = v))
 			.row(b(1.4, "mine", permission.allowed() && !printer.on(), () -> { onClose(); mine = true; }), b(1, "mineHome", permission.allowed() && !printer.on() && Miner.lastHome != null, () -> { onClose(); mineHome = true; }));
 		group("g.chests").row(b(1, known ? "unmark" : "mark", chest != null, () -> { mark(chest); chests(); }), b(1, "chests", !printer.supplies.isEmpty(), this::chests, printer.supplies.size()))
+			.row(b(1, "placed", minecraft.player != null, this::placed))
 			.row(b(1, "chestSort", printer.supplies.size() > 1 && permission.allowed() && !BlueprintMod.busy(), () -> after(() -> Sorting.start(true))));
 		group("g.save").row(b(1.2, "savelm", c, () -> save(".litematic")), b(1, "savenbt", c, () -> save(".nbt")));
 		group("g.market").row(b(1, "market", true, () -> minecraft.gui.setScreen(new MarketScreen())));
@@ -161,6 +162,13 @@ public final class MenuScreen extends McScreen {
 	/** Pictures for the lines of the material list. */
 	private static final Map<String, ItemStack> pictures = new HashMap<>();
 
+	/** Where its tables and furnaces and the marked chests stand in this world and dimension, the nearest first. */
+	private void placed() {
+		record At(String what, BlockPos p) {} List<At> l = new ArrayList<>(); BlockPos me = minecraft.player.blockPosition(); pictures.clear();
+		for (String kind : List.of("table", "furnace")) for (var s : Survival.stood().of(kind)) l.add(new At((kind.equals("table") ? "Crafting table" : "Furnace") + (s.own() ? "" : " (not its own)"), Survival.pos(s.at())));
+		printer.supplies.forEach(c -> l.add(new At("Chest", c))); l.sort(Comparator.comparingDouble(a -> a.p.distSqr(me)));
+		List<String> out = new ArrayList<>(List.of("Placed or used here: " + l.size())); for (At a : l) out.add("  " + a.what + " at " + a.p.toShortString() + ", " + Math.round(Math.sqrt(a.p.distSqr(me))) + " blocks away"); info = l.isEmpty() ? List.of("Nothing was placed in this world yet") : out;
+	}
 	private void chests() {
 		List<String> l = new ArrayList<>(); pictures.clear(); l.add("Supply chests: " + printer.supplies.size()); printer.supplies.forEach(c -> l.add("  " + c.toShortString() + (!minecraft.level.hasChunkAt(c) ? " (far away)" : Supply.chest(minecraft.level.getBlockState(c)) ? "" : " (no chest there now)"))); info = l;
 	}	private void importFile(Path f) {

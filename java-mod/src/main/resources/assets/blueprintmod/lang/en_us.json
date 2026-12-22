@@ -139,6 +139,8 @@
  "blueprintmod.farmTrace.tip": "Aim at the hopper, chest or water where the items start. Says where they get stuck.",
  "blueprintmod.farmScale": "One more?",
  "blueprintmod.farmScale.tip": "From the last measurement and your sales: another module, more chests, or sell first",
+ "blueprintmod.placed": "Placed here",
+ "blueprintmod.placed.tip": "Where the tables and furnaces it set up and your marked chests stand, the nearest first",
  "blueprintmod.farms": "Measured farms",
  "blueprintmod.farms.tip": "What the farms of this world gave when they were last tried out",
  "blueprintmod.g.save": "Save from world",

@@ -54,6 +54,8 @@ final class Sight {
 	boolean solid(BlockPos p) { BlockState s = get(p); return s != null && !s.getCollisionShape(level, p).isEmpty(); }
 	boolean lava(BlockPos p) { BlockState s = get(p); return s != null && s.getFluidState().is(FluidTags.LAVA); }
 	boolean wet(BlockPos p) { BlockState s = get(p); return s != null && !s.getFluidState().isEmpty(); }
+	/** Sand or gravel with nothing under it, or with something under it that was never seen: one block broken beside it and it is gone. sure: only when the hole is known. */
+	boolean loose(BlockPos p, boolean sure) { if (!falls(p)) return false; BlockPos q = p; for (int n = 0; n < 12 && falls(q); n++) q = q.below(); return get(q) == null ? !sure : !solid(q); }
 	boolean falls(BlockPos p) { BlockState s = get(p); return s != null && s.getBlock() instanceof FallingBlock; }
 	/** All seen blocks this is true for. */
 	List<BlockPos> all(Predicate<BlockState> is) { return all(b -> true, is); }
@@ -93,11 +95,23 @@ final class Sight {
 	int stamp(Predicate<Block> kind) { int n = 0; for (var e : tally.entrySet()) if (kind.test(e.getKey())) n += e.getValue()[1]; return n; }
 	/** Changes whenever anything in the section of this cell changes. */
 	int stamp(BlockPos p) { return stamps.get(SectionPos.asLong(p)); }
+	/** Per chunk, over its whole height: how many of its cells were seen. */
+	private final Long2IntOpenHashMap columns = new Long2IntOpenHashMap();
+	private static long column(int cx, int cz) { return (long) cx << 32 | cz & 0xffffffffL; }
+	/** More than a corner of this chunk was seen. */
+	boolean column0(int cx, int cz) { return columns.get(column(cx, cz)) >= 12; }
+	/** How much of what lies in this direction was seen before, 0 to 1: nobody turns round for a view he knows. */
+	double viewed(BlockPos at, double yaw) {
+		int n = 0, all = 0; for (int r = 20; r <= 52; r += 16) for (int a = -36; a <= 36; a += 24) { double w = Math.toRadians(yaw + a); all++; if (column0((int) Math.floor(at.getX() - Math.sin(w) * r) >> 4, (int) Math.floor(at.getZ() + Math.cos(w) * r) >> 4)) n++; }
+		return (double) n / all;
+	}
+	/** So many chunks within four of this one were never looked at. */
+	int unseen(int cx, int cz, java.util.function.BiPredicate<Integer, Integer> known) { int n = 0; for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) if (x * x + z * z <= 18 && !column0(cx + x, cz + z) && !known.test(cx + x, cz + z)) n++; return n; }
 
 	/** The character knows this cell because it dug it, filled it or stands in it. */
 	void touch(BlockPos p) { if (level.hasChunkAt(p)) put(p.asLong(), level.getBlockState(p)); }
 	private void put(long k, BlockState s) {
-		BlockState was = cells.put(k, s); if (was == s) return; changes++; BlockPos p = BlockPos.of(k); long sec = SectionPos.asLong(p); stamps.addTo(sec, 1);
+		BlockState was = cells.put(k, s); if (was == s) return; changes++; BlockPos p = BlockPos.of(k); if (was == null) columns.addTo(column(p.getX() >> 4, p.getZ() >> 4), 1); long sec = SectionPos.asLong(p); stamps.addTo(sec, 1);
 		if (was != null && was.getBlock() == s.getBlock()) return;
 		if (was != null && !was.isAir()) { var m = kinds.get(was.getBlock()); LongOpenHashSet in = m == null ? null : m.get(sec); if (in != null && in.remove(k)) { int[] t = tally.get(was.getBlock()); t[0]--; t[1]++; if (in.isEmpty()) m.remove(sec); } ores.remove(p); }
 		if (!s.isAir()) { var m = kinds.computeIfAbsent(s.getBlock(), b -> new Long2ObjectOpenHashMap<>()); LongOpenHashSet in = m.get(sec); if (in == null) { in = new LongOpenHashSet(); m.put(sec, in); } if (in.add(k)) { int[] t = tally.computeIfAbsent(s.getBlock(), b -> new int[2]); t[0]++; t[1]++; } if (Ore.of(s) != null) ores.put(p, s); }
@@ -110,9 +124,10 @@ final class Sight {
 		BlockPos feet = BlockPos.containing(p.getX(), p.getY() + .01, p.getZ()); touch(feet); touch(feet.above()); if (p.onGround()) touch(BlockPos.containing(p.getX(), p.getY() - .01, p.getZ()));
 		double far = far(mc), tan = Math.tan(Math.toRadians(mc.options.fov().get()) / 2), wide = tan * mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
 		Vec3 eye = p.getEyePosition(), f = Vec3.directionFromRotation(p.getXRot(), p.getYRot()), r = Vec3.directionFromRotation(0, p.getYRot() + 90), u = r.cross(f);
+		double big = p.isEyeInFluid(FluidTags.WATER) || far <= 4 ? far : Math.min(mc.options.getEffectiveRenderDistance() * 16, far * 4); // a tree is five blocks wide and more: it shows from further off than one block
 		for (int i = 0; i < RAYS; i++) { // the same steps of two irrational numbers cover the picture evenly, whatever the count
 			drawn++; double a = drawn * .7548776662466927 % 1 * 2 - 1, b = drawn * .5698402909980532 % 1 * 2 - 1;
-			ray(eye, f.x + r.x * a * wide + u.x * b * tan, f.y + r.y * a * wide + u.y * b * tan, f.z + r.z * a * wide + u.z * b * tan, far);
+			ray(eye, f.x + r.x * a * wide + u.x * b * tan, f.y + r.y * a * wide + u.y * b * tan, f.z + r.z * a * wide + u.z * b * tan, far, big);
 		}
 		rays += RAYS; cost += System.nanoTime() - began;
 	}
@@ -132,15 +147,21 @@ final class Sight {
 		return Math.min(mc.options.getEffectiveRenderDistance() * 16, mc.getWindow().getHeight() / (2 * Math.tan(Math.toRadians(mc.options.fov().get()) / 2)) / PIXELS);
 	}
 	/** Light in this cell: what makes the faces around it visible. */
-	private boolean lit(BlockPos c) { return level.getBrightness(LightLayer.BLOCK, c) >= LIGHT || level.getBrightness(LightLayer.SKY, c) - (level.isDarkOutside() ? 11 : 0) >= LIGHT || night || eye != null && Vec3.atCenterOf(c).distanceToSqr(eye) <= 16; }
-	/** In the dark a player still makes out the faces right in front: about 4 blocks round the eyes. Without this the miner would need torches. */ private boolean night; private Vec3 eye;
+	private boolean lit(BlockPos c) { return level.getBrightness(LightLayer.BLOCK, c) >= LIGHT || level.getBrightness(LightLayer.SKY, c) - (level.isDarkOutside() ? 11 : 0) >= LIGHT || night || eye != null && Vec3.atCenterOf(c).distanceToSqr(eye) <= 20.25; }
+	/** In the dark a player still makes out the faces right in front: as far as the arm reaches, 4.5 blocks round the eyes: there the game also draws a frame round the block that is aimed at. Without this the miner would need torches. */ private boolean night; private Vec3 eye;
 	/** Follows one line of sight from cell to cell until something hides what is behind it. */
-	private void ray(Vec3 o, double dx, double dy, double dz, double far) {
+	private void ray(Vec3 o, double dx, double dy, double dz, double far) { ray(o, dx, dy, dz, far, far); }
+	private void ray(Vec3 o, double dx, double dy, double dz, double far, double big) {
 		double n = Math.sqrt(dx * dx + dy * dy + dz * dz); if (n < 1e-9) return; dx /= n; dy /= n; dz /= n; night = Minecraft.getInstance().player.hasEffect(MobEffects.NIGHT_VISION); eye = o;
 		int x = (int) Math.floor(o.x), y = (int) Math.floor(o.y), z = (int) Math.floor(o.z), sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, water = 0;
 		double tx = dx == 0 ? 1e9 : ((sx > 0 ? x + 1 : x) - o.x) / dx, ty = dy == 0 ? 1e9 : ((sy > 0 ? y + 1 : y) - o.y) / dy, tz = dz == 0 ? 1e9 : ((sz > 0 ? z + 1 : z) - o.z) / dz, ax = dx == 0 ? 1e9 : Math.abs(1 / dx), ay = dy == 0 ? 1e9 : Math.abs(1 / dy), az = dz == 0 ? 1e9 : Math.abs(1 / dz);
 		from.set(x, y, z); boolean light = lit(from);
-		for (double t = 0; t <= far; ) {
+		for (double t = 0; t <= big; ) {
+			if (t > far) { // only whether a tree stands there
+				if (dy > 0 && y > o.y + 40) return; at.set(x, y, z); if (level.isOutsideBuildHeight(y) || !level.hasChunkAt(at)) return; BlockState s = level.getBlockState(at);
+				if (!s.isAir()) { if (light && (s.getBlock() instanceof LeavesBlock || s.is(net.minecraft.tags.BlockTags.LOGS))) { put(at.asLong(), s); return; } if (s.isSolidRender()) return; } else light = lit(at);
+				if (tx < ty && tx < tz) { x += sx; t = tx; tx += ax; } else if (ty < tz) { y += sy; t = ty; ty += ay; } else { z += sz; t = tz; tz += az; } continue;
+			}
 			at.set(x, y, z); if (level.isOutsideBuildHeight(y) || !level.hasChunkAt(at)) return; long k = at.asLong(); BlockState s = level.getBlockState(at);
 			if (s.isAir()) { light = lit(at); if (light) put(k, s); }
 			else {

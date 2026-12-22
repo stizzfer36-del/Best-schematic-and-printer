@@ -25,7 +25,7 @@ final class Shaft {
 	boolean walks(BlockPos a, BlockPos b) { if (!floor(b)) return false; for (BlockPos c : cells(a, b)) if (!open(c)) return false; for (Direction d : Direction.values()) if (s.lava(b.relative(d))) return false; return true; }
 	/** What a step costs, or NO. */
 	int cost(BlockPos a, BlockPos b, boolean dig) {
-		if (j.level.isOutsideBuildHeight(b.below()) || avoid.test(b)) return NO; int t = WALK + (a.getY() == b.getY() ? 0 : 2);
+		if (j.level.isOutsideBuildHeight(b.below()) || avoid.test(b)) return NO; if (dig && b.getY() < a.getY() && !j.pr().oldHands && s.loose(a.below(), false)) return NO; /* the way down beside loose gravel starts from firm ground, or both go down */ int t = WALK + (a.getY() == b.getY() ? 0 : 2);
 		for (BlockPos c : cells(a, b)) {
 			if (open(c)) { if (s.wet(c.above())) t += 5; continue; } if (!dig) return NO; BlockState b0 = s.get(c); if (b0 == null) t += rock(c.getY()); else { if (!b0.getFluidState().isEmpty()) return NO; int d = pick.ticks(b0); if (d >= 1 << 20) return NO; t += d + (b0.getBlock() instanceof FallingBlock ? 15 : 0); }
 			for (Direction d : Direction.values()) { BlockPos n = c.relative(d); if (s.wet(n)) { if (s.lava(n)) return NO; t += 60; } if (d == Direction.UP && s.falls(n)) t += 25; }
@@ -34,6 +34,7 @@ final class Shaft {
 			if (!dig || noFill.contains(b.below()) || pick.plugCount() < 4 || !f.canBeReplaced()) return NO; boolean side = false; for (Direction d : Direction.values()) if (d != Direction.UP && d != way(a, b).getOpposite()) side |= s.solid(b.below().relative(d)); if (!side) return NO; t += 30;
 		}
 		for (Direction d : Direction.values()) if (s.lava(b.relative(d)) || s.lava(b.above().relative(d))) return NO;
+		if (dig && !j.pr().oldHands && s.falls(b.below())) { if (s.loose(b.below(), true)) return NO; if (s.loose(b.below(), false)) t += 60; } // gravel over a cave carries only until something beside it is broken
 		for (Direction d : Direction.Plane.HORIZONTAL) { BlockPos n = b.relative(d); if (s.open(n) && s.open(n.below()) && s.open(n.below(2))) t += 4; } // an edge
 		return t;
 	}

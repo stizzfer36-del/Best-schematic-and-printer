@@ -89,6 +89,7 @@ final class OnTheWay {
 		if (c == null) { j.as(mine, () -> j.release(j.mc.options.keyAttack)); if (++lost > 4) drop(); return; }
 		lost = 0;
 		j.rested = j.age; // the walk leaves the view alone for some ticks
+		j.digging = now;
 		j.as(mine, () -> { j.look(c.yaw(), c.pitch()); j.set(j.mc.options.keyAttack, on(now)); });
 		if (j.age - began > 900) drop();
 	}

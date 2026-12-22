@@ -46,15 +46,24 @@ final class Pick {
 	static int level(ItemStack t, ResourceKey<Enchantment> of) { return Game.level(t, of); }
 	/** Ticks to break this block with this tool, standing on the ground and dry, as a plan assumes: the game's own formula (Game.ticks). */
 	int ticks(ItemStack t, BlockState b) { return Game.ticks(j.mc.player, t, b, j.level); }
+	/** On a pillar straight up: the whole column over the head may go, Miner.lift has looked at each block of it. */ boolean rising;
+	/** On the way to diamonds: so many uses of the pickaxe that can take them are kept for them. */ static int spare;
+	private static final ItemStack CHEAP = new ItemStack(Items.STONE_PICKAXE);
+	private boolean spared(ItemStack t, BlockState b) { return spare > 0 && t.is(ItemTags.PICKAXES) && t.isDamageableItem() && t.getMaxDamage() - t.getDamageValue() <= spare && t.isCorrectToolForDrops(Blocks.DIAMOND_ORE.defaultBlockState()) && !(b.requiresCorrectToolForDrops() && !CHEAP.isCorrectToolForDrops(b)); }
+	/** These uses were kept for exactly this: a plain pickaxe takes the ore that a stone one cannot take, down to its last use but two. */
+	private boolean last(ItemStack t, BlockState b) { return spare > 0 && !j.pr().oldHands && Ore.of(b) == Miner.target && t.is(ItemTags.PICKAXES) && !Mend.dear(t) && !CHEAP.isCorrectToolForDrops(b); }
 	/** Where in the bag the best tool for this block is. -1: none that gives the drop. For what drops more with Fortune the tool with the most of it, otherwise the fastest. */
 	int tool(BlockState b) {
 		var l = j.bag(); int best = -1; double top = 1e9; boolean rich = Ore.of(b) != null; 
 		for (int i = 0; i < l.size(); i++) {
-			ItemStack t = l.get(i); if(!Tasks.allowed(t))continue; boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) && !(spend && t.getMaxDamage() - t.getDamageValue() > 2) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
+			ItemStack t = l.get(i); if(!Tasks.allowed(t)||spared(t,b))continue; boolean needs = b.requiresCorrectToolForDrops() && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW)); if (t.isDamageableItem() ? Care.worn(t) && !((spend || last(t, b)) && t.getMaxDamage() - t.getDamageValue() > 2) : needs) continue; if (needs && !t.isCorrectToolForDrops(b) && !(b.is(Blocks.SNOW) || b.is(Blocks.SNOW_BLOCK) || b.is(Blocks.POWDER_SNOW))) continue; /* snow: its drop does not matter */ if (rich && level(t, Enchantments.SILK_TOUCH) > 0) continue;
 			double v = ticks(t, b) + Mend.spare(t) + (Care.worn(t) && Mend.dear(t) ? 5000 : 0) /* a worn enchanted tool only when nothing else gets it home */ - (rich ? 1000 * level(t, Enchantments.FORTUNE) : 0) + (t.isDamageableItem() ? 0 : .5) + (i == j.mc.player.getInventory().getSelectedSlot() ? -.2 : 0); if (v < top) { top = v; best = i; }
 		}
+		if (best < 0 && bare && !rich) { var inv = j.mc.player.getInventory(); int now = inv.getSelectedSlot(); if (!l.get(now).isDamageableItem()) return now; for (int i = 0; i < 9; i++) if (!l.get(i).isDamageableItem()) return i; }
 		return best;
 	}
+	/** No pickaxe left and none to be made: rock goes by hand as well, 8 to 15 seconds a block. Only to get out. */ private boolean bare;
+	void bare(boolean on) { if (bare != on) { bare = on; cost.clear(); } }
 	/** None of the tools for this block is good any more: two worn plain ones joined, when there are two. */
 	boolean mend(BlockState b) { if (!Mend.instead(j, t -> Tasks.allowed(t) && t.isCorrectToolForDrops(b), 1, null, Double.POSITIVE_INFINITY)) return false; forget(); return tool(b) >= 0; }
 	/** Blocks of rock the pickaxes in the bag are still good for. Some are kept for the way home. */
@@ -91,7 +100,7 @@ final class Pick {
 	}
 	boolean hit(BlockPos p) { return j.mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK && p.equals(h.getBlockPos()); }
 	private boolean gone(BlockPos p) { BlockState b = j.level.getBlockState(p); return b.getCollisionShape(j.level, p).isEmpty() && (b.isAir() || !b.getFluidState().isEmpty() || b.getShape(j.level, p).isEmpty()); }
-	private boolean falling(BlockPos p) { return !j.level.getEntitiesOfClass(FallingBlockEntity.class, new AABB(p).expandTowards(0, 6, 0)).isEmpty(); }
+	boolean falling(BlockPos p) { return !j.level.getEntitiesOfClass(FallingBlockEntity.class, new AABB(p).expandTowards(0, 6, 0)).isEmpty(); }
 
 	// ---- breaking ----
 	/** This block is gone, broken by the character: from a stand or on the way. */
@@ -100,20 +109,26 @@ final class Pick {
 	boolean cut(BlockPos p) {
 		ghostBlock = null; joinChain(p); boolean keep = false; var attack = j.mc.options.keyAttack;
 		try {
-			BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above()))) return no("in my own column");
-			for (int again = 0; again < 30; again++) {
+			BlockPos me = j.feet(); boolean torch = lamps.contains(p) && j.level.getBlockState(p).getLightEmission() > 0; boolean low = j.mc.player.getBoundingBox().getYsize() < 1; /* crawling: the block over the head is broken to stand up */ if (!torch && p.getX() == me.getX() && p.getZ() == me.getZ() && !(p.equals(me.above(low ? 1 : 2)) && !s.falls(p) && !s.falls(p.above())) && !(rising && p.getY() > me.getY() + 1)) return no("in my own column");
+			afresh: for (int again = 0; again < 30; again++) {
 				BlockState b = j.level.getBlockState(p); if (gone(p)) { s.touch(p); return true; }
+				if (!j.pr().oldHands && p.distManhattan(me.below()) == 1 && !p.equals(me) && j.mc.player.onGround() && s.loose(me.below(), false)) return no("the gravel underfoot would go with it");
 				Aim a = see(p); if (a == null) return no("no clear view of " + p.toShortString()); if (j.want.containsKey(p) || j.level.getBlockEntity(p) != null || !torch && ticks(b) >= 1 << 20) return no(Printer.name(b) + " stays");
 				int t = tool(b); if (t < 0) return no("no tool for " + Printer.name(b)); if (t != j.mc.player.getInventory().getSelectedSlot()) { breakChain(); j.look(a.yaw, a.pitch); /* the head turns while the tool changes */ if (!take(t)) return no("no tool in hand"); a = see(p); if (a == null) return no("no clear view"); }
 				j.say("dig", Printer.name(b)); int limit = torch ? 20 : Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60; // as it stands now: off the ground or under water takes 5 times as long each
 				int breaks = j.gather.breaks(); Item held = j.mc.player.getMainHandItem().isEmpty() ? null : j.mc.player.getMainHandItem().getItem();
+				j.digging = p; Vec3 spot = j.mc.player.getEyePosition().add(Vec3.directionFromRotation(a.pitch, a.yaw).scale(a.far)), eye0 = j.mc.player.getEyePosition();
 				for (int n = 0, lost = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
-					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.age - brokeAt < 4); j.tick();
+					if (!j.pr().oldHands && j.mc.player.getEyePosition().distanceToSqr(eye0) > .0025) { // the feet moved: the eyes stay on the same spot of it, or take another one when that is hidden now
+						eye0 = j.mc.player.getEyePosition(); Vec3 to = spot.subtract(eye0); a = new Aim((float) Printer.Job.yaw(to.x, to.z), (float) Printer.Job.pitch(to), to.length(), 0); if (n % 3 == 0 && !hit(p)) { Aim c = see(p); if (c != null) { a = c; spot = eye0.add(Vec3.directionFromRotation(c.pitch, c.yaw).scale(c.far)); } }
+					}
+					j.look(a.yaw, a.pitch); boolean on = hit(p); j.set(attack, on || j.pr().oldHands && j.age - brokeAt < 4); j.tick();
+					if (!j.pr().oldHands && j.mc.player.isInWall()) { breakChain(); j.miner.unbury(); continue afresh; } // gravel over the head hurts: that first
 					if (breaks != j.gather.breaks()) { // a fight or a danger came in between: the block, the place and the tool are looked at again
 						breaks = j.gather.breaks(); breakChain(); if (!j.gather.resume(p, b, held, me, q -> leak(q) == null, j::walk, q -> see(q) != null)) { if (gone(p)) break; return no("interrupted at " + p.toShortString()); }
 						a = see(p); if (a == null) return no("no clear view after the interruption"); n = 0;
 					}
-					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); }
+					if (!on && ++lost > 25) { lost = 0; a = see(p); if (a == null) return no("no clear view any more"); eye0 = j.mc.player.getEyePosition(); spot = eye0.add(Vec3.directionFromRotation(a.pitch, a.yaw).scale(a.far)); }
 				}
 				if (j.level.getBlockState(p).getBlock() == b.getBlock()) {
 					// Fast/chained hold did not break it: release, settle, and try controlled single-block breaks with a fresh face aim.
@@ -144,7 +159,7 @@ final class Pick {
 	boolean calm(BlockPos p) {
 		breakChain();
 		for (int n = 0; n < 8; n++) {
-			BlockPos l = leak(p); if (l == null) return true; boolean lava = s.lava(l); j.say(lava ? "shut out lava" : "shut out water", l.toShortString());
+			BlockPos l = leak(p); if (l == null) return true; boolean lava = s.lava(l); j.say(lava ? "shut out lava" : "shut out water", l.toShortString()); if (lava) j.miner.hot(l);
 			if (put(l)) { BlockPos at = l; j.until(() -> j.level.getFluidState(at).isEmpty(), lava ? 2 : 8); s.into(j.mc, p); s.touch(p); continue; } // until the cell it shut holds no fluid, not a fixed wait
 			put(p); return no((lava ? "lava" : "water") + " at " + l.toShortString());
 		}
@@ -171,10 +186,10 @@ final class Pick {
 	boolean torch(Direction going) {
 		int i = j.find(x -> x.is(Items.TORCH)); if (i < 0) return no("no torches"); BlockPos head = j.feet().above();
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite()}) {
-			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); torches++; return true; }
+			BlockPos w = head.relative(d); if (felt(w) && j.level.getBlockState(w).isFaceSturdy(j.level, w, d.getOpposite()) && set(head, i, Blocks.WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite()))) { lamps.add(head); Gather.ours.add(head.immutable()); torches++; return true; }
 		}
 		for (Direction d : new Direction[]{going.getCounterClockWise(), going.getClockWise(), going.getOpposite(), going}) {
-			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); torches++; return true; }
+			BlockPos c = j.feet().relative(d); if (!felt(c) && s.knows(c) && s.solid(c.below()) && j.level.getBlockState(c.below()).isFaceSturdy(j.level, c.below(), Direction.UP) && set(c, i, Blocks.TORCH.defaultBlockState())) { lamps.add(c); Gather.ours.add(c.immutable()); torches++; return true; }
 		}
 		return no("no place for a torch");
 	}

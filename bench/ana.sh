@@ -1,0 +1,1 @@
+awk -F'\t' 'NR>1{k=$14; sub(/ at .*/,"",k); sub(/:.*/,":",k); if($14 ~ /^excavate: [A-Z]/||$14 ~/^dig: /||$14 ~/^mine: /||$14 ~/^chop: /)k="dig"; c[k]++; if($7=="A"&&$8==0)a[k]++; if($8>0)p[k]++} END{for(k in c)print c[k],"pause",p[k]+0,"digging",a[k]+0,k}' $1 | sort -rn | head -${2:-24}

@@ -5,13 +5,15 @@ import java.util.*;
 /** A big load for the furnaces: over how many it is shared, what goes into each and when to come back. One more furnace is only set up when the time it saves is worth its stone and the work with it. */
 public final class Bank {
 	private Bank() {}
-	/** Up to here one furnace does it. */
-	public static final int FEW = 32;
+	/** Up to here one furnace does it: nobody sets up a second one for two pieces. */
+	public static final int FEW = 2;
 	/** Never more side by side than this, and never more in one than a stack. */
-	public static final int MOST = 6, LOAD = 64;
+	public static final int MOST = 8, LOAD = 64;
 	/** Seconds: one piece, to open and fill one, to empty one, to craft one, to set one down, what one more has to save at least, a piece of cobblestone when nobody knows, and fuel that burns for nothing while it could smelt one piece. */
-	static final double PIECE = 10, FILL = 5, EMPTY = 2, CRAFT = 4, SET = 4, GAIN = 10, STONE = 3, WASTE = 3;
+	static final double PIECE = 10, FILL = 2, EMPTY = .8, CRAFT = .6, SET = 1.2, GAIN = 1.5, STONE = 3, WASTE = 3; // the hand times as measured in the game on 2026-12-22
 	static final int STONES = 8;
+	/** So much cobblestone is kept for shutting holes and for bridges. What is more than that has no other use: a furnace of it costs nothing that would have to be got again. */
+	static final int KEEP = 8;
 	/** One load. fuel null: got when its turn comes. */
 	public record Fill(String kind, int pieces, Fuel.Load fuel) {}
 	/** standing: its place in the list of those that stand; -1: set one up. fills: one after the other, a kind each. */
@@ -53,6 +55,8 @@ public final class Bank {
 		List<Integer> stand = new ArrayList<>();
 		for (int i = 0; i < ways.size(); i++) if (Double.isFinite(ways.get(i))) stand.add(i);
 		stand.sort(Comparator.comparingDouble(ways::get));
+		// fuel that is there in plenty may burn for nothing sooner than somebody waits for it
+		double plenty = burn.entrySet().stream().mapToDouble(e -> Math.max(0, Fuel.burns(e.getKey())) * e.getValue()).sum() >= 3.0 * all ? .4 : WASTE;
 		Plan best = null;
 		double top = Double.POSITIVE_INFINITY, now = 0, worth = 0;
 		List<Double> starts = new ArrayList<>();
@@ -65,7 +69,8 @@ public final class Bank {
 					int lack = Math.min(STONES, Math.max(0, (nth - carried) * STONES - stone));
 					if (lack > 0 && !Double.isFinite(each)) break;
 					now += CRAFT + (lack > 0 ? lack * each : 0);
-					worth += (STONES - lack) * (Double.isFinite(each) ? each : STONE); // what is used from the bag has to be got again some day
+					int kept = Math.clamp((nth - carried) * STONES + KEEP - stone, 0, STONES);
+					worth += Math.max(0, kept - lack) * (Double.isFinite(each) ? each : STONE); // what is used of the stock has to be got again some day
 				}
 			}
 			now += FILL;
@@ -84,7 +89,7 @@ public final class Bank {
 					end = Math.max(end, r.end);
 				}
 				end += k * EMPTY;
-				double score = end + now / 2 + worth + waste[0] * WASTE + k * GAIN; // now: work of the hands, other things could be done in that time
+				double score = end + now / 2 + worth + waste[0] * plenty + k * GAIN; // now: work of the hands, other things could be done in that time
 				if (score >= top - 1e-9) continue;
 				top = score;
 				best = new Plan(ovens, back, end);

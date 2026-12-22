@@ -121,7 +121,7 @@ final class Perils {
 		if (lava) {
 			j.say("out of the lava", j.feet().toShortString());
 			for (int n = 0; n < 160 && p.isInLava(); n++) {
-				BlockPos to = near(8, c -> Planner.standable(j.level, c) && j.level.getFluidState(c).isEmpty() && j.level.getFluidState(c.above()).isEmpty());
+				BlockPos to = j.pr().oldHands ? null : ashore(); if (to == null) to = near(8, c -> Planner.standable(j.level, c) && j.level.getFluidState(c).isEmpty() && j.level.getFluidState(c.above()).isEmpty());
 				if (to == null) { j.hold(o.keyJump); j.tick(); continue; }
 				double dx = to.getX() + .5 - p.getX(), dz = to.getZ() + .5 - p.getZ();
 				j.look(Printer.Job.yaw(dx, dz), 0);
@@ -161,6 +161,15 @@ final class Perils {
 				j.until(() -> j.count(Items.WATER_BUCKET) != had, 10);
 			}
 		}
+	}
+	/** The nearest dry place to stand that can be got to from here, through the lava if need be, and not only the nearest by the air line, which may lie behind a wall. */
+	private BlockPos ashore() {
+		BlockPos f = j.feet(); Set<BlockPos> been = new HashSet<>(Set.of(f)); ArrayDeque<BlockPos> q = new ArrayDeque<>(been);
+		while (!q.isEmpty() && been.size() < 1500) {
+			BlockPos c = q.poll(); if (!c.equals(f) && Planner.standable(j.level, c) && j.level.getFluidState(c).isEmpty() && j.level.getFluidState(c.above()).isEmpty()) return c;
+			for (Direction d : new Direction[]{Direction.UP, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.DOWN}) { BlockPos n = c.relative(d); if (j.level.hasChunkAt(n) && j.level.getBlockState(n).getCollisionShape(j.level, n).isEmpty() && j.level.getBlockState(n.above()).getCollisionShape(j.level, n.above()).isEmpty() && been.add(n)) q.add(n); }
+		}
+		return null;
 	}
 	private BlockPos puddle() { return near(6, c -> j.level.getFluidState(c).is(FluidTags.WATER) && passes(c.above())); }
 	private String world() { return Recall.world(j); }

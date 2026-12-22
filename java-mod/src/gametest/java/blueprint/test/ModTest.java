@@ -64,6 +64,21 @@ public class ModTest implements FabricClientGameTest {
 					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
 					if (!env("BP_PART", "").equals("talk")) new blueprint.mod.WoodCheck(ctx, w, this::check).run(env("BP_PART", "")); if (System.getProperty("blueprint.talk.port") != null) new blueprint.mod.TalkCheck(ctx, w, this::check).run();
 				}
+			} else if (TEST.equals("bench") && env("BP_LIST", "").equals("wild")) { // natural worlds, one per seed: an empty bag, mobs and nights as they come
+				JsonObject bench = new JsonObject(); result.add("bench", bench);
+				for (String seed : env("BP_SEEDS", "7").split("[ ,]+")) try (TestSingleplayerContext w = ctx.worldBuilder().adjustSettings(s -> {
+					s.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL); s.setSeed(seed);
+					s.setWorldType(s.getNormalPresetList().stream().filter(e -> e.preset() != null && e.preset().is(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL)).findFirst().orElseThrow());
+				}).create()) {
+					w.getConnection().waitForChunksRender(); ctx.runOnClient(blueprint.mod.Speed::view); if (Speed.X > 1) w.getServer().runCommand("tick rate " + Float.parseFloat(RATE) * Speed.X);
+					menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					new blueprint.mod.BenchCheck(ctx, w, this::check, bench).wild(Long.parseLong(seed), Integer.parseInt(env("BP_MOST", "24000"))); ctx.runOnClient(mc -> { if (!env("BP_VIEW", "").isEmpty()) mc.options.renderDistance().set(5); }); // the next world is waited for with the small view
+				}
+			} else if (TEST.equals("bench")) {
+				try (TestSingleplayerContext w = world()) {
+					importIt("tiny.nbt", false); menu(); if (!ctx.computeOnClient(client -> BlueprintMod.permission.allowed())) press("I've confirmed"); closeMenu();
+					JsonObject bench = new JsonObject(); result.add("bench", bench); new blueprint.mod.BenchCheck(ctx, w, this::check, bench).run(env("BP_LIST", "pit trees tools armour vein house.litematic"), env("BP_SEEDS", "1"));
+				}
 			} else if (TEST.equals("newest")) {
 				newest(env("BP_PART", ""));
 			} else if (TEST.equals("moves")) { try (TestSingleplayerContext w = world()) { moves(w, env("BP_PART", "")); } } else if (TEST.equals("model")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.ModelCheck(ctx, w, run, this::check).run(); moves(w, env("BP_PART", "gaps+climbing+building a way")); } } else if (TEST.equals("motion")) { try (TestSingleplayerContext w = world()) { new Motion(ctx, w, run).run(); } } else if (TEST.equals("market")) { try (TestSingleplayerContext w = world()) { new blueprint.mod.MarketCheck(ctx, this::check).run(); } } else if (TEST.equals("shop")) { try (TestSingleplayerContext w = world()) { shop(w); } } else if (TEST.equals("turned")) turned(); else if (TEST.equals("care")) { care(); new SupplyTest(this, ctx).care(); } else if (TEST.equals("living")) living(); else if (TEST.equals("look")) new Look(this, ctx, result).pictures(); else if (TEST.equals("gates")) { gates(); new SupplyTest(this, ctx).gates(); } else if (TEST.equals("supply")) new SupplyTest(this, ctx).run(); else if (TEST.equals("round")) round(); else if (TEST.equals("tools")) tools(); else if (TEST.equals("feel")) feel(); else if (TEST.equals("trips")) trips(); else if (TEST.equals("skills")) new SkillTest(this).run(); else if (TEST.equals("part")) part(System.getenv("BP_FILE")); else { build(System.getenv("BP_FILE")); for (String more : env("BP_MORE", "").split(",")) if (!more.isBlank()) { System.out.println("BPFILE " + more); name = more + ":"; build(more.trim()); } } // several in one client

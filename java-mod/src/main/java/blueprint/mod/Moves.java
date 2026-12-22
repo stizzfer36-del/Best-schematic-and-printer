@@ -88,6 +88,7 @@ final class Moves {
 	}
 	/** The run-up that lands safest, or null when none is safe. */
 	Jump jump(Node a, Node g, Direction dir, double safe) {
+		if (missed.contains(List.of(a.cell, g.cell))) return null;
 		live = false; int room = 0; for (Node b = a; room < 4 && b != null; ) { b = spot(a.cell.relative(dir.getOpposite(), room + 1)); if (b == null || b.kind != 'f' || b.y != a.y || b.low) break; room++; }
 		List<Object> key = key(a, g, room, room); if (known.containsKey(key)) return known.get(key) instanceof Jump q && q.margin >= safe ? q : null;
 		float yaw = dir.toYRot(); double ax = dir.getStepX(), az = dir.getStepZ(); Jump best = null;
@@ -115,7 +116,7 @@ final class Moves {
 		for (Direction d : Direction.Plane.HORIZONTAL) {
 			boolean beside = false; for (int y = 1; y >= -3 && !beside; y--) { Node g = spot(a.cell.relative(d).above(y)); if (g == null) continue; Leg k = check(a, g, g.kind == 'w' || a.kind == 'w' ? How.SWIM : How.WALK); if (k != null) { l.add(k); beside = y <= 0 && y > -2; } }
 			if (!bold || beside || a.kind != 'f' || a.low) continue; boolean over = false;
-			for (int n = 2; n <= 6 && !over; n++) for (int y = 1; y >= -3 && !over; y--) { Node g = spot(a.cell.relative(d, n).above(y)); if (g == null || g.kind != 'f' || g.low) continue; Jump q = jump(a, g, d, SAFE); if (q != null) { l.add(new Leg(a, g, How.GAP, q.ticks + 12 + 10 * q.back, q)); over = true; } }
+			for (int n = 2; n <= 6 && !over; n++) for (int y = 1; y >= -3 && !over; y--) { if (!j.pr().oldHands && (n > 4 && y > 0 || n > 5 && y > -2)) continue; /* nobody jumps that far */ Node g = spot(a.cell.relative(d, n).above(y)); if (g == null || g.kind != 'f' || g.low) continue; Jump q = jump(a, g, d, SAFE); if (q != null && (j.pr().oldHands || q.margin >= .4 || !deadly(a, d, n))) { l.add(new Leg(a, g, How.GAP, q.ticks + 12 + 10 * q.back, q)); over = true; } }
 			if (dirt > 0 && level.getBlockState(a.cell.below()).isCollisionShapeFullBlock(level, a.cell.below())) for (int n = 2; n <= Math.min(dirt + 1, 24); n++) { BlockPos c = a.cell.relative(d, n - 1); if (spot(c) != null && n > 2 || !level.getBlockState(c).isAir() || !level.getBlockState(c.above()).isAir() || !level.getBlockState(c.below()).canBeReplaced()) break; Node g = spot(a.cell.relative(d, n)); if (g != null && g.kind == 'f' && g.y == a.y) { l.add(new Leg(a, g, How.SPAN, 22 * n, null)); break; } if (a.cell.relative(d, n).equals(goal)) { l.add(new Leg(a, new Node(goal, 'f', goal.getY(), false), How.SPAN, 22 * n, null)); break; } }
 		}
 		for (int y : new int[]{1, -1}) { Node g = spot(a.cell.above(y)); if (g == null || a.kind == 'f' && g.kind == 'f') continue; Leg k = check(a, g, g.kind == 'w' && a.kind == 'w' ? How.SWIM : How.CLIMB); if (k != null) l.add(k); }
@@ -128,8 +129,9 @@ final class Moves {
 	/** Jumps over gaps and building a way are only thought about when nothing else gets there. */
 	List<Leg> path(Node from, BlockPos to) { if (spot(to) == null && (!mayPlace || j.count(Printer.HELPER.asItem()) == 0)) return null; /* nothing to stand on there */ bold = false; List<Leg> l = spot(to) == null ? null : path1(from, to); if (l == null) { bold = true; l = path1(from, to); } return l; }
 	private List<Leg> path1(Node from, BlockPos to) {
-		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>();
+		goal = to; Map<BlockPos, Leg> by = new HashMap<>(); Map<BlockPos, Double> cost = new HashMap<>(Map.of(from.cell, 0.0)); record At(Node n, double c, double f) {} PriorityQueue<At> q = new PriorityQueue<>(Comparator.comparingDouble(At::f)); q.add(new At(from, 0, 0)); Set<BlockPos> done = new HashSet<>(); long till = System.nanoTime() + (j.pr().oldHands ? Long.MAX_VALUE / 4 : 1_500_000_000L); // nobody stands there thinking for minutes
 		while (!q.isEmpty() && done.size() < most) {
+			if (System.nanoTime() > till) { j.say("no way", "not found in 1.5 s, " + done.size() + " places looked at"); break; }
 			At a = q.poll(); if (!done.add(a.n.cell)) continue; if (a.n.cell.equals(to)) { LinkedList<Leg> out = new LinkedList<>(); for (BlockPos c = to; !c.equals(from.cell); c = by.get(c).from.cell) out.addFirst(by.get(c)); expected = a.c; return out; }
 			j.breathe(); for (Leg l : legs(a.n)) { double c = a.c + l.ticks; if (c < cost.getOrDefault(l.to.cell, 1e9)) { cost.put(l.to.cell, c); by.put(l.to.cell, l); q.add(new At(l.to, c, c + pull * Math.hypot(l.to.x() - to.getX() - .5, l.to.z() - to.getZ() - .5))); } }
 		}
@@ -140,14 +142,16 @@ final class Moves {
 	/** Goes to the cell, whatever it takes. After a knock: stops, waits until it lies still, looks where it is and starts anew. */
 	boolean go(BlockPos to) {
 		if (spot(to) == null && Planner.standable(level, to) && spot(to.below()) != null) to = to.below(); // the walking search calls a half slab by the cell above it
-		why = ""; took = ""; expected = 0; double first = 0;
+		why = ""; took = ""; expected = 0; double first = 0; Vec3 failed = null;
 		for (int n = 0; n < 8; n++) {
+			if (failed != null && failed.distanceTo(j.mc.player.position()) < .5) { j.say("no way", why = "twice stuck at the same place, on the way to " + to.toShortString()); return false; } // the same way again ends the same
 			if (j.pr().track.takeKnock()) settle();
 			Node from = here(); if (from == null) { settle(); from = here(); } if (from == null) { why = "nothing to stand on here"; return false; }
 			if (from.cell.equals(to) && arrived(Model.of(j.mc.player), from, .35)) { if (n == 0) return true; j.halt(); return true; }
 			List<Leg> l = path(from, to); if (first == 0) first = expected; expected = first; if (l == null) { why = "no way the model calls safe, from " + from.cell.toShortString() + " to " + to.toShortString(); j.say("no way", why); return false; }
 			StringBuilder b = new StringBuilder(); How h = null; for (Leg k : l) if (k.how != h) b.append(b.isEmpty() ? "" : ", ").append((h = k.how).name().toLowerCase(Locale.ROOT)).append(k.jump == null ? "" : String.format(Locale.ROOT, " of %d (run-up %d, %s, margin %.2f)", k.from.cell.distManhattan(k.to.cell) - 1, k.jump.back, k.jump.sprint ? "sprinting" : "walking", k.jump.margin)); took += (took.isEmpty() ? "" : " | ") + b; j.say("way", b + ", " + Math.round(expected) + " ticks by the model");
-			if (follow(l)) { j.halt(); j.release(j.mc.options.keyShift); return true; }
+			Vec3 from0 = j.mc.player.position(); int gaps = missed.size(); if (follow(l)) { j.halt(); j.release(j.mc.options.keyShift); return true; }
+			if (!j.pr().track.knocked && from0.distanceTo(j.mc.player.position()) < .5 && missed.size() == gaps) failed = j.mc.player.position();
 		}
 		return false;
 	}
@@ -159,19 +163,47 @@ final class Moves {
 	private static Direction way(Node a, Node g) { int x = g.cell.getX() - a.cell.getX(), z = g.cell.getZ() - a.cell.getZ(); return x == 0 && z == 0 ? g.cell.getY() > a.cell.getY() ? Direction.UP : Direction.DOWN : Math.abs(x) > Math.abs(z) ? x > 0 ? Direction.EAST : Direction.WEST : z > 0 ? Direction.SOUTH : Direction.NORTH; }
 	boolean follow(List<Leg> in) {
 		List<Leg> l = new ArrayList<>(); // straight level runs in one go
-		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else if (p != null && p.how == How.CLIMB && k.how == How.CLIMB && column(p) && column(k) && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.CLIMB, p.ticks + k.ticks, null)); else l.add(k); }
+		for (Leg k : in) { Leg p = l.isEmpty() ? null : l.get(l.size() - 1); if (p != null && p.how == How.WALK && k.how == How.WALK && plain(p.from) && plain(p.to) && plain(k.to) && p.from.y == k.to.y && p.to.y == p.from.y /* not over a block and down again: that is no level run */ && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.WALK, p.ticks + k.ticks, null)); else if (p != null && p.how == How.CLIMB && k.how == How.CLIMB && column(p) && column(k) && way(p.from, p.to) == way(k.from, k.to)) l.set(l.size() - 1, new Leg(p.from, k.to, How.CLIMB, p.ticks + k.ticks, null)); else l.add(k); }
+		if (!j.pr().oldHands) l = straight(l);
 		for (int i = 0; i < l.size(); i++) {
 			Leg k = l.get(i), n = i + 1 < l.size() ? l.get(i + 1) : null; boolean ok = switch (k.how) { case GAP -> { j.leaping = true; try { yield leap(k); } finally { j.leaping = false; } } /* no eating between run-up and landing */ case SPAN -> span(k); case PILLAR -> pillar(k); default -> walk(k, n); };
 			if (!ok) { if (j.pr().track.knocked) { j.say("knocked off course", j.pr().track.how); } else if (why.isEmpty()) why = k.how.name().toLowerCase(Locale.ROOT) + " to " + k.to.cell.toShortString() + " did not work"; j.halt(); return false; }
 		}
 		j.ease(); return true;
 	}
+	/** The search goes from cell to cell in four directions, so a slanting way comes out as a stair with a stop and a turn at every block. Over level ground and open water it becomes one line, as far as nothing is in the way. */
+	private List<Leg> straight(List<Leg> l) {
+		List<Leg> out = new ArrayList<>(); Map<BlockPos, Boolean> free = new HashMap<>();
+		for (int i = 0; i < l.size(); ) {
+			Leg k = l.get(i); int to = i; double ticks = k.ticks;
+			if (k.how == How.WALK || k.how == How.SWIM) { double sum = k.ticks; for (int n = i + 1; n < l.size() && n < i + 40 && l.get(n).how == k.how; n++) { sum += l.get(n).ticks; if (clear(k.from, l.get(n).to, free)) { to = n; ticks = sum; } else if (n > to + 6) break; } }
+			out.add(to == i ? k : new Leg(k.from, l.get(to).to, k.how, ticks, null)); i = to + 1;
+		}
+		return out;
+	}
+	private boolean clear(Node a, Node g, Map<BlockPos, Boolean> free) {
+		if (careful || a.kind == 'c' || a.kind != g.kind || a.y != g.y || a.low || g.low) return false; j.breathe();
+		double dx = g.x() - a.x(), dz = g.z() - a.z(), d = Math.hypot(dx, dz); if (d < .1 || d > 40) return false;
+		for (double t = 0; t <= d; t += .25) for (int x = -1; x <= 1; x += 2) for (int z = -1; z <= 1; z += 2) {
+			BlockPos c = BlockPos.containing(a.x() + dx * t / d + x * .4, a.cell.getY(), a.z() + dz * t / d + z * .4);
+			if (!free.computeIfAbsent(c, q -> { Node n = spot(q); return n != null && n.kind == a.kind && n.y == a.y && !n.low && (n.kind == 'w' || plain(n)); })) return false;
+		}
+		return true;
+	}
+	/** How far the way turns from one leg to the next, in degrees; straight up or down counts as a full stop. */
+	private static double turns(Leg k, Leg n) { if (column(k) || column(n)) return way(k.from, k.to) == way(n.from, n.to) ? 0 : 180; return Math.abs(net.minecraft.util.Mth.wrapDegrees(Printer.Job.yaw(n.to.x() - n.from.x(), n.to.z() - n.from.z()) - Printer.Job.yaw(k.to.x() - k.from.x(), k.to.z() - k.from.z()))); }
+	/** A drop of three blocks that the way was planned over is none that the guard at the edge should stop at: it used to crouch there until the time was up. */
 	private boolean walk(Leg k, Leg n) {
-		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || way(k.from, g) != way(n.from, n.to) || n.to.y < g.y - 1.1; boolean run = j.feel().gait() > 0, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z());
+		double down = k.from.y - k.to.y; if (down <= 2.5 || down > 3.05) return walk1(k, n);
+		j.pr().track.fall = 3.1; try { return walk1(k, n); } finally { j.pr().track.fall = 2.9; }
+	}
+	private boolean walk1(Leg k, Leg n) {
+		Node g = k.to; boolean stop = n == null || n.how == How.GAP || n.how == How.SPAN || n.how == How.PILLAR || (j.pr().oldHands || cliff(g) ? way(k.from, g) != way(n.from, n.to) : turns(k, n) > 50) || n.to.y < g.y - 1.1; boolean run = j.feel().gait() > 0, braked = false; double len = Math.hypot(g.x() - k.from.x(), g.z() - k.from.z()); Vec3 since = null;
 		for (int t = 0, max = (int) (k.ticks * 4) + 60; t < max; t++) {
+			if (t % 20 == 0) { Vec3 now = j.mc.player.position(); if (since != null && since.distanceTo(now) < .1 && len > 1) { why = "something is in the way before " + g.cell.toShortString(); return false; } since = now; } // a second at the same place
 			if (j.pr().track.knocked) return false; j.atStart(); Model.State s = real(); double near = n == null ? .2 : stop ? .25 : .45;
 			if (arrived(s, g, near) && (!stop || g.kind != 'f' || s.speed() < .06)) { if (n == null) { int last = g.kind == 'w' ? Model.JUMP : g.low ? Model.SNEAK : 0; apply(last); if (last == Model.SNEAK) j.crouched(true, 2); else j.stopped(2); } return true; }
-			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) j.look(Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()), 18); live = true; int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
+			if (len > 0 && Math.hypot(g.x() - s.x(), g.z() - s.z()) > .8) { double a = Printer.Job.yaw(g.x() - s.x(), g.z() - s.z()); if (!j.pr().oldHands && n != null && n.how == k.how && Math.hypot(n.to.x() - s.x(), n.to.z() - s.z()) > 1.5) a += Math.clamp(net.minecraft.util.Mth.wrapDegrees(Printer.Job.yaw(n.to.x() - s.x(), n.to.z() - s.z()) - a), -25, 25); j.look(a, 18); } live = true; int q = keys(s, k.from, g, stop, run && len > 1.5, j.mc.player.getYRot()); apply(q);
 			j.say(g.kind == 'w' || k.from.kind == 'w' ? "swim" : len == 0 ? "climb" : (q & 15) == 0 ? "brake" : (q & Model.JUMP) != 0 ? "jump" : (q & Model.SNEAK) != 0 ? "crouch along" : (q & Model.SPRINT) != 0 ? "sprint" : "walk", (q & 15) == 0 && len > 0 ? "the model says it slides the rest" : "to " + g.cell.toShortString());
 			if ((q & 15) == 0 && len > 0 && s.ground() && s.speed() > .05 && !braked) { braked = true; j.pr().track.promise(j.mc, "stop", q); } if (q == 0 || q == Model.SNEAK) j.pr().track.slides(j.mc, q); if ((q & Model.JUMP) != 0 && s.ground()) { j.pr().track.promise(j.mc, "jump", q); j.pr().track.leaps(j.mc, "up", q, 99); }
 			j.tick();
@@ -179,10 +211,23 @@ final class Moves {
 		return false;
 	}
 	/** Back for the run-up, face the gap, run, and jump at the tick from which the model lands best. Never over the edge without a good landing. */
+	/** Lava under the gap, or a fall that costs more than half of the health: over that only with room to spare. */
+	private boolean deadly(Node a, Direction d, int len) {
+		int most = 3 + (int) (j.mc.player.getHealth() / 2);
+		for (int i = 1; i < len; i++) for (int down = 1; ; down++) {
+			BlockPos p = a.cell.relative(d, i).below(down); if (down > most || !level.hasChunkAt(p) || level.getFluidState(p).is(net.minecraft.tags.FluidTags.LAVA)) return true;
+			if (!level.getFluidState(p).isEmpty() || !level.getBlockState(p).getCollisionShape(level, p).isEmpty()) break;
+		}
+		return false;
+	}
+	private final Set<List<BlockPos>> missed = new HashSet<>(); // gaps it did not get over: another way from now on
 	private boolean leap(Leg k) {
+		try { boolean ok = leap1(k); if (!ok && !j.pr().oldHands) missed.add(List.of(k.from.cell, k.to.cell)); return ok; } finally { j.takeOff = false; }
+	}
+	private boolean leap1(Leg k) {
 		Direction dir = way(k.from, k.to); Node a = k.from, g = k.to; double ax = dir.getStepX(), az = dir.getStepZ(); float yaw = dir.toYRot(); Track track = j.pr().track;
 		if (k.jump.back > 0) { Node b = spot(a.cell.relative(dir.getOpposite(), k.jump.back)); j.say("run-up", k.jump.back + " back"); if (b == null || !walk(new Leg(a, b, How.WALK, 5 * k.jump.back, null), null)) return false; }
-		j.turn(yaw, 15, 40, .3); int go = Model.F | (k.jump.sprint ? Model.SPRINT : 0); yaw = j.mc.player.getYRot();
+		j.turn(yaw, 15, 40, .3); int go = Model.F | (k.jump.sprint ? Model.SPRINT : 0); yaw = j.mc.player.getYRot(); j.takeOff = !j.pr().oldHands; // from here the landing itself is looked at before every step, the guard at the edge would only hold it back
 		for (int t = 0; t < 40; t++) {
 			if (track.knocked) return false; j.atStart(); Model.State s = real(); double left = (a.x() - s.x()) * ax + (a.z() - s.z()) * az + .8; double[] now = {-9}, next = {-9}; boolean off = false, stays = true;
 			if (left < .8) { live = true; model.mark(); now = land(g, yaw, k.jump.sprint, ax, az); model.back(); Model.State m = model.step(go, yaw, 15); off = !m.ground(); if (!off) { stays = model.rest(Model.SNEAK, yaw, 12).y() > a.y - .1; next = land(g, yaw, k.jump.sprint, ax, az); } }

@@ -1,0 +1,3 @@
+#!/bin/bash
+# usage: spin.sh <run dir>...   per scene: ticks, full turns, turns per 1000 ticks, swings back, ticks spent looking round
+for R in "$@"; do echo "$R"; for f in "$R"/trace-*.tsv; do awk -F'\t' -v n="$(basename $f .tsv)" 'NR>2{d=$5-y; a=d<0?-d:d; if(a<200){T+=a; if(a>8){s=d>0?1:-1; if(ls&&s!=ls&&$1-lt<20&&acc>40)w++; if(s!=ls)acc=0; acc+=a; ls=s; lt=$1}} if($14~/^look around/)L++; v=sqrt(($2-x)^2+($4-z)^2); if(v<20)D+=v; t++} {y=$5;x=$2;z=$4} END{printf "  %s: %d ticks, %.0f turns, %.1f turns per 1000 ticks, %d swings, looking round %d, walked %d blocks\n",n,t,T/360,T/360*1000/t,w,L,D}' "$f"; done; done

@@ -14,8 +14,11 @@ public final class Speed {
 		mc.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
 		mc.options.framerateLimit().set(260);
 		if("wildfarm".equals(System.getenv("BP_TEST"))||"minewild".equals(System.getenv("BP_TEST"))){mc.options.renderDistance().set(5);mc.options.simulationDistance().set(5);}
+		String view = System.getenv("BP_VIEW"); if (view != null && !view.isEmpty()) { mc.options.renderDistance().set(5); } // the wide view comes when the world stands: view()
 		mc.options.enableVsync().set(false); Printer.byTick = true; Printer.clock = () -> now() / 1_000_000; // the camera turns by game time, not by the clock on the wall
 	}
+	/** The view the test asks for, set once the world is there: waiting for all of it to be drawn never ends in a hidden window. */
+	public static void view(Minecraft mc) { String view = System.getenv("BP_VIEW"); if (view != null && !view.isEmpty()) { mc.options.renderDistance().set(Integer.parseInt(view)); mc.options.simulationDistance().set(8); } }
 	/** Game time in nanoseconds. */
 	public static long now() { return ticks * 50_000_000L; }
 	/** For drawn frames: the real clock at normal speed, game time otherwise. */

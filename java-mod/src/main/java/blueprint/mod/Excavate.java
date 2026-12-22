@@ -65,7 +65,7 @@ final class Excavate {
 	/** The marked box, everything natural in it. Stops before the first block when there is lava in it. */
 	private boolean scanned;
  boolean cleared(){
-  return scanned&&left.isEmpty()&&lost==0&&todo.stream().allMatch(p->j.level.hasChunkAt(p)&&j.level.getBlockState(p).isAir());
+  return scanned&&left.isEmpty()&&missed()==0&&todo.stream().allMatch(p->j.level.hasChunkAt(p)&&j.level.getBlockState(p).isAir());
  }
  String box(BlockPos a, BlockPos b) {
 		if (a == null || b == null) return "Excavate: set Point 1 and Point 2 first";
@@ -198,12 +198,14 @@ final class Excavate {
 	private BlockPos first(Collection<BlockPos> open) { var order = lanes.order(); return Collections.min(open, (p, q) -> order.compare(Recall.cell(p), Recall.cell(q))); }
 	/** May this one be broken while the feet are still on the way? The same checks as from a stand; and something to shut it with when nobody knows what lies behind. */
 	private boolean onTheWay(BlockPos p, Set<BlockPos> k) {
-		if (!todo.contains(p) || skip.contains(p) || k.contains(p) || next.contains(p) || !open(p) || !inside(p) || hazard(p) != null || j.mc.player.getHealth() <= 8 || leave(p, j.level.getBlockState(p)) != null) return false;
+		if (!todo.contains(p) || skip.contains(p) || holds.contains(p) || k.contains(p) || next.contains(p) || !open(p) || !inside(p) || hazard(p) != null || j.mc.player.getHealth() <= 8 || leave(p, j.level.getBlockState(p)) != null) return false;
 		if (j.miner.pick.plugCount() > 0) return true; for (Direction d : Direction.values()) if (!j.sight.knows(p.relative(d))) return false; return true;
 	}
 	private void went(BlockPos p, BlockState was) { dug.add(p); pending.add(p); for (Direction d : Direction.values()) j.sight.touch(p.relative(d)); j.gather.broke(p, was); }
 	private String stop(String why) { flush(); return why + ": " + done(); }
-	private String done() { return dug.size() + " dug, " + todo.stream().filter(p -> !j.level.getBlockState(p).isAir()).count() + " still there" + leftOver() + (lost > 0 ? ", " + lost + " drops not picked up" : ""); }
+	private String done() { return dug.size() + " dug, " + todo.stream().filter(p -> !j.level.getBlockState(p).isAir()).count() + " still there" + leftOver() + (missed() > 0 ? ", " + missed() + " drops not picked up" : ""); }
+	/** Drops nobody could get at and that nobody walked over later either. */
+	private int missed() { return j.pr().oldHands ? lost : out.stream().filter(net.minecraft.world.entity.Entity::isAlive).mapToInt(e -> ((net.minecraft.world.entity.item.ItemEntity) e).getItem().getCount()).sum(); }
 	private String leftOver() { if (left.isEmpty()) return ""; StringBuilder b = new StringBuilder("; left alone:"); left.forEach((w, n) -> b.append(' ').append(n).append(' ').append(w).append(',')); b.setLength(b.length() - 1); return b.toString(); }
 
 	/** Band by band from the top: choose a stance, walk there, break what it reaches in the quickest order, pick up the drops now and then. */
@@ -220,21 +222,22 @@ final class Excavate {
 			int idle = 0, dugThen = -1; Set<BlockPos> later = new HashSet<>();
 			while (true) {
 				todo.removeIf(p -> j.level.getBlockState(p).isAir() || !inside(p));
-				List<BlockPos> work = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p)) top = Math.max(top, p.getY());
+				stairs(); List<BlockPos> work = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p) && !holds.contains(p)) top = Math.max(top, p.getY());
 				if (top == Integer.MIN_VALUE) { // what was out of reach at first may be in reach now that the ground beside it is gone
-					later.removeIf(p -> !todo.contains(p)); if (later.isEmpty() || dug.size() <= dugThen) break;
+					later.removeIf(p -> !todo.contains(p)); if (later.isEmpty()) left.remove(FAR); else if (brink(later, false)) continue; if (later.isEmpty() || dug.size() <= dugThen) break;
 					dugThen = Integer.MAX_VALUE; skip.removeAll(later); left.remove(FAR); later.clear(); bad.clear(); continue;
 				}
 				boolean creative = j.mc.player.getAbilities().instabuild;
-				for (BlockPos p : todo) if (!skip.contains(p) && p.getY() >= top - 2 && open(p)) { BlockState b = j.level.getBlockState(p); String h = hazard(p); if (h == null && !creative && b.requiresCorrectToolForDrops() && j.miner.pick.tool(b) < 0 && !j.miner.pick.mend(b)) h = "no tool that gives its drop"; if (h != null) leaveOut(p, h); else work.add(p); }
+				for (BlockPos p : todo) if (!skip.contains(p) && !holds.contains(p) && p.getY() >= top - band() && open(p)) { BlockState b = j.level.getBlockState(p); String h = hazard(p); if (h == null && !creative && b.requiresCorrectToolForDrops() && j.miner.pick.tool(b) < 0 && !j.miner.pick.mend(b)) h = "no tool that gives its drop"; if (h != null) leaveOut(p, h); else work.add(p); }
 				if (work.isEmpty()) continue;
+				if (todo.size() <= 12 && brink(todo, true)) continue;
 				if (j.mc.player.getFoodData().getFoodLevel() <= 6 || j.mc.player.getHealth() <= 8) return stop("Excavate paused: rest and eat");
 				if (!creative && !shut && crowded(work) && unload()) continue; // the chests before the bag is full
 				if (j.bag().stream().noneMatch(ItemStack::isEmpty)) return stop("Excavate paused: empty the inventory");
 				Planner.Flood home = flood(start), here = flood(j.feet());
 				if (!home.contains(j.feet()) && !here.contains(start)) return stop("Excavate stopped: no safe way back to where it started, take control");
 				if(idle>24)return stop("Excavate paused: no progress from reachable stances");
-                Stance s = choose(home, here, work);
+                Stance s = lowest(home, here, work);
 				if (s == null) { if (dugThen < 0) dugThen = dug.size(); for (BlockPos p : work) { leaveOut(p, FAR); later.add(p); } idle = 0; continue; }
 				if (!s.at().equals(j.feet()) && !pending.isEmpty() && (lanes.leaves(pending.stream().map(Recall::cell).toList(), s.at().getX(), s.at().getZ(), 6) || pending.stream().anyMatch(p -> p.distSqr(s.at()) > 100))) { flush(); continue; } // a section's drops before it is left
 				if (!s.at().equals(j.feet())) {
@@ -243,9 +246,9 @@ final class Excavate {
 					if (way == null) { bad.add(s.at()); idle++; continue; }
 					List<BlockPos> near = creative ? List.of() : work.stream().filter(p -> p.distSqr(s.at()) <= 49 && !k.contains(p)).sorted(Comparator.comparingInt(p -> lanes.step(Recall.cell(p)))).limit(24).toList();
 					if (!near.isEmpty()) j.gather.ready(near.getFirst()); var had = j.gather.bagNow();
-					boolean there = j.miner.onWay.walk(s.at(), way, near, p -> onTheWay(p, k), this::went); j.gather.taken(had); pending.removeIf(j.gather::fetched);
+					Planner.Flood on = way; boolean there = j.arriving(1, null, () -> j.miner.onWay.walk(s.at(), on, near, p -> onTheWay(p, k), this::went)); j.gather.taken(had); pending.removeIf(j.gather::fetched);
 					if (!there) { Mind.events.fire(Events.Type.PATH_BLOCKED, j.age, "excavate", Recall.at(s.at()), 0); bad.add(s.at()); idle++; continue; }
-					BlockPos held = j.miner.onWay.held(); if (held != null) cut(held); else { j.releaseAll(); j.stopped(2); } // begun on the way: the button stays down
+					BlockPos held = j.miner.onWay.held(); if (held != null) cut(held); else { for (var key : List.copyOf(j.held)) if (key != attack()) j.release(key); if (j.pr().oldHands) j.stopped(2); } // begun on the way: the button stays down
 				}
 				int n = atStance(home, s.at());
 				if (n == 0) { bad.add(s.at()); idle++; } else { idle = 0; bad.clear(); }
@@ -254,6 +257,57 @@ final class Excavate {
 			flush(); return "Excavate: " + done();
 		} finally { timed.end(dug.size() > before, dug.size() - before, 0, j.age); if (box) book.left(in, Recall.cell(lo), Recall.cell(hi), (int) todo.stream().filter(p -> !j.level.hasChunkAt(p) || !j.level.getBlockState(p).isAir()).count(), System.currentTimeMillis()); j.gather.busy = was; if (!j.dead) { j.release(j.mc.options.keyAttack); j.aiming = false; } }
 	}
+	/** The next place to stand. The last blocks are the steps it went down by: of those the lowest first, from the step above it. */
+	private Stance lowest(Planner.Flood home, Planner.Flood here, List<BlockPos> work) {
+		if (!j.pr().oldHands && todo.size() - skip.size() <= 14) for (int y : work.stream().mapToInt(BlockPos::getY).distinct().sorted().toArray()) { deep = y; Stance s = choose(home, here, work.stream().filter(p -> p.getY() == y).toList()); if (s != null) return s; }
+		deep = Integer.MAX_VALUE; return choose(home, here, work);
+	}
+	/** A place at the rim and the side to which its toes go over the edge. */ private record Rim(BlockPos at, Direction to) { Vec3 eye(net.minecraft.world.level.Level l) { return new Vec3(at.getX() + .5 + to.getStepX() * .72, Planner.floorY(l, at) + Planner.CROUCH_EYE, at.getZ() + .5 + to.getStepZ() * .72); } }
+	private boolean free(BlockPos p) { return j.level.getBlockState(p).getCollisionShape(j.level, p).isEmpty(); }
+	private int brinks;
+	/** Three layers at a time. The last few blocks are its own steps, and of those the lowest comes first, however far down it is. */
+	private int band() { return !j.pr().oldHands && todo.size() - skip.size() <= 14 ? 9 : 2; }
+	/** The steps it last went down by, and those of them that have to wait: as long as something else is left further down they are the way there. */
+	private Set<BlockPos> steps = new HashSet<>(), holds = Set.of(); /** How far down it got: from further up the lower steps are still the way there. */ private int depth = Integer.MAX_VALUE;
+	private void stairs() {
+		if (j.pr().oldHands || j.mc.player.getAbilities().instabuild) return; BlockPos f = j.feet();
+		if (f.getY() <= hi.getY() && (f.getY() <= depth || steps.isEmpty())) { var path = flood(start).path(f); if (path != null) { depth = f.getY(); steps = new HashSet<>(); for (BlockPos q : path) steps.add(q.below()); } }
+		steps.removeIf(p -> !todo.contains(p) || skip.contains(p)); holds = Set.of(); if (steps.isEmpty()) return;
+		int low = Integer.MAX_VALUE; for (BlockPos p : todo) if (!skip.contains(p) && !steps.contains(p) && !carried(p)) low = Math.min(low, p.getY());
+		int at = low; holds = new HashSet<>(steps); holds.removeIf(p -> p.getY() <= at); // what lies on the same level as the rest is no way down
+	}
+	/** Under one of the steps: comes out with them. */
+	private boolean carried(BlockPos p) { for (int y = p.getY() + 1; y <= hi.getY(); y++) if (steps.contains(new BlockPos(p.getX(), y, p.getZ()))) return true; return false; }
+	/** The last steps of its own stairs, from above: crouched at the rim with the toes over the edge the eyes are lower and right over them, so the arm reaches the fourth layer down. all: only when that takes every one of them. True when something came out. */
+	private boolean brink(Collection<BlockPos> of, boolean all) {
+		if (j.pr().oldHands || j.mc.player.getAbilities().instabuild || brinks > 8) return false;
+		List<BlockPos> l = new ArrayList<>(); for (BlockPos p : of) if (!j.level.getBlockState(p).isAir() && hazard(p) == null) l.add(p); if (l.isEmpty()) return false;
+		Planner.Flood here = flood(j.feet()); Rim best = null; int most = 0; double way = 0; Set<BlockPos> some = new HashSet<>();
+		for (BlockPos c : here.prev.keySet()) {
+			if (todo.contains(c.below()) || l.stream().noneMatch(p -> p.getY() < c.getY() && Math.abs(p.getX() - c.getX()) + Math.abs(p.getZ() - c.getZ()) <= 3) || !footing(c)) continue;
+			for (Direction d : Direction.Plane.HORIZONTAL) {
+				BlockPos over = c.relative(d); if (!free(over) || !free(over.above()) || !j.level.getBlockState(over.below()).isAir() && !l.contains(over.below())) continue;
+				Rim r = new Rim(c, d); Vec3 eye = r.eye(j.level); int n = 0;
+				for (BlockPos p : l) if (p.getY() < c.getY() && Math.hypot(Math.max(0, Math.hypot(p.getX() + .5 - eye.x, p.getZ() + .5 - eye.z) - .4), eye.y - p.getY() - 1) < 4.4) { n++; some.add(p); }
+				double w = here.cost.get(c); if (n > most || n == most && n > 0 && w < way) { most = n; way = w; best = r; }
+			}
+		}
+		if (best == null || all && some.size() < l.size()) return false;
+		brinks++; flush(); Rim r = best; int before = dug.size(); j.say("excavate", "the last steps from the rim: " + most);
+		Planner.Flood go = flood(j.feet()); if (!j.feet().equals(r.at()) && (!go.contains(r.at()) || !j.walk(r.at(), go))) { bad.add(r.at()); return false; }
+		j.hold(j.mc.options.keyShift); j.crouched(true, 3);
+		try {
+			for (int n = 0; n < 14; n++) { Vec3 e = r.eye(j.level); double x = e.x - j.mc.player.getX(), z = e.z - j.mc.player.getZ(); if (Math.hypot(x, z) < .06) break; j.steer(x, z, false); j.tick(); }
+			j.halt();
+			for (int round = 0; round < 12; round++) {
+				int had = dug.size(); l.sort(Comparator.comparingInt((BlockPos p) -> -p.getY()));
+				for (BlockPos p : List.copyOf(l)) { if (j.level.getBlockState(p).isAir()) { l.remove(p); continue; } if (j.miner.pick.see(p) != null && cut(p)) l.remove(p); }
+				if (l.isEmpty() || dug.size() == had) break;
+			}
+		} finally { if (!j.dead) { j.halt(); double x = r.at().getX() + .5 - j.mc.player.getX(), z = r.at().getZ() + .5 - j.mc.player.getZ(); for (int n = 0; n < 10 && Math.hypot(x, z) > .2; n++) { j.steer(x, z, false); j.tick(); x = r.at().getX() + .5 - j.mc.player.getX(); z = r.at().getZ() + .5 - j.mc.player.getZ(); } j.halt(); j.release(j.mc.options.keyShift); } }
+		return dug.size() > before;
+	}
+	/** Near the end: nothing above this layer is broken while something in it can be reached. */ private int deep = Integer.MAX_VALUE;
 	/** The marked chests by the start did not take anything: not asked again. */ private boolean shut;
 	/** Will what the next blocks give still fit? By what each kind of block drops. */
 	private boolean crowded(List<BlockPos> work) {
@@ -273,8 +327,8 @@ final class Excavate {
 	private int atStance(Planner.Flood home, BlockPos c) {
 		Set<BlockPos> k = keep(home, c); k.addAll(next); int n = 0;
 		for (int round = 0; round < 64; round++) {
-			BlockPos me = j.feet(); Vec3 eye = j.mc.player.getEyePosition(); List<HarvestPlan.Target> near = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p)) top = Math.max(top, p.getY());
-			List<BlockPos> l = new ArrayList<>(); for (BlockPos p : todo) if (!skip.contains(p) && p.getY() >= top - 2 && open(p) && !k.contains(p) && !under(p, me) && p.distSqr(me) <= 36 && !j.level.getBlockState(p).isAir()) l.add(p); // the same band of layers: the floor stays even
+			BlockPos me = j.feet(); Vec3 eye = j.mc.player.getEyePosition(); List<HarvestPlan.Target> near = new ArrayList<>(); int top = Integer.MIN_VALUE; for (BlockPos p : todo) if (!skip.contains(p) && !holds.contains(p)) top = Math.max(top, p.getY());
+			List<BlockPos> l = new ArrayList<>(); for (BlockPos p : todo) if (!skip.contains(p) && !holds.contains(p) && p.getY() <= deep && p.getY() >= top - band() && open(p) && !k.contains(p) && !under(p, me) && p.distSqr(me) <= 36 && !j.level.getBlockState(p).isAir()) l.add(p); // the same band of layers: the floor stays even
 			l.sort(Comparator.comparingDouble(p -> Vec3.atCenterOf(p).distanceToSqr(eye)));
 			for (BlockPos p : l) { if (hazard(p) != null || Planner.line(j.level, j.mc.player, p, me, eye) == null) continue; near.add(plan.target(p)); if (near.size() >= 18) break; }
 			HarvestPlan.Batch b = plan.at(me, null, near, 5); if (b == null) break; int before = n;
@@ -301,6 +355,7 @@ final class Excavate {
 				j.say("excavate", Printer.name(b) + " at " + p.toShortString());
 				int limit = Math.min(900, Game.ticksNow(j.mc.player, j.mc.player.getMainHandItem(), b, j.level) * 2 + 60);
 				BlockPos stood = j.feet(); int breaks = j.gather.breaks(); Item held = j.mc.player.getMainHandItem().isEmpty() ? null : j.mc.player.getMainHandItem().getItem();
+				j.digging = p;
 				for (int n = 0, off = 0; n < limit && j.level.getBlockState(p).getBlock() == b.getBlock(); n++) {
 					j.look(a.yaw(), a.pitch()); boolean on = pick.hit(p); j.set(attack, on); j.tick();
 					if (breaks != j.gather.breaks()) { // interrupted: block, place and tool are looked at again
@@ -313,20 +368,23 @@ final class Excavate {
 				dug.add(p); pending.add(p); j.gather.broke(p, b); j.sight.touch(p); j.sight.into(j.mc, p);
 				boolean wet = false; for (Direction d : Direction.values()) { BlockPos q = p.relative(d); j.sight.touch(q); wet |= !j.level.getFluidState(q).isEmpty(); }
 				if (wet) { j.release(attack); if (!pick.calm(p)) throw j.end("lava or water came out at " + p.toShortString() + " and could not be shut: " + pick.why); if (!j.level.getBlockState(p).isAir()) leaveOut(p, "shut again: water or lava was behind it"); return true; } // what was hidden behind it, shut at once
+				if (!j.pr().oldHands && !(j.level.getBlockState(p.above()).getBlock() instanceof FallingBlock) && !(j.level.getBlockState(p).getBlock() instanceof FallingBlock)) return true; // the head goes on to the next one at once
 				j.tick(); j.until(() -> j.level.getBlockState(p).getBlock() instanceof FallingBlock || !(j.level.getBlockState(p.above()).getBlock() instanceof FallingBlock), 1); if (!(j.level.getBlockState(p).getBlock() instanceof FallingBlock)) return true; // a tick more only while sand or gravel hangs above
 			}
 			return true;
 		} finally { if (!j.dead) { j.release(attack); j.aiming = false; } }
 	}
+	private net.minecraft.client.KeyMapping attack() { return j.mc.options.keyAttack; }
+	/** Drops nobody can get at: counted once. */ private final Set<net.minecraft.world.entity.Entity> out = new HashSet<>();
 	/** The drops of the last blocks, nearest first, with Gather's own pick-up walk. */
 	private void flush() {
-		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10);
+		if (pending.isEmpty() || j.dead) return; j.release(j.mc.options.keyAttack); j.gather.dropped(pending.getLast(), 10); j.gather.tour(pending, this::footing);
 		while(!pending.isEmpty()){
             BlockPos me=j.feet();
             BlockPos p=Collections.min(pending,Comparator.comparingDouble(q->q.distSqr(me)));
             pending.remove(p);
 			AABB area = new AABB(p).expandTowards(0, -5, 0).inflate(2);
-			if (!j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area, e -> e.isAlive()).isEmpty() && !j.gather.collect(p)) lost++;
+			var there = j.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area, e -> e.isAlive() && !out.contains(e)); if (!there.isEmpty() && !j.gather.collect(p)) for (var e : there) if (e.isAlive() && out.add(e)) lost += e.getItem().getCount();
 		}
 		pending.clear();
 	}

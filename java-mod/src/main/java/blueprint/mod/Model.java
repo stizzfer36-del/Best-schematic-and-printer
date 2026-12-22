@@ -51,6 +51,7 @@ public final class Model {
 	public Forecast.Cart cart(BlockPos rail,net.minecraft.core.Direction direction,double speed,int ticks){
 		return Forecast.rail(level,rail,direction,speed,ticks);
 	}
+	/** So deep it may go down in one step: 3 blocks do no harm, but only where the way was planned over that very drop. */ double fall=2.9;
 	String danger(int keys){
 		var player=mc.player;
 		if(player.isInLava())return "in lava";
@@ -67,7 +68,7 @@ public final class Model {
 				if(Planner.harms(level.getBlockState(q),level.getBlockState(q.below())))return "hazard ahead";
 			}
 			if(state.water||state.climb)return "";
-			if(start-state.y>2.9)return "unsafe drop";
+			if(start-state.y>fall)return "unsafe drop";
 			if(n>=4&&state.ground)return "";
 		}
 		return "";

@@ -25,6 +25,7 @@ final class Rhythm {
 
 	/** Ticks until the next click may come: some clicks run together, then a short breath. careful: at an edge, or crouched. */
 	int afterClick(int least, boolean careful, long age) {
+		if (least == 0) return 2; // as fast as a hand clicks: ten a second at the most, and no rests
 		if (!varies) return least; int n = ticks(least * 1.15, least, age); if (one.nextInt(5) == 0) n++; if (careful && one.nextInt(3) == 0) n++;
 		if (--burst <= 0) { burst = 4 + one.nextInt(9); n += 1 + (int) (4 * one.nextDouble() / tempo(age)); } return Math.max(n, least > 0 ? 1 : 0);
 	}
@@ -41,6 +42,9 @@ final class Rhythm {
 	/** A new turn of this many degrees: small ones slow, long ones faster, each a little different. most: the top speed of the profile. */
 	void turn(double size, double most, long age) {
 		if (before) { turnTop = most; turnPull = most * 10; bow = 0; return; }
+		if (most >= 900) { // a quick hand: a turn of 30 degrees takes two ticks, one of 90 three to four
+			turnTop = Math.max(160, most * (varies ? .92 + .08 * one.nextDouble() : 1) * size / (size + 10)); turnPull = turnTop / (.022 + .0002 * Math.min(size, 150)); bow = varies && size > 12 ? Math.clamp(one.nextGaussian(), -2, 2) * .05 : 0; return;
+		}
 		double v = Math.min(most * (varies ? .9 + .1 * one.nextDouble() : 1), 28 * Math.sqrt(most) * size / (size + 60) * tempo(age) * scatter(.14)), up = (.048 + .0004 * Math.min(size, 150)) * scatter(.2) * Math.sqrt(900 / Math.max(most, 200));
 		turnTop = Math.max(70, v); turnPull = turnTop / up; bow = varies && size > 12 ? Math.clamp(one.nextGaussian(), -2, 2) * .07 : 0;
 	}

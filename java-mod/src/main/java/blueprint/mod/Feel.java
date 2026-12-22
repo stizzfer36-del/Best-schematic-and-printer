@@ -19,7 +19,7 @@ public final class Feel {
 	public record Values(int gait, int turn, int smooth, int click, int pause, int ahead, int vary, int bag) {
 		public Values { gait = Math.clamp(gait, 0, 2); turn = Math.clamp(turn, 60, 1440); smooth = Math.clamp(smooth, 0, 250); click = Math.clamp(click, 0, 20); pause = Math.clamp(pause, 0, 40); ahead = Math.clamp(ahead, 0, 6); vary = Math.clamp(vary, 0, 50); bag = Math.clamp(bag, 1, 20); }
 	}
-	static final Values CALM = new Values(0, 360, 120, 4, 2, 0, 10, 6), NORMAL = new Values(1, 540, 80, 2, 2, 3, 10, 4), FAST = new Values(2, 900, 40, 0, 0, 4, 10, 3);
+	static final Values CALM = new Values(0, 360, 120, 4, 2, 0, 10, 6), NORMAL = new Values(1, 540, 80, 2, 2, 3, 10, 4), FAST = new Values(2, 900, 16, 0, 0, 4, 10, 3);
 	private Profile profile = Profile.FAST; private Values own = NORMAL; private boolean mistakes; private Path file;
 
 	static Values ready(Profile p) { return p == Profile.CALM ? CALM : p == Profile.NORMAL ? NORMAL : FAST; }

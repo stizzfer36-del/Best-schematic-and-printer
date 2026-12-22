@@ -146,7 +146,8 @@ public final class Chooser {
 	static double score(Project p, Work w, World g) {
 		double v = 5 * p.behind(w).size() + 3 * w.passed;
 		if (w.alone > 0) v += 40;
-		if (w.state == State.WAITING) v += 30; // what is ready is fetched: the furnace is free again
+		if (w.state == State.WAITING && (w.phase > 0 || w.tries == 0)) v += 30; // what is ready is fetched: the furnace is free again
+		else if (w.tries > 0) v -= 10 * w.tries; // it went wrong just now: anything else that can be done comes first
 		v -= Math.min(30, w.seconds / 60);
 		if (!w.place.isEmpty() && g.feet() != null) v -= Math.min(30, centre(w.place).far(g.feet()) / 8);
 		if (w.exposed && g.dark()) v -= 100;

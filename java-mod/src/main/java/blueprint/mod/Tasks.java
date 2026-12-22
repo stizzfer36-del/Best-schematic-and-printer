@@ -45,6 +45,8 @@ final class Tasks {
   int lot;
   double price;
   boolean paid,fetched;
+  /** How many of it the character had on when the first of the crafting tasks in a row began; -1: not begun. */
+  int wore=-1;
   /** Set by the worker: another try would come to the same. */
   boolean certain;
   /** Set by the worker after a build that is a farm or a machine: the kind of job that tries it out, or null. */
@@ -339,8 +341,11 @@ final class Tasks {
   int n=0;
   for(var s:mc.player.getInventory().getNonEquipmentItems())
    if(!s.isEmpty()&&(t.kind==Kind.FOOD?Care.plain(s)&&Care.worth(s,16,0)>0:t.item!=null&&(s.is(t.item)||anyWood(t)&&s.is(net.minecraft.tags.ItemTags.LOGS))))n+=s.getCount();
+  if(t.kind==Kind.CRAFT&&t.item!=null)n+=Math.max(0,worn(t.item,mc)-Math.max(0,t.wore)); // put on as soon as it was made
   return n;
  }
+ /** How many of it the character has on. */
+ static int worn(Item it,Minecraft mc){int n=0;for(var s:net.minecraft.world.entity.EquipmentSlot.values())if(s.isArmor()&&mc.player.getItemBySlot(s).is(it))n++;return n;}
  static String hud(){
   if(active==null)return status;
   int gain=now-start;
@@ -417,6 +422,7 @@ final class Tasks {
   if(t.origin==null)t.origin=mc.player.blockPosition();
   boolean back=w.state==Work.State.WAITING;
   if(back&&w.kind.equals("SMELT")&&w.phase==1)Mind.events.fire(Events.Type.FURNACE_DONE,Mind.now(),w.what,w.place,1); // ripe crops and the start are told elsewhere
+  if(t.kind==Kind.CRAFT)for(Task x:together(t))if(x.wore<0)x.wore=worn(x.item,mc);
   now=start=t.kind==Kind.BUILD?0:count(t,mc);since=System.nanoTime();
   if(radius>0&&dist(home,mc.player.blockPosition())>radius){running=false;status="Outside travel radius";return;}
   if(t.goal==0)t.goal=t.kind==Kind.MINE||!p.plain&&!w.total?start+(p.plain||t.kind==Kind.SMELT?t.amount:w.rest()):t.amount;
@@ -565,7 +571,10 @@ final class Tasks {
         }
         case CRAFT -> {
          if(new ItemStack(t.item).is(net.minecraft.tags.ItemTags.PLANKS)&&!BlueprintAccounting.id(t.item).equals("minecraft:bamboo_planks"))j.gather.obtain(t.item,n,0);
-         else j.survival.supply(t.item,n);
+         else{
+          if(i==0)atOnce(j,t);
+          if(count(t,j.mc)<n)j.survival.supply(t.item,n);
+         }
         }
         case UPGRADE -> {
          if(before==0&&(t.item==Items.DIAMOND_PICKAXE||t.item==Items.DIAMOND_AXE||t.item==Items.DIAMOND_SWORD))j.survival.run();
@@ -584,6 +593,27 @@ final class Tasks {
   }
   if(ok&&job)Projects.tidy(j,t);
   return ok?DONE:why;
+ }
+ /** This task and the player's own crafting tasks right behind it in the queue. */
+ private static List<Task> together(Task t){
+  List<Task> l=new ArrayList<>(List.of(t));
+  if(!t.project.plain||t.reps!=1)return l;
+  for(int i=queue.indexOf(t)+1;i>0&&i<queue.size();i++){
+   Task x=queue.get(i);
+   if(x.kind!=Kind.CRAFT||!x.project.plain||x.reps!=1||x.priority!=t.priority||l.stream().anyMatch(y->y.item==x.item))break;
+   l.add(x);
+  }
+  return l;
+ }
+ /** Several things in a row, and all that they take is in the bag: smelted and made in one go, not each with a wait of its own at the furnace. */
+ private static void atOnce(Printer.Job j,Task t){
+  Map<Item,Integer> goal=new LinkedHashMap<>();Map<String,Integer> ids=new LinkedHashMap<>();
+  for(Task x:together(t)){int n=Math.min(64,x.amount)-worn(x.item,j.mc)+Math.max(0,x.wore);if(j.count(x.item)<n){goal.put(x.item,n);ids.put(BlueprintAccounting.id(x.item),n);}}
+  if(goal.size()<2)return;
+  var p=j.survival.plan(ids);
+  if(!p.raw().isEmpty()){j.say("craft plan","one after the other: "+p.raw()+" is missing for all of them");return;}
+  j.say("craft plan",goal.size()+" things in one go");
+  j.survival.make(goal);
  }
  static boolean explore(Printer.Job j,Task t){
   j.gather.lookAround(null,false);

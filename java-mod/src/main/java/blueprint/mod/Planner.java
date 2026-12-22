@@ -298,13 +298,31 @@ final class Planner {
 		var box = shape.bounds().move(b); Vec3 to = box.getCenter(), dir = to.subtract(eye); if (dir.length() > PLAN_REACH) return null;
 		BlockHitResult hit = l.clip(new ClipContext(eye, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
 		if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(b)) { // the middle is hidden: a low block (repeater, rail, carpet) still shows the near part of its top
-			if (box.getYsize() > .5) return null; hit = null;
+			if (box.getYsize() > .5) return side(l, p, b, c, eye, box); hit = null;
 			for (double fx : new double[]{.2, .8}) for (double fz : new double[]{.2, .8}) { if (hit != null) break; Vec3 v = new Vec3(box.minX + box.getXsize() * fx, box.maxY - .01, box.minZ + box.getZsize() * fz); if (v.subtract(eye).length() > PLAN_REACH || eye.y <= box.maxY) continue;
 				BlockHitResult h = l.clip(new ClipContext(eye, v, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p)); if (h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(b)) { hit = h; to = v; dir = v.subtract(eye); } }
 			if (hit == null) return null;
 		}
 		return new Click(b, l.getBlockState(b), c, (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z))), hit, dir.length());
 	}
+
+	/** The middle of the block is hidden, but part of a side that faces the eye may be in clear view: seen past an edge, under another block, through a gap. */
+	private static Click side(Level l, Player p, BlockPos b, BlockPos c, Vec3 eye, net.minecraft.world.phys.AABB box) {
+		for (net.minecraft.core.Direction f : net.minecraft.core.Direction.values()) {
+			double plane = switch (f) { case UP -> box.maxY; case DOWN -> box.minY; case EAST -> box.maxX; case WEST -> box.minX; case SOUTH -> box.maxZ; case NORTH -> box.minZ; };
+			double in = f.getStepX() != 0 ? eye.x : f.getStepY() != 0 ? eye.y : eye.z; if ((in - plane) * (f.getStepX() + f.getStepY() + f.getStepZ()) < .03) continue; // turned away
+			BlockPos n = b.relative(f); if (l.getBlockState(n).isSolidRender()) continue; // covered
+			for (double[] at : SIDE) {
+				double x = f.getStepX() != 0 ? plane : box.minX + box.getXsize() * at[0], y = f.getStepY() != 0 ? plane : box.minY + box.getYsize() * at[1], z = f.getStepZ() != 0 ? plane : box.minZ + box.getZsize() * (f.getStepX() != 0 ? at[0] : at[1]);
+				Vec3 to = new Vec3(x, y, z), dir = to.subtract(eye); double far = dir.length(); if (far > PLAN_REACH || far < .05) continue;
+				BlockHitResult h = l.clip(new ClipContext(eye, eye.add(dir.scale((far + .05) / far)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+				if (h.getType() == HitResult.Type.BLOCK && h.getBlockPos().equals(b)) return new Click(b, l.getBlockState(b), c, (float) Math.toDegrees(Math.atan2(-dir.x, dir.z)), (float) Math.toDegrees(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z))), h, far);
+			}
+		}
+		return null;
+	}
+	/** Points on a side: its middle, then nearer to the corners. */
+	private static final double[][] SIDE = {{.5, .5}, {.5, .2}, {.5, .8}, {.2, .5}, {.8, .5}};
 
 	/** Any clear line to an existing block, used only to mine our own temporary blocks. */
 	static Click reach(Level l, Player p, BlockPos b, Flood now, Set<BlockPos> bad) {

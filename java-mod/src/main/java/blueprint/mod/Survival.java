@@ -48,6 +48,13 @@ final class Survival {
 		if(j.age-lastDark>=600&&darkUnsafe()){lastDark=j.age;j.say("recover","dark outside: looking for light");}
 		if(j.age-lastField>=200)field();
 	}
+	/** Night over the land: instead of standing in a hole until morning it digs for the iron or the diamonds it still lacks. False: nothing to do down there, or it is still up here in the dark. */
+	private boolean below(){
+		if(!Flow.on||j.pr().oldHands||!pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE)||pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE))return false;
+		j.say("survive","night: down to work under ground");boolean was=g.busy;g.busy=true;
+		try{var f=new Flow(j);f.tools();f.diamonds();}finally{g.busy=was;}
+		return !darkUnsafe();
+	}
 	private boolean darkUnsafe(){
 		BlockPos feet=j.feet();
 		return j.level.isDarkOutside()&&j.level.canSeeSky(feet)&&j.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,feet)<8;
@@ -109,7 +116,7 @@ final class Survival {
 	boolean huntFood(boolean more) {
 		var player=j.mc.player;
 		if(!more&&j.find(s->Care.plain(s)&&Care.worth(s,player.getFoodData().getFoodLevel(),player.getFoodData().getSaturationLevel())>0)>=0)return true;
-		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),this::wild);
+		List<Animal> animals=j.level.getEntitiesOfClass(Animal.class,player.getBoundingBox().inflate(16,6,16),a->wild(a)&&(j.pr().oldHands||player.hasLineOfSight(a)));
 		animals.sort(Comparator.comparingDouble(a->a.distanceToSqr(player)));
 		for(Animal animal:animals){
 			if(Math.abs(animal.getY()-player.getY())>6)continue;
@@ -196,12 +203,51 @@ final class Survival {
 	BlockPos station(Block block){
 		var at=j.feet();
 		for(var p:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,2,4)))
-			if(j.level.getBlockState(p).is(block)&&(block==Blocks.CRAFTING_TABLE||(stations.contains(p)||Gather.ours.contains(p))&&!Projects.fetches(p)))return p.immutable();
+			if(j.level.getBlockState(p).is(block)&&!outOfReach.contains(p)&&(block==Blocks.CRAFTING_TABLE||(stations.contains(p)||Gather.ours.contains(p))&&!Projects.fetches(p)))return p.immutable();
 		if(j.count(block.asItem())==0)return null;
+		j.sight.touch(at);j.sight.touch(at.below());for(Direction d:Direction.Plane.HORIZONTAL){BlockPos q=at.relative(d);if(j.level.getBlockState(q).getCollisionShape(j.level,q).isEmpty()){j.sight.touch(q);j.sight.touch(q.below());}} // what it stands on, and the floor right beside it: fresh out of the rock it had not looked down yet, and nothing could be set up
 		// two steps away on the same level first; standing in a dug hollow, one level up or down, or one or three steps away
 		for(int dy:new int[]{0,1,-1})for(int far:new int[]{2,1,3})for(Direction dir:Direction.Plane.HORIZONTAL){
-			var p=at.relative(dir,far).above(dy);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir())continue;
-			if(j.place(p,block.defaultBlockState(),false)){stations.add(p);Gather.ours.add(p.immutable());return p;}
+			var p=at.relative(dir,far).above(dy);if(!g.ground(p)||!j.level.getBlockState(p).isAir()||j.want.containsKey(p)||!j.level.getBlockState(p.above()).isAir()||g.onWay(p))continue;
+			if(put(p,block)){stations.add(p);Gather.ours.add(p.immutable());return p;}
+		}
+		return niche(block);
+	}
+	/** Set down where it works: the way that has to stay open is the one from here, not the one back to where the day began. At the bottom of a shaft there is none of that kind. */
+	private boolean put(BlockPos p,Block block){
+		if(hides(p))return false;var home=j.home;j.home=j.feet();
+		try{
+			BlockState want=block.defaultBlockState();var front=net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
+			if(!j.pr().oldHands&&want.hasProperty(front)){ // whichever way it looks is all the same: towards whoever sets it down, so that it goes in from right here
+				Vec3 eye=j.mc.player.getEyePosition(),c=Vec3.atCenterOf(p);Direction to=Direction.getNearest((int)Math.signum(Math.abs(eye.x-c.x)>=Math.abs(eye.z-c.z)?eye.x-c.x:0),0,(int)Math.signum(Math.abs(eye.x-c.x)>=Math.abs(eye.z-c.z)?0:eye.z-c.z),Direction.NORTH);
+				if(j.place(p,want.setValue(front,to),false))return true;
+			}
+			return j.place(p,want,false);
+		}finally{j.home=home;}
+	}
+	/** Would a block here stand in front of a table or furnace that can be opened from here now? */
+	private boolean hides(BlockPos p){
+		var at=j.feet();
+		for(var o:BlockPos.betweenClosed(at.offset(-4,-2,-4),at.offset(4,3,4))){
+			if(!stations.contains(o)&&!Gather.ours.contains(o)||!j.level.getBlockState(o).is(Blocks.CRAFTING_TABLE)&&!j.level.getBlockState(o).is(Blocks.FURNACE))continue;
+			var q=o.immutable();if(ovens.shows(q,q.above(300))&&!ovens.shows(q,p))return true;
+		}
+		return false;
+	}
+	/** No room, as in a tunnel one block wide: one block out of the wall, and it stands in there. */
+	private BlockPos niche(Block block){
+		if(j.level.canSeeSky(j.feet())||!j.mc.player.onGround())return null;
+		int cut=0; // three holes in the wall and nothing would go in: the reason is another one
+		for(int far=0;far<3;far++)for(Direction along:far==0?List.of(Direction.NORTH):List.copyOf(Direction.Plane.HORIZONTAL.stream().toList())){
+			BlockPos from=j.feet().relative(along,far);if(far>0&&!(j.level.getBlockState(from).isAir()&&j.level.getBlockState(from.above()).isAir()&&j.level.getBlockState(j.feet().relative(along)).isAir()))continue;
+			for(Direction d:Direction.Plane.HORIZONTAL)for(int up:new int[]{0,1}){
+				BlockPos p=from.relative(d).above(up);
+				if(j.level.getBlockState(p).isAir()||!g.niche(p))continue;
+				if(++cut>3)return null;
+				if(!j.miner.pick.cut(p)||!j.level.getBlockState(p).isAir())continue;
+				if(j.miner.pick.leak(p)!=null){j.miner.pick.calm(p);continue;}
+				j.ticks(1);if(put(p,block)){stations.add(p.immutable());Gather.ours.add(p.immutable());return p.immutable();}
+			}
 		}
 		return null;
 	}
@@ -216,6 +262,7 @@ final class Survival {
 	private final Set<BlockPos> outOfReach=new HashSet<>();
 	/** The next table or furnace to use: one that stands near, the one in the bag set down, or a new one. Null: none can be had. */
 	private BlockPos workplace(String kind,Block block,BlockPos now){
+		double make=another(block);int most=make>=60?96:22;
 		boolean own=block!=Blocks.CRAFTING_TABLE; // a furnace that is not its own may hold somebody's things
 		List<Stations.Place> l=new ArrayList<>(stood().of(kind));
 		if(now!=null)l.add(new Stations.Place(kind,cell(now),true,0));
@@ -226,8 +273,13 @@ final class Survival {
 			if(j.level.getBlockState(at).is(block))return true;
 			stood().gone(p.at());
 			return false;
-		},carried,own?25:12,22);
+		},carried,j.pr().oldHands?own?25:12:make,j.pr().oldHands?22:most);
 		BlockPos at=c==null||c.at()==null?null:pos(c.at());
+		if(at!=null&&at.distManhattan(j.feet())>22){ // the one it left further back
+			j.say("back to",kind+" at "+at.toShortString()+": another one would cost "+Math.round(make)+" s");
+			var was=g.enough;g.enough=()->null;String no;try{no=g.journey(at,6,6);}finally{g.enough=was;}
+			if(!no.isEmpty()){outOfReach.add(at);j.say("not reached",kind+" at "+at.toShortString()+": "+no);at=null;}
+		}
 		if(at==null)at=station(block);
 		if(at==null&&!carried&&supply(block.asItem(),1))at=station(block);
 		if(at==null)return null;
@@ -237,6 +289,28 @@ final class Survival {
 		stood().saw(kind,here,mine,System.currentTimeMillis());
 		return at;
 	}
+	/** Seconds for one more of it, from what is in the bag and in view right here. */
+	private double another(Block block){
+		if(block!=Blocks.CRAFTING_TABLE)return stones()>=8?3:9; // eight stones are dug in no time, anywhere
+		return wood()>=4?2:!g.candidates(null,true).isEmpty()?6:j.level.canSeeSky(j.feet())?30:90; // below there is no wood
+	}
+	/** Stones that tools and furnaces can be made of: the game takes any of these. */
+	int stones(){int n=0;for(ItemStack x:j.bag())if(x.is(ItemTags.STONE_TOOL_MATERIALS))n+=x.getCount();return n;}
+	/** Planks in the bag, logs counted as four. */
+	int wood(){int n=0;for(ItemStack x:j.bag())n+=x.is(ItemTags.PLANKS)?x.getCount():x.is(ItemTags.LOGS)?4*x.getCount():0;return n;}
+	/** Its own table comes along when there is an axe for it, or no wood for another one: otherwise a new one is quicker. */
+	void fold(){
+		BlockPos t=table;if(t==null||j.dead||!j.level.getBlockState(t).is(Blocks.CRAFTING_TABLE)||!stations.contains(t)&&!Gather.ours.contains(t)||j.count(Items.CRAFTING_TABLE)>0||t.distManhattan(j.feet())>5)return;
+		if(j.find(x->x.is(ItemTags.AXES)&&!Care.worn(x))<0&&wood()>=(j.pr().oldHands?4:12)||j.bag().stream().noneMatch(ItemStack::isEmpty))return;
+		if(j.mc.gui.screen()!=null)close();
+		j.say("take along","Crafting Table at "+t.toShortString());if(Handover.take(j,t)){
+			if(!j.pr().oldHands){j.sight.into(j.mc,t);j.sight.touch(t);if(j.miner.pick.leak(t)!=null)j.miner.pick.calm(t);} // what it held back comes in at once
+			table=null;if(!j.pr().oldHands&&j.count(Items.CRAFTING_TABLE)==0&&!j.miner.fetch(t,Items.CRAFTING_TABLE))j.say("take along","the table fell where it cannot be got"); // the search round a building site does not look down here
+		}
+	}
+	/** Nothing to eat was found round here: not looked for again for two minutes, unless an animal comes into view. */
+	private BlockPos barren;private long barrenAt=-99999;
+	private boolean barren(){return barren!=null&&j.age-barrenAt<2400&&barren.closerThan(j.feet(),48)&&j.level.getEntitiesOfClass(Animal.class,j.mc.player.getBoundingBox().inflate(16,6,16),this::wild).isEmpty();}
 	/** A crafting table to work at. */
 	boolean bench(){
 		if(table!=null&&j.level.getBlockState(table).is(Blocks.CRAFTING_TABLE)&&table.distManhattan(j.feet())<=6&&!outOfReach.contains(table))return true;
@@ -254,20 +328,39 @@ final class Survival {
 	boolean open(BlockPos p,Class<?> type){
 		if(p!=null&&p.equals(opened)&&opening==type&&owns(j.mc.gui.screen()))return true; // still open from the craft before
 		if(open1(p,type))return true;
-		j.until(()->j.mc.gui.screen()==null&&!j.mc.player.isCrouching()&&j.mc.player.onGround()&&j.mc.player.getDeltaMovement().horizontalDistance()<.02,10);return open1(p,type); // once more after a busy moment: when nothing is open, the body stands still and upright
+		j.until(()->j.mc.gui.screen()==null&&!j.mc.player.isCrouching()&&j.mc.player.onGround()&&j.mc.player.getDeltaMovement().horizontalDistance()<.02,10);return open1(p,type)||!j.pr().oldHands&&bare(p)&&open1(p,type); // once more after a busy moment: when nothing is open, the body stands still and upright
+	}
+	/** Rock between the eyes and its own table or furnace is dug away; its other tables and furnaces stay. True: it can be seen now. */
+	private boolean bare(BlockPos p){
+		if(p==null||p.distManhattan(j.feet())>6)return false;
+		for(int n=0;n<5&&!j.dead;n++){
+			Vec3 eye=j.mc.player.getEyePosition();BlockPos best=null;double least=99;
+			for(Direction d:Direction.values()){
+				Vec3 at=Vec3.atCenterOf(p).add(d.getStepX()*.45,d.getStepY()*.45,d.getStepZ()*.45),way=eye.subtract(at);
+				if(way.x*d.getStepX()+way.y*d.getStepY()+way.z*d.getStepZ()<.15||way.length()>4.4)continue;
+				var h=j.level.clip(new net.minecraft.world.level.ClipContext(eye,at,net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,j.mc.player));BlockPos b=h.getBlockPos();
+				if(b.equals(p))return n>0;
+				if(stations.contains(b)||Gather.ours.contains(b)||!g.niche(b)||way.length()>=least)continue;
+				least=way.length();best=b.immutable();
+			}
+			if(best==null)return false;
+			j.say("clear the view",Printer.name(j.level.getBlockState(best))+" at "+best.toShortString()+" stands before it");if(!j.miner.pick.cut(best))return false;if(j.miner.pick.leak(best)!=null)j.miner.pick.calm(best);
+		}
+		return false;
 	}
 	boolean open1(BlockPos p,Class<?> type){
 		if(p==null)return false;
 		// first walk close enough: the station may be far after other work
-		if(!g.aim(p)){
-			var f=Planner.flood(j.level,j.feet(),p,24,null,1,j::breathe);BlockPos best=null;double near=1e9;
+		Set<BlockPos> tried=new HashSet<>(); // where it stood and still could not see it: the next nearest place then, not the same one again
+		for(int n=0;n<(j.pr().oldHands?1:5)&&!j.dead&&!g.aim(p);n++){
+			var f=Planner.flood(j.level,j.feet(),p,24,null,1,j::breathe);BlockPos best=null;double near=1e9;if(n>0)tried.add(j.feet());
 			for(var c:f.prev.keySet()){
-				if(!Planner.standable(j.level,c))continue;
+				if(tried.contains(c)||!Planner.standable(j.level,c))continue;
 				var eye=Planner.eye(j.level,c,0);
 				if(Planner.line(j.level,j.mc.player,p,c,eye)==null)continue;
 				double d=c.distSqr(p);if(d<near){near=d;best=c;}
 			}
-			if(best==null||!g.travel(best,f,p))return false;
+			if(best==null)return false;tried.add(best);if(!g.travel(best,f,p)&&j.pr().oldHands)return false;
 		}
 		if(!g.aim(p)||j.mc.player.isCrouching())return false;
 		opening=type;j.releaseAll();j.click(j.mc.options.keyUse);
@@ -425,16 +518,27 @@ final class Survival {
 		if(!supply(raw,share.target(id(raw),need))){j.say("smelt","no "+raw);return false;}
 		return load(raw,result,n);
 	}
+	/** Only what is in the bag: a further furnace is worth no trip. */ private boolean here;
 	/** Fuel that nobody has other plans for: what lies in the bag, else some coal or wood is got. Null: none. */
 	private Fuel.Load fuel(int need,Item raw){
 		for(int k=0;k<3;k++){
 			Share share=share("fuel");
-			Fuel.Load f=Fuel.choose(need,share.free(ordinary()),id(raw));
-			if(f!=null)return f;
+			Map<String,Integer> free=share.free(ordinary());
+			if(!j.pr().oldHands&&k==0&&Tasks.active==null){boards(need,raw);share=share("fuel");free=new HashMap<>(share.free(ordinary()));int sticks=free.getOrDefault(id(Items.STICK),0)-8;if(sticks>0)free.put(id(Items.STICK),sticks);else free.remove(id(Items.STICK));} // eight sticks stay for the pickaxes: a stick burns for half a piece, and down there is no wood for new ones
+			Fuel.Load f=Fuel.choose(need,free,id(raw));
+			if(f!=null||here)return f;
 			if(k==0&&raw!=Items.COAL)get(Items.COAL,Fuel.pieces(id(Items.COAL),need)-share.free(id(Items.COAL),j.count(Items.COAL)));
 			if(k==1&&!logs(Fuel.pieces(id(Items.OAK_PLANKS),need)))return null;
 		}
 		return null;
+	}
+	/** A log burns no longer than one plank, and it makes four: so planks first. */
+	private void boards(int need,Item raw){
+		if(j.count(Items.COAL)+j.count(Items.CHARCOAL)>=Fuel.pieces(id(Items.COAL),need)||raw!=Items.RAW_IRON)return;
+		int lack=Fuel.pieces(id(Items.OAK_PLANKS),need);Map<Item,Integer> have=new LinkedHashMap<>();
+		for(ItemStack x:j.bag())if(x.is(ItemTags.PLANKS))have.merge(x.getItem(),x.getCount(),Integer::sum);
+		if(have.values().stream().anyMatch(n->n>=lack))return;
+		for(ItemStack x:List.copyOf(j.bag()))if(x.is(ItemTags.LOGS)){Item p=g.planks(x.getItem());if(p!=null&&p!=Items.AIR&&4*j.count(x.getItem())+have.getOrDefault(p,0)>=lack&&make(Map.of(p,Math.max(lack,have.getOrDefault(p,0)+4))))return;}
 	}
 	/** The raw is in the bag. */
 	private boolean load(Item raw,Item result,int n){
@@ -652,6 +756,19 @@ final class Survival {
 			}
 			return done;
 		}
+		/** One more furnace beside the one that cooks, with n more of the same in it: for a few pieces, when the stone for it is in the bag already. */
+		boolean beside(Item raw,Item result,int n){
+			if(cooking==null||j.count(raw)<n)return false;
+			if(!j.pr().oldHands&&!j.level.canSeeSky(j.feet().above())){here=true;try{if(fuel(n,raw)==null)return false;return beside1(raw,result,n);}finally{here=false;}}
+			return beside1(raw,result,n);
+		}
+		private boolean beside1(Item raw,Item result,int n){
+			Hot first=new Hot(cooking,cookingFor-j.count(result),cookingDone);int all=cookingFor+n;
+			BlockPos at=another(List.of(cooking),j.feet(),1);if(at==null)return false;
+			BlockPos was=cooking,from=cookingFrom;furnace=at;cooking=null;
+			if(load(raw,result,j.count(result)+n)){more.add(first);cookingFor=all;return true;}
+			furnace=cooking=was;cookingResult=result;cookingFor=all-n;cookingDone=first.done();cookingFrom=from;return false;
+		}
 		private void hold(Item raw,int n){if(n>0)Mind.reserve.hold("ovens",Map.of(id(raw),n));else Mind.reserve.drop("ovens");}
 		/** Stands and does not burn: another job may have loaded it. */
 		private boolean idle(BlockPos p){
@@ -668,16 +785,31 @@ final class Survival {
 			int tried=0;
 			for(BlockPos b:List.copyOf(by))for(BlockPos q:List.of(b.above(),b.north(),b.east(),b.south(),b.west())){
 				boolean top=q.getY()>b.getY();
-				if(!j.level.getBlockState(q).isAir()||j.want.containsKey(q)||q.equals(j.feet())||q.equals(j.feet().above()))continue;
+				if(!j.level.getBlockState(q).isAir()||j.want.containsKey(q)||q.equals(j.feet())||q.equals(j.feet().above())||by.stream().anyMatch(o->!shows(o,q)))continue;
 				if(top?by.contains(b.below()):!g.ground(q)||!j.level.getBlockState(q.above()).isAir())continue;
-				if(j.place(q,Blocks.FURNACE.defaultBlockState(),false)){
+				if(put(q,Blocks.FURNACE)){
 					stations.add(q);Gather.ours.add(q);
 					stood().saw("furnace",cell(q),true,System.currentTimeMillis());
 					return q;
 				}
-				if(++tried>=3)return null;
+				if(++tried>=3)break;
 			}
-			return null;
+			BlockPos q=niche(Blocks.FURNACE);
+			if(q!=null)stood().saw("furnace",cell(q),true,System.currentTimeMillis());
+			return q;
+		}
+		/** Can this furnace still be opened from here when a block stands at but? The one that is set down last must not shut in what the others hold. */
+		private boolean shows(BlockPos f,BlockPos but){
+			Vec3 eye=j.mc.player.getEyePosition();
+			for(Direction d:Direction.values()){
+				BlockPos n=f.relative(d);
+				if(n.equals(but)||!j.level.getBlockState(n).getCollisionShape(j.level,n).isEmpty())continue;
+				Vec3 at=Vec3.atCenterOf(f).add(d.getStepX()*.5,d.getStepY()*.5,d.getStepZ()*.5),way=eye.subtract(at);
+				if(way.x*d.getStepX()+way.y*d.getStepY()+way.z*d.getStepZ()<.2||new AABB(but).clip(eye,at).isPresent())continue;
+				var h=j.level.clip(new net.minecraft.world.level.ClipContext(eye,at.subtract(way.normalize().scale(.05)),net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,j.mc.player));
+				if(h.getBlockPos().equals(f))return true;
+			}
+			return false;
 		}
 		/** The others, the one that is done first first. One that cannot be opened is left: what is in it comes out when it is used the next time. */
 		private void empty(){
@@ -783,7 +915,7 @@ final class Survival {
 		String was=who;
 		deep++;
 		try{
-			if(outer){dry.clear();holdBuild(false);}
+			if(outer){dry.clear();holdBuild(false);wore.clear();for(Item it:goal.keySet())wore.put(it,worn(it));}
 			for(int pass=0;pass<8&&!there(goal);pass++)if(!cook(goal))break;
 			if(there(goal))return true;
 			// for the build itself its other material may be used after all, rather than stopping
@@ -796,7 +928,10 @@ final class Survival {
 			return there(goal);
 		}finally{deep--;who=was;}
 	}
-	private boolean there(Map<Item,Integer> goal){for(var e:goal.entrySet())if(j.count(e.getKey())<e.getValue())return false;return true;}
+	private boolean there(Map<Item,Integer> goal){for(var e:goal.entrySet())if(j.count(e.getKey())+Math.max(0,worn(e.getKey())-wore.getOrDefault(e.getKey(),0))<e.getValue())return false;return true;}
+	/** What the body wore before the work on a goal began. A piece of armour that is put on as soon as it is made has been made all the same: it is not made a second time. */
+	private final Map<Item,Integer> wore=new HashMap<>();
+	int worn(Item it){return Tasks.worn(it,j.mc);}
 
 	/** What it would take, without doing anything. goal: totals in the bag. */
 	Kitchen.Plan plan(Map<String,Integer> goal){
@@ -827,7 +962,7 @@ final class Survival {
 		if(!p.steps().isEmpty())j.say("craft plan",p.steps()+(p.raw().isEmpty()?"":", to get first: "+p.raw()));
 		String hold="plan"+deep;
 		List<Kitchen.Act> acts=Kitchen.acts(p);
-		boolean again=false;
+		boolean again=false,wasMaking=making;making=p.raw().isEmpty();
 		try{
 			for(int i=0;i<acts.size();i++){
 				Kitchen.Act a=acts.get(i),next=i+1<acts.size()?acts.get(i+1):null;
@@ -850,13 +985,15 @@ final class Survival {
 				break; // what is there now is planned again
 			}
 		}finally{
-			stay=false;
+			stay=false;making=wasMaking;
 			Mind.reserve.drop(hold);
 			if(opened!=null)close();
 		}
 		if(cooking!=null&&p.steps().stream().anyMatch(s->s.out().equals(id(cookingResult))))take();
 		return again||!before.equals(bag());
 	}
+	/** It is at the table with everything it needs: what is made is put on afterwards, all of it at once, and is still counted until then. */
+	boolean making;
 	/** Things that come out the same from any wood. */
 	private static final Set<Item> ANY_WOOD=Set.of(Items.CRAFTING_TABLE,Items.STICK,Items.CHEST,Items.WOODEN_AXE,Items.WOODEN_PICKAXE,Items.WOODEN_SHOVEL,Items.WOODEN_SWORD,Items.WOODEN_HOE,
 		Items.STONE_AXE,Items.STONE_PICKAXE,Items.STONE_SHOVEL,Items.STONE_SWORD,Items.STONE_HOE,Items.IRON_AXE,Items.IRON_PICKAXE,Items.IRON_SHOVEL,Items.IRON_SWORD,Items.IRON_HOE,Items.DIAMOND_AXE,Items.DIAMOND_PICKAXE,Items.DIAMOND_SWORD);
@@ -1182,7 +1319,7 @@ final class Survival {
 	}
 	/** Packs food for a trip: what is in the bag, then what the chests hold, then what can be cooked or baked from the bag, and when hunt is set what lives or grows near. What is taken along is held as "food". True when it is enough. */
 	boolean packFood(Rations.Work work,double seconds,double travel,boolean hunt){
-		double need=foodFor(work,seconds,travel);
+		double need=foodFor(work,seconds,travel);if(hunt&&!j.pr().oldHands&&barren())hunt=false;
 		if(hunt&&work==Rations.Work.BUILD&&foods().isEmpty())need=Math.max(need,1); // who lives by itself does not set out with nothing at all to eat, however full it is now
 		Rations.Pack pack=Rations.pack(need,foods());
 		if(!pack.enough()){
@@ -1200,6 +1337,7 @@ final class Survival {
 			for(int k=0;hunt&&k<4&&!Rations.pack(need,foods()).enough();k++)if(!huntFood(true))break;
 			if(hunt&&foods().isEmpty()&&!get(Items.CARROT,3)&&!get(Items.POTATO,3))get(Items.WHEAT,3);
 			if(!Rations.pack(need,foods()).enough())cookFood();
+			if(hunt&&foods().isEmpty()){barren=j.feet();barrenAt=j.age;}
 			pack=Rations.pack(need,foods());
 			double gain=Rations.carried(foods())-had;
 			run.end(gain>0,Math.max(0,gain),0,j.age);
@@ -1320,6 +1458,7 @@ final class Survival {
 	}
 	/** Axe and pickaxe, up to stone. */
 	void tools(){
+		if(!j.pr().oldHands&&!g.lit()&&wood()<8&&pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE))return; // nobody climbs out of the ground for an axe: up there, at the first tree
 		if(j.find(i->i.is(ItemTags.AXES)&&!Care.worn(i))<0)fresh(Items.WOODEN_AXE);
 		boolean good=pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE,Items.IRON_PICKAXE,Items.STONE_PICKAXE),axe=pick(Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE,Items.NETHERITE_AXE);
 		if(!good&&(pick(Items.WOODEN_PICKAXE)||fresh(Items.WOODEN_PICKAXE))){
@@ -1377,16 +1516,16 @@ final class Survival {
 		try{
 			for(int round=0,idle=0;round<16&&idle<4&&!j.dead;round++){
 				j.home=j.feet();g.fresh();
-				if(darkUnsafe()&&!g.shelter())j.say("survive","no shelter to be had here, going on");
+				if(darkUnsafe()&&!below()&&!g.shelter())j.say("survive","no shelter to be had here, going on");
 				int had=means();
-				if(round==0&&Flow.on){boolean was=g.busy;g.busy=true;try{new Flow(j).tools();}finally{g.busy=was;}} // the engine of 1.0 first; whatever it leaves is done the way it was
+				if((round==0||!j.pr().oldHands)&&Flow.on){boolean was=g.busy;g.busy=true;try{var f=new Flow(j);for(int go=0;go<6&&!j.dead&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE);go++){long from=j.age;int has=means();f.tools();f.diamonds();if(!j.pr().oldHands&&!j.dead&&foods().isEmpty()&&(j.mc.player.getHealth()<=8||j.mc.player.getFoodData().getFoodLevel()<=6)){if(f.meal())continue;break;}if(j.age-from<200&&means()<=has)break;}if(!j.dead)f.armour();}finally{g.busy=was;}} // the engine of 1.0 first; whatever it leaves is done the way it was
 				end=run();
 				if(!end.startsWith("Local survey done"))return end;
 				if(foods().isEmpty()&&!huntFood(true)&&!(g.toHerd()&&huntFood(true)))packFood(Rations.Work.GATHER,180,30,true);
 				j.eat();
 				if(pick(Items.NETHERITE_PICKAXE,Items.DIAMOND_PICKAXE)&&!foods().isEmpty())break;
 				idle=means()>had?0:idle+1;
-				if(idle>0&&idle<4){j.say("survive","nothing new here, on to other ground ("+idle+" of 3)");if(!explore(!pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE)))explore(true);}
+				if(idle>0&&idle<4){j.say("survive","nothing new here, on to other ground ("+idle+" of 3)");if(!j.pr().oldHands&&foods().isEmpty()&&pick(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&g.lit()&&new Flow(j).herd())continue;if(!explore(!pick(Items.STONE_PICKAXE,Items.IRON_PICKAXE)))explore(true);}
 			}
 			return end;
 		}finally{g.free=false;if(!j.dead||j.mc.level==j.level){Gather.a=a;Gather.b=b;}}
@@ -1425,7 +1564,7 @@ final class Survival {
 				if(smelt(3))fresh(Items.IRON_PICKAXE);
 			}
 			boolean diamond=j.count(Items.DIAMOND)>=3;
-			if(!diamond&&pick(Items.IRON_PICKAXE))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround(Items.DIAMOND,false)&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
+			if(!diamond&&pick(Items.IRON_PICKAXE)&&(j.pr().oldHands||!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)))diamond=!g.candidates(Items.DIAMOND,false).isEmpty()||g.lookAround(Items.DIAMOND,false)&&!g.candidates(Items.DIAMOND,false).isEmpty()||exploreFor(Items.DIAMOND);
 			if(pick(Items.IRON_PICKAXE)&&!pick(Items.DIAMOND_PICKAXE,Items.NETHERITE_PICKAXE)&&diamond)fresh(Items.DIAMOND_PICKAXE);
 		}finally{g.busy=false;}
 		j.eat();
