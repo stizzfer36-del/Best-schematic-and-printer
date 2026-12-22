@@ -173,6 +173,7 @@ public final class MenuScreen extends McScreen {
 		List<String> l = new ArrayList<>(); pictures.clear(); l.add("Supply chests: " + printer.supplies.size()); printer.supplies.forEach(c -> l.add("  " + c.toShortString() + (!minecraft.level.hasChunkAt(c) ? " (far away)" : Supply.chest(minecraft.level.getBlockState(c)) ? "" : " (no chest there now)"))); info = l;
 	}	private void importFile(Path f) {
 		try { load(f); List<String> l = new ArrayList<>(); l.add("Loaded " + placement.bp.cells.size() + " blocks"); l.addAll(placement.bp.warnings); info = l; }
+		catch (OutOfMemoryError e) { LOG.warn("import", e); info = List.of("Not loaded: too large for the memory this game was given"); }
 		catch (Exception e) { LOG.warn("import", e); info = List.of("Not loaded: " + e.getMessage()); }
 	}
 	/** all, first only, second only, ..., all */

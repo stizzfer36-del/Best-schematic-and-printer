@@ -20,9 +20,11 @@ public final class Formats {
 	public static Blueprint read(Path file) throws Exception {
 		String n = file.getFileName().toString(), l = n.toLowerCase(Locale.ROOT);
 		CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(512L << 20));
-		Blueprint b = l.endsWith(".litematic") ? litematic(n, root) : l.endsWith(".schem") ? sponge(n, root) : l.endsWith(".schematic") ? legacy(n, root) : l.endsWith(".nbt") ? structure(n, root) : null;
-		if (b == null) throw new IllegalArgumentException("unsupported file type: " + n);
-		return b.normalised();
+		try {
+			Blueprint b = l.endsWith(".litematic") ? litematic(n, root) : l.endsWith(".schem") ? sponge(n, root) : l.endsWith(".schematic") ? legacy(n, root) : l.endsWith(".nbt") ? structure(n, root) : null;
+			if (b == null) throw new IllegalArgumentException("unsupported file type: " + n);
+			return b.normalised();
+		} catch (OutOfMemoryError e) { throw new IllegalArgumentException("too large for the memory this game was given"); }
 	}
 
 	private static int size(long x, long y, long z) {
@@ -83,14 +85,14 @@ public final class Formats {
 	}
 
 	private static Blueprint litematic(String n, CompoundTag r) {
-		Blueprint b = new Blueprint(n, ".litematic"); int v = version(r, "MinecraftDataVersion"), data = 0, ent = 0;
+		Blueprint b = new Blueprint(n, ".litematic"); int v = version(r, "MinecraftDataVersion"), data = 0, ent = 0; long cells = 0;
 		CompoundTag regs = r.getCompoundOrEmpty("Regions");
 		if (regs.isEmpty()) throw new IllegalArgumentException("no regions in file");
 		for (String name : new TreeSet<>(regs.keySet())) {
 			CompoundTag g = regs.getCompoundOrEmpty(name), ps = g.getCompoundOrEmpty("Position"), sz = g.getCompoundOrEmpty("Size");
 			int[] s = {sz.getIntOr("x", 0), sz.getIntOr("y", 0), sz.getIntOr("z", 0)}, o = {ps.getIntOr("x", 0), ps.getIntOr("y", 0), ps.getIntOr("z", 0)};
 			for (int i = 0; i < 3; i++) if (s[i] < 0) { o[i] += s[i] + 1; s[i] = -s[i]; }
-			int count = size(s[0], s[1], s[2]), reg = b.region(name);
+			int count = size(s[0], s[1], s[2]), reg = b.region(name); if ((cells += count) > MAX_CELLS) throw new IllegalArgumentException("all regions together are too large"); // the limit is for the file, not for each region
 			ListTag pal = g.getListOrEmpty("BlockStatePalette"); BlockState[] st = new BlockState[pal.size()];
 			for (int i = 0; i < st.length; i++) st[i] = state(pal.getCompoundOrEmpty(i), v);
 			long[] a = g.getLongArray("BlockStates").orElseThrow(() -> new IllegalArgumentException("region has no blocks"));
